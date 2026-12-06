@@ -1,6 +1,6 @@
 // One player: vitals, inventory, ender chest and everything that can be done to them.
 
-import { html, icon, el, render, actions, server, invoke, attempt, confirm, ask, modal, toast, popup } from "../core.js";
+import { html, icon, el, render, actions, server, invoke, attempt, confirm, ask, modal, toast, popup, optimistic } from "../core.js";
 import { catalog, loadIcons, picture, pickItem, itemName } from "../items.js";
 
 const EFFECTS = ["speed", "slowness", "haste", "mining_fatigue", "strength", "jump_boost", "nausea", "regeneration", "resistance", "fire_resistance", "water_breathing", "invisibility", "blindness", "night_vision", "hunger", "weakness", "poison", "wither", "health_boost", "absorption", "saturation", "glowing", "levitation", "slow_falling", "conduit_power", "darkness"];
@@ -15,6 +15,33 @@ const OUTLINE = {
   "-106": "M6 4h12v8c0 4-6 8-6 8s-6-4-6-8z",
 };
 const outline = (n) => html`<svg class="outline" viewBox="0 0 24 24" aria-hidden="true"><path d="${OUTLINE[n]}"/></svg>`;
+const MODES = ["survival", "creative", "adventure", "spectator"];
+const DIMENSIONS = { "minecraft:overworld": ["dim-overworld", "Overworld"], "minecraft:the_nether": ["dim-nether", "The Nether"], "minecraft:the_end": ["dim-end", "The End"] };
+const dimension = (id) => DIMENSIONS[id] || ["globe", pretty(id || "unknown")];
+
+/**
+ * What a change will look like, so it can be shown before the service has done it. `show` edits a
+ * copy of the player's stats, `holds` says whether the stats the service reports agree.
+ */
+function expect(what, s) {
+  const list = what.ender ? s.ender : s.inventory;
+  const put = (slot, item) => ({ slot, damage: 0, enchants: [], name: "", ...item });
+  switch (what.type) {
+    case "setSlot": return {
+      show: () => { const keep = list.filter((i) => i.slot !== what.slot); list.length = 0; list.push(...keep, put(what.slot, { id: what.item, count: what.count })); },
+      holds: (t) => { const got = (what.ender ? t.ender : t.inventory).find((i) => i.slot === what.slot); return got?.id === what.item && got.count === what.count; },
+    };
+    case "clearSlot": return {
+      show: () => { const keep = list.filter((i) => i.slot !== what.slot); list.length = 0; list.push(...keep); },
+      holds: (t) => !(what.ender ? t.ender : t.inventory).some((i) => i.slot === what.slot),
+    };
+    case "clearInventory": return { show: () => { s.inventory.length = 0; }, holds: (t) => t.inventory.length === 0 };
+    case "clearEnder": return { show: () => { s.ender.length = 0; }, holds: (t) => t.ender.length === 0 };
+    case "heal": return { show: () => { s.health = s.maxHealth; }, holds: (t) => t.health >= t.maxHealth };
+    case "feed": return { show: () => { s.food = 20; }, holds: (t) => t.food >= 20 };
+    default: return null;
+  }
+}
 const range = (from, n) => Array.from({ length: n }, (_, i) => from + i);
 const pretty = (id) => id.replace(/^minecraft:/, "").replace(/_/g, " ");
 
@@ -58,8 +85,12 @@ export function playerPage(root, id, name) {
         ${s.effects.length ? html`<div class="row pd-effects">${s.effects.map((e) => html`<span class="chip" data-mk="${e.id}">${pretty(e.id)} ${e.level} · ${e.seconds < 0 ? "forever" : `${e.seconds}s`}</span>`)}</div>` : ""}
       </div></section>
       <section class="card" data-mk="where"><h2>Gamemode and position</h2><div class="body">
-        <div class="row"><div class="seg">${["survival", "creative", "adventure", "spectator"].map((m) => html`<button data-act="gamemode" data-mode="${m}" aria-pressed="${m === s.gamemode}" ${on}>${m[0].toUpperCase() + m.slice(1)}</button>`)}</div></div>
-        <div class="row"><span class="grow selectable">${pretty(s.dimension || "unknown")} at ${s.position.map((n) => Math.floor(n)).join(", ") || "unknown"}</span>${act("teleport", "Teleport")}</div>
+        <div class="row"><div class="seg gm" role="group" aria-label="Gamemode">${MODES.map((m) => html`<button data-act="gamemode" data-mode="${m}" aria-pressed="${m === s.gamemode}" ${on}>${icon(`gm-${m}`)}${m[0].toUpperCase() + m.slice(1)}</button>`)}</div></div>
+        <div class="where">
+          <div class="where-dim" data-dim="${dimension(s.dimension)[0]}">${icon(dimension(s.dimension)[0])}<div><small>Dimension</small><b>${dimension(s.dimension)[1]}</b></div></div>
+          <div class="where-pos">${icon("pin")}<div class="coords selectable">${["X", "Y", "Z"].map((axis, i) => html`<span><small>${axis}</small><b>${s.position[i] === undefined ? "?" : Math.floor(s.position[i])}</b></span>`)}</div></div>
+          ${act("teleport", "Teleport")}
+        </div>
       </div></section>
       <section class="card" data-mk="inventory"><h2>Inventory</h2><div class="body">
         <div class="row">${act("give", html`${icon("plus")}Give item`, "go")}${act("clear-inventory", "Clear inventory")}</div>
@@ -122,10 +153,17 @@ export function playerPage(root, id, name) {
       error = String(e);
     }
     loading = false;
-    if (!alive) return;
+    if (!alive) return !error;
     draw();
     const s = detail?.stats;
     if (s && (await loadIcons(id, [...s.inventory, ...s.ender, { id: "minecraft:ender_chest" }].map((i) => i.id))) && alive) draw();
+    return !error;
+  }
+
+  /** Reads the player again once any read already under way is over, so the answer is not older than the change. */
+  async function fresh() {
+    while (loading && alive) await new Promise((r) => setTimeout(r, 40));
+    return load();
   }
 
   /** Keeps live data current while the page is on screen. */
@@ -136,10 +174,33 @@ export function playerPage(root, id, name) {
     }, 5000);
   }
 
+  /**
+   * Shows the change straight away, asks the service, and then looks at what the player really has.
+   * If the service refused or the player does not match, the page goes back to how it was.
+   */
   async function change(what, success) {
-    await attempt(() => invoke("player_change", { id, name, change: what }), success);
-    await load();
+    const before = detail ? structuredClone(detail) : null;
+    const plan = detail?.stats ? expect(what, detail.stats) : null;
+    await optimistic({
+      apply: () => { if (plan) { plan.show(); draw(); } },
+      undo: () => { if (before) { detail = before; draw(); } },
+      request: () => invoke("player_change", { id, name, change: what }),
+      verify: async () => (await fresh()) && (!plan || !detail?.stats || plan.holds(detail.stats)),
+      success,
+    });
   }
+  const switchGamemode = async (mode) => {
+    const s = detail?.stats;
+    if (!s || s.gamemode === mode) return;
+    const was = s.gamemode;
+    await optimistic({
+      apply: () => { s.gamemode = mode; draw(); },
+      undo: () => { if (detail?.stats) detail.stats.gamemode = was; draw(); },
+      request: () => invoke("player_action", { id, action: "gamemode", target: name, extra: mode }),
+      verify: async () => (await fresh()) && detail?.stats?.gamemode === mode,
+      failure: `Could not switch ${name} to ${mode}`,
+    });
+  };
   const listAction = async (action, extra = "") => {
     await attempt(() => invoke("player_action", { id, action, target: name, extra }));
     setTimeout(() => alive && load(), 600);
@@ -205,7 +266,7 @@ export function playerPage(root, id, name) {
       const target = await ask(`Teleport ${name}`, "Player name, or x y z", "", "Teleport");
       if (target) change({ type: "teleport", target }, "Teleported");
     },
-    gamemode: (t) => listAction("gamemode", t.dataset.mode),
+    gamemode: (t) => switchGamemode(t.dataset.mode),
     give: async () => {
       const got = await pickItem(id, { title: `Give ${name} an item` });
       if (got) change({ type: "give", ...got }, "Item given");

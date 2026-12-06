@@ -175,6 +175,30 @@ export async function attempt(fn, success) {
   }
 }
 
+/**
+ * Changes the page first, then asks the service, then checks what really happened.
+ * `apply` shows the result at once, `request` does it for real (its text reply is used as the
+ * explanation when the check fails), `verify` says whether the service agrees, and `undo`
+ * puts the page back when the request failed or the service disagrees.
+ */
+export async function optimistic({ apply, undo, request, verify, success, failure = "That did not work" }) {
+  apply?.();
+  let problem = "", reply;
+  try {
+    reply = await request();
+  } catch (e) {
+    problem = String(e?.message ?? e);
+  }
+  if (!problem && verify && !(await verify())) problem = typeof reply === "string" && reply ? reply : failure;
+  if (problem) {
+    undo?.();
+    toast(problem, true);
+    return false;
+  }
+  if (success) toast(success);
+  return true;
+}
+
 export async function copy(text) {
   const from = trigger().el;
   if (await attempt(() => navigator.clipboard.writeText(text), "Copied to clipboard")) flashIcon(from, "check");

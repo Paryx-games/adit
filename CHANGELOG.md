@@ -6,6 +6,9 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
 ## Unreleased
 
 ### Added
+- Shared custom controls (`src/js/ui.js`): dropdowns, number boxes with - and + buttons, a time picker, sliders and check boxes are drawn by Adit instead of the browser, and apply to every page without changes.
+- A player's gamemode buttons have icons, and the dimension and the X, Y and Z position are shown separately with their own icons.
+- Changes on a player's page (gamemode, healing, feeding, inventory and ender chest slots) show at once, are checked against what the server reports, and are put back with a message if they did not happen.
 - A development log. In debug builds, or with `ADIT_DEV=1`, the terminal Adit was started from shows every call the window makes (with secrets hidden) and its result, why a request was rejected, config saves, server launches, console replies, live monitoring and whether anything is listening where each playit tunnel sends players. The window repeats its calls in the browser console, or after `localStorage.setItem("adit.dev", "1")`.
 
 - The app is split into an interface and a background service. The service runs servers, schedules and
