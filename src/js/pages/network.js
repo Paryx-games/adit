@@ -30,12 +30,11 @@ export function networkPage(root) {
     <section class="card"><h2>Which way should I use?</h2><div class="body nw-choose">
       <div class="setting"><div><b>Port forwarding <span class="chip">${icon("check")}Easiest</span></b><small>Free, fast and nothing extra to run. You tell your router to pass the game port to this PC. Start here if you can sign in to your router.</small></div></div>
       <div class="setting"><div><b>playit.gg <span class="chip">${icon("check")}No router needed</span></b><small>Free tunnel run by a third party. Use it when you cannot port forward, for example on carrier-grade NAT, shared or rented networks, or a router you cannot open. Adit can set it up for you below.</small></div></div>
-      <div class="setting"><div><b>Cloudflare Tunnel</b><small>Hides your home address, but players need an extra program too, so it suits a few friends rather than the public.</small></div></div>
     </div></section>
 
     <section class="card"><h2>Port forwarding</h2><div class="body nw-forward"></div></section>
     <section class="card"><h2>playit.gg</h2><div class="body nw-playit"></div></section>
-    <section class="card"><h2>Cloudflare Tunnel</h2><div class="body nw-cloudflare"></div></section>
+    <section class="card"><div class="body"><details class="guide" style="margin:0"><summary>Advanced: Cloudflare Tunnel</summary><div class="nw-cloudflare" style="margin-top:10px"></div></details></div></section>
     <section class="card"><h2>Your own domain</h2><div class="body nw-domain"></div></section>
   </div>`);
   root.appendChild(page);
@@ -163,12 +162,12 @@ export function networkPage(root) {
   /* ---------- cloudflare ---------- */
 
   render(q(".nw-cloudflare"), html`
-    <p class="muted">A Cloudflare Tunnel (<code>cloudflared</code>) leaves nothing open on your router and hides your home address. The catch is that Minecraft Java can only talk to it if each player also runs <code>cloudflared</code> to reach it. A normal client cannot connect to the tunnel's address alone, so it fits a few friends who do not mind, not a public server.</p>
-    <details class="guide"><summary>How to set it up</summary><ol>
+    <p class="muted">A Cloudflare Tunnel (<code>cloudflared</code>) leaves nothing open on your router and hides your home address. The catch is that every player has to install and run <code>cloudflared</code> on their own PC to reach it, because a normal Minecraft client cannot connect to the tunnel's address alone. That is not worth it for most servers, so use port forwarding or playit.gg unless you have a small group who are happy to do it.</p>
+    <p style="margin-top:8px"><b>Setup, for you and each player:</b></p><ol class="guide" style="margin-top:4px;padding-left:20px">
       <li>Add your domain to <a class="link" data-url="https://dash.cloudflare.com">Cloudflare</a> and install <a class="link" data-url="https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/">cloudflared</a> on this PC.</li>
       <li>In Zero Trust, create a tunnel and add a public hostname such as <code>mc.example.com</code> with the service <code>tcp://localhost:25565</code> (use your server's port).</li>
       <li>Each player runs <code>cloudflared access tcp --hostname mc.example.com --url localhost:25565</code>, then joins <code>localhost:25565</code> in Minecraft.</li>
-    </ol></details>
+    </ol>
     <p class="muted" style="margin-top:8px">If you want a plain address everyone can use without extra software, use port forwarding or playit.gg and give it your own domain below. Cloudflare is a good place to host that domain's DNS.</p>`);
 
   /* ---------- custom domain ---------- */

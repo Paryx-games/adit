@@ -32,7 +32,7 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
   playit.gg when forwarding is not possible, and keeps UPnP, the connection check and the internet test.
 - playit.gg set up inside Adit: download the official agent (verified against the GitHub checksum),
   link an account by browser approval, start or stop it, optionally start it with the service, and
-  create a tunnel per server. A Cloudflare Tunnel guide states that players need `cloudflared` too.
+  create a tunnel per server. An advanced Cloudflare Tunnel guide notes that every player needs `cloudflared` too.
 - Custom domain through an SRV record, with the exact record to copy and an optional check through
   Cloudflare's public DNS. If the playit address changes, Adit shows a notice and a dot on Public
   access so the record can be updated.

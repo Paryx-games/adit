@@ -156,7 +156,7 @@ Report suspicious behaviour or security concerns through [SECURITY.md](SECURITY.
 | Files | Browse, edit, add, rename and delete files |
 | Backups | Manual and scheduled zip backups and restore |
 | Options | Memory, Java, JVM flags, crash recovery, schedules, `server.properties`, syncing, version changes |
-| Public access | Port forwarding, playit.gg, Cloudflare Tunnel notes and your own domain |
+| Public access | Port forwarding, playit.gg, your own domain and an advanced Cloudflare Tunnel guide |
 | Settings | Themes, defaults, Java runtimes, background service, logs, updates |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
@@ -167,7 +167,7 @@ The **Public access** page helps friends outside your home network join a server
 
 - **Port forwarding (easiest).** Free, fast and nothing extra to run. Adit can open the port with UPnP, check the connection and test it from the internet, and the page walks through forwarding it by hand when UPnP is off.
 - **playit.gg (if you cannot port forward).** A free tunnel for carrier-grade NAT, shared networks or routers you cannot open. Adit downloads the official agent, verifies it against the checksum GitHub publishes, links your playit account through a browser approval, starts it and creates the tunnel for you.
-- **Cloudflare Tunnel.** Hides your home address, but Minecraft Java players also need `cloudflared` on their side, so it suits a few friends rather than a public server. The page includes a short guide.
+- **Cloudflare Tunnel (advanced).** Every player must run `cloudflared` on their own PC, which is rarely worth it, so it is tucked away as an advanced guide on the page.
 
 ### Your own domain
 
