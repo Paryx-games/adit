@@ -44,7 +44,7 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
   service cannot be reached.
 - Notifications sit bottom right as a stack with the newest in front, a dismiss button, and pause while
   the pointer is over them.
-- Non-essential animations were removed, and tooltips now look like Modrinth's.
+- Non-essential animations were removed, except the circular theme change and menus, whose rows now ease in one after another, and tooltips now look like Modrinth's.
 - Progress banners use the theme's green (red on failure) instead of a blue card with a green bar.
 - "Check for updates" sits on the same row as the Installed and Browse tabs.
 - The Network card moved out of a server's Options to its Public access tab.

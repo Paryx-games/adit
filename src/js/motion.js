@@ -234,9 +234,17 @@ export function swapPage(old, fresh, mount) {
   main.scrollTop = 0;
 }
 
-/** Changes the theme straight away. */
+const centre = (r) => [r.left + r.width / 2, r.top + r.height / 2];
+
+/** Changes the theme behind a circle that opens from whatever was pressed. */
 export function reveal(change) {
-  change();
+  const from = trigger().rect;
+  if (still() || !from || !document.startViewTransition) return change();
+  const [x, y] = centre(from);
+  const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  document.startViewTransition(change).ready.then(() => {
+    document.documentElement.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] }, { duration: 420, easing: INOUT, pseudoElement: "::view-transition-new(root)" });
+  }).catch(() => {});
 }
 
 /* ---------- held things ---------- */

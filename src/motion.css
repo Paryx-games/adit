@@ -63,3 +63,11 @@ body.no-side .side { opacity: 0; translate: -12px 0; transition-duration: var(--
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* menu rows follow the menu in one after another */
+.menu.open > button, .menu.open > .hd { transition: opacity var(--t-in) var(--ease-out) calc(var(--i, 0) * 22ms), translate var(--t-in) var(--ease-out) calc(var(--i, 0) * 22ms), background-color 0.12s; }
+@starting-style { .menu.open > button, .menu.open > .hd { opacity: 0; translate: 0 -4px; } }
+.menu > :nth-child(2) { --i: 1; } .menu > :nth-child(3) { --i: 2; } .menu > :nth-child(4) { --i: 3; } .menu > :nth-child(5) { --i: 4; }
+.menu > :nth-child(6) { --i: 5; } .menu > :nth-child(7) { --i: 6; } .menu > :nth-child(n+8) { --i: 7; }
+.menu button:hover { translate: 2px 0; }
+@media (prefers-reduced-motion: reduce) { .menu.open > button, .menu.open > .hd { transition: none; } .menu button:hover { translate: none; } }

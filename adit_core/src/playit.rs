@@ -518,7 +518,7 @@ pub fn start(core: &Arc<Core>) -> R<()> {
         .arg(secret_file(core))
         // our own pipe, so an agent installed from playit's site is left alone
         .arg("--socket-path")
-        .arg(format!("adit-playit-{}", std::process::id()))
+        .arg(format!(r"\\.\pipe\adit-playit-{}", std::process::id()))
         .current_dir(dir(core))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
