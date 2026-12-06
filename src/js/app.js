@@ -1,6 +1,6 @@
 // Window shell, routing and event wiring.
 
-import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, STATUS, paint } from "./core.js";
+import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint } from "./core.js";
 import { THEMES, applyTheme, setTheme, onTheme } from "./theme.js";
 import { tooltips } from "./tooltips.js";
 import { motion, swapPage, reveal, dismiss } from "./motion.js";
@@ -65,6 +65,9 @@ async function navigate() {
   if ((location.hash || "#/") !== currentHash) navigate();
 }
 
+const LABELS = { home: "Home", new: "New server", settings: "Settings" };
+let firstMount = true;
+
 function mount(next) {
   page?.destroy?.();
   page = null;
@@ -80,6 +83,15 @@ function mount(next) {
     else page = { home, new: newPage, settings: settingsPage }[route.name](fresh);
     paint(fresh);
   });
+  // a page change has to be noticed without sight: say it, retitle the window and move focus to it
+  const s = route.name === "server" ? server(route.id) : null;
+  const where = s ? `${s.name}, ${TABS.find((t) => t[0] === route.tab)[1]}` : LABELS[route.name];
+  document.title = `${where} - Adit`;
+  if (firstMount) firstMount = false;
+  else {
+    announce(where);
+    $("main").focus({ preventScroll: true });
+  }
 }
 
 /* ---------- shell ---------- */
@@ -91,7 +103,7 @@ function set(id, markup) {
 }
 
 function shell() {
-  set("railServers", html`${state.servers.map((s) => html`<a class="item ${route?.id === s.id ? "on" : ""}" data-mk="${s.id}" href="#/server/${s.id}/overview" data-tip="${s.name}" data-sub="${STATUS[s.status]}" data-when="rail" data-pos="right"><canvas data-icon="${s.icon}"></canvas><span class="lbl">${s.name}</span><span class="dot" data-s="${s.status}"></span></a>`)}`);
+  set("railServers", html`${state.servers.map((s) => html`<a class="item ${route?.id === s.id ? "on" : ""}" data-mk="${s.id}" href="#/server/${s.id}/overview" data-tip="${s.name}" data-sub="${STATUS[s.status]}" data-when="rail" data-pos="right"><canvas data-icon="${s.icon}"></canvas><span class="lbl">${s.name}</span><span class="dot" data-s="${s.status}" role="img" aria-label="${STATUS[s.status]}"></span></a>`)}`);
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === route?.name));
   const s = route?.name === "server" ? server(route.id) : null;
   document.body.classList.toggle("no-side", !s);
@@ -120,6 +132,7 @@ function chrome() {
   $("winMin").onclick = () => appWindow().minimize();
   $("winMax").onclick = () => appWindow().toggleMaximize();
   $("winClose").onclick = () => appWindow().close();
+  $("skip").onclick = () => $("main").focus();
 
   const menu = $("themeMenu"), button = $("themeBtn");
   render(menu, html`<div class="hd">Color theme</div>${THEMES.map((t) => html`<button role="menuitemradio" data-id="${t.id}"><span class="sw">${t.sw.map((c) => html`<i style="background:${c}"></i>`)}</span>${t.label}${icon("check", "ck")}</button>`)}`);
@@ -218,19 +231,16 @@ async function events() {
   await listen("close-requested", async () => {
     if (asking) return;
     asking = true;
-    const running = state.servers.filter((s) => s.status !== "stopped").map((s) => s.name).join(", ");
-    const working = state.servers.filter((s) => s.task).map((s) => `${s.task.label} (${s.name})`).join(", ");
-    const ok = await modal({
-      title: running ? "Servers are still running" : "Still working",
-      body: html`${working ? html`<p>Adit waits for this to finish first: ${working}.</p>` : ""}${running ? html`<p>Stop ${running} and quit Adit? Worlds are saved first.</p>` : ""}`,
-      buttons: [{ label: "Minimize instead", value: "min" }, { label: "Cancel", value: null }, { label: running ? "Stop and quit" : "Finish and quit", cls: "go", value: "quit" }],
-    });
-    asking = false;
-    if (ok === "min") appWindow().minimize();
-    if (ok === "quit") {
-      modal({ title: "Shutting down", body: html`<p>Finishing up, saving worlds and stopping servers...</p>`, buttons: [], locked: true });
-      attempt(() => invoke("quit"));
+    try { await closeFlow(); } finally { asking = false; }
+  });
+  let wasUp = false;
+  await listen("service-status", (status) => {
+    banner(status);
+    // coming back after losing the service: what happened meanwhile was missed, so start the page over
+    if (status.connected && wasUp === false && booted && !page?.canLeave) {
+      mount(route);
     }
+    wasUp = status.connected;
   });
   await listen("tauri://drag-enter", () => page?.drop && document.body.classList.add("dropping"));
   await listen("tauri://drag-leave", () => document.body.classList.remove("dropping"));
@@ -238,6 +248,68 @@ async function events() {
     document.body.classList.remove("dropping");
     if (paths?.length) page?.drop?.(paths);
   });
+}
+
+/* ---------- closing the window ---------- */
+
+async function shutDown() {
+  modal({ title: "Shutting down", body: html`<p>Finishing up, saving worlds and stopping servers...</p>`, buttons: [], locked: true });
+  attempt(() => invoke("quit"));
+}
+
+async function closeFlow() {
+  let info;
+  try { info = await invoke("can_close"); } catch { return invoke("close_window"); }
+  const running = state.servers.filter((s) => s.status !== "stopped").map((s) => s.name).join(", ");
+  const working = state.servers.filter((s) => s.task).map((s) => `${s.task.label} (${s.name})`).join(", ");
+  if (info.keepRunning) {
+    // nothing would be lost, so there is no reason to leave a background process behind
+    if (!info.needsService) return invoke("quit");
+    const choice = await modal({
+      title: "Adit keeps running in the background",
+      body: html`<p>${running ? html`<b>${running}</b> keeps running.` : "Scheduled backups and tasks keep running."} ${working ? html`Adit also keeps working on: ${working}.` : ""} Open Adit again any time to manage ${running ? "it" : "them"}.</p>
+        <p class="muted">You can change this in Settings, under Background service.</p>`,
+      buttons: [
+        { label: "Cancel", value: null },
+        { label: running ? "Stop servers and quit" : "Quit completely", value: "quit" },
+        { label: "Close window", cls: "go", value: "close" },
+      ],
+    });
+    if (choice === "close") return invoke("close_window");
+    if (choice === "quit") return shutDown();
+    return;
+  }
+  const ok = await modal({
+    title: running ? "Servers are still running" : "Still working",
+    body: html`${working ? html`<p>Adit waits for this to finish first: ${working}.</p>` : ""}${running ? html`<p>Stop ${running} and quit Adit? Worlds are saved first.</p>` : ""}`,
+    buttons: [{ label: "Minimize instead", value: "min" }, { label: "Cancel", value: null }, { label: running ? "Stop and quit" : "Finish and quit", cls: "go", value: "quit" }],
+  });
+  if (ok === "min") appWindow().minimize();
+  if (ok === "quit") shutDown();
+}
+
+/* ---------- the background service ---------- */
+
+let booted = false;
+
+function banner(status) {
+  const box = $("svcBanner");
+  box.hidden = status.connected;
+  if (!status.connected) {
+    render(box, html`${icon("alert")}<span>Lost the connection to the Adit service. Your servers are not affected. Reconnecting${status.error ? html`: ${status.error}` : "..."}</span>`);
+  }
+}
+
+/* ---------- updates ---------- */
+
+async function checkUpdate() {
+  if (!state.settings.checkUpdates) return;
+  try {
+    state.update = await invoke("update_check");
+    if (state.update.newer) toast(`Adit ${state.update.latest} is available. Install it from Settings.`);
+  } catch {
+    // no network or GitHub is down, which is not worth a message
+  }
 }
 
 /* ---------- boot ---------- */
@@ -255,6 +327,8 @@ async function boot() {
     state.settings = snapshot.settings;
     window.addEventListener("hashchange", navigate);
     await navigate();
+    booted = true;
+    checkUpdate();
   } catch (e) {
     toast(`Adit could not start: ${e}`, true);
   }

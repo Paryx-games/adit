@@ -3,7 +3,10 @@
 import { morph, openDialog, closeDialog, dismiss, enter, pulse, trigger, flashIcon } from "./motion.js";
 
 const tauri = window.__TAURI__;
-export const invoke = (cmd, args) => tauri.core.invoke(cmd, args);
+// these need the desktop, everything else is answered by the background service
+const LOCAL = new Set(["reveal", "quit", "close_window", "update_install"]);
+export const invoke = (cmd, args) =>
+  LOCAL.has(cmd) ? tauri.core.invoke(cmd, args) : tauri.core.invoke("call", { method: cmd, args: args ?? {} });
 export const listen = (name, fn) => tauri.event.listen(name, (e) => fn(e.payload));
 export const dialog = tauri.dialog;
 export const openUrl = (url) => tauri.opener.openUrl(url).catch((e) => toast(String(e), true));
@@ -11,7 +14,7 @@ export const appWindow = () => tauri.window.getCurrentWindow();
 
 export const EULA_URL = "https://aka.ms/MinecraftEULA";
 
-export const state = { servers: [], settings: {}, system: {} };
+export const state = { servers: [], settings: {}, system: {}, update: null };
 export const server = (id) => state.servers.find((s) => s.id === id);
 
 /* ---------- escaped templates ---------- */
@@ -90,9 +93,18 @@ export const store = {
 
 /* ---------- feedback ---------- */
 
+/** Says something to screen readers without showing it. */
+export function announce(text) {
+  const box = document.getElementById("announce");
+  if (!box) return;
+  // clearing first makes repeating the same words speak again
+  box.textContent = "";
+  setTimeout(() => { box.textContent = text; }, 50);
+}
+
 export function toast(message, isError = false) {
   const box = document.getElementById("toasts");
-  const t = el(html`<div class="toast ${isError ? "err" : ""}">${message}</div>`);
+  const t = el(html`<div class="toast ${isError ? "err" : ""}" role="${isError ? "alert" : "status"}">${message}</div>`);
   const close = () => {
     if (!t.isConnected || t.inert) return;
     dismiss(t, [{ opacity: 1, translate: "0px 0px" }, { opacity: 0, translate: "24px 0px" }]);
@@ -149,9 +161,18 @@ export function modal({ title, body = "", buttons, setup, locked = false }) {
       if (v !== undefined) done(v);
     };
     const key = (e) => {
-      if (e.key === "Escape" && !locked && node === [...document.querySelectorAll(".modal-bg:not(.closing)")].at(-1)) {
+      if (node !== [...document.querySelectorAll(".modal-bg:not(.closing)")].at(-1)) return;
+      if (e.key === "Escape" && !locked) {
         e.stopPropagation();
         done(null);
+      } else if (e.key === "Tab") {
+        // keyboard focus stays inside the dialog while it is open
+        const stops = [...node.querySelectorAll('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+          .filter((n) => !n.disabled && !n.hidden && n.offsetParent !== null);
+        if (!stops.length) return e.preventDefault();
+        const first = stops[0], last = stops.at(-1);
+        if (e.shiftKey && (document.activeElement === first || !node.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && (document.activeElement === last || !node.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
       }
     };
     node.querySelector(".foot").onclick = (e) => {
@@ -417,10 +438,10 @@ export function banners(s) {
   if (s.task) {
     const p = s.task.progress;
     out.push(html`<div class="banner info" data-mk="banner-task">${icon("download")}<div class="grow"><b>${s.task.label}${p != null ? ` ${Math.round(p * 100)}%` : ""}</b>
-      <div class="track ${p == null ? "indet" : ""}"><i style="width:${p != null ? p * 100 : 35}%"></i></div></div></div>`);
+      <div class="track ${p == null ? "indet" : ""}" role="progressbar" aria-label="${s.task.label}" aria-valuemin="0" aria-valuemax="100" ${p != null ? html`aria-valuenow="${Math.round(p * 100)}"` : ""}><i style="width:${p != null ? p * 100 : 35}%"></i></div></div></div>`);
   }
   if (s.error)
-    out.push(html`<div class="banner error" data-mk="banner-error">${icon("alert")}<div class="grow selectable">${s.error}</div>
+    out.push(html`<div class="banner error" data-mk="banner-error" role="alert">${icon("alert")}<div class="grow selectable">${s.error}</div>
       ${s.installed ? html`<button class="btn sm" data-act="dismiss" data-id="${s.id}">Dismiss</button>` : ""}</div>`);
   if (!s.installed && !s.task)
     out.push(html`<div class="banner" data-mk="banner-install">${icon("alert")}<div class="grow"><b>Not installed yet</b>The download did not finish.</div>

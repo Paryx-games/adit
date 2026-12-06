@@ -1,13 +1,16 @@
-import { html, icon, el, render, actions, state, invoke, attempt, dialog, gb, openUrl } from "../core.js";
+import { html, icon, el, render, actions, state, invoke, attempt, confirm, dialog, gb, openUrl, duration, announce } from "../core.js";
 import { THEMES, themePref, setTheme } from "../theme.js";
 import { reveal } from "../motion.js";
 
 export function settingsPage(root) {
-  let javas = null, alive = true, installing = 0, keyed = null, saving = false;
+  let javas = null, alive = true, installing = 0, keyed = null, saving = false, checking = false;
   const page = el(html`<div style="display:contents">
     <div class="head"><div class="grow"><h1 class="title">Settings</h1></div></div>
     <section class="card"><h2>Appearance</h2><div class="body themes"></div></section>
     <section class="card"><h2>Servers</h2><div class="body form st-form"></div></section>
+    <section class="card"><h2>Background service</h2><div class="body form st-svc"></div></section>
+    <section class="card"><h2>Logs</h2><div class="body form st-logs"></div></section>
+    <section class="card"><h2>Updates</h2><div class="body st-upd"></div></section>
     <section class="card"><h2>CurseForge</h2><div class="body form st-cf"></div></section>
     <section class="card"><h2>Java runtimes <button class="btn sm" data-act="rescan">${icon("redo")}Rescan</button></h2><ul class="rows st-java"></ul>
       <div class="body row st-get" style="padding-top:0"></div></section>
@@ -27,13 +30,53 @@ export function settingsPage(root) {
       <div class="setting wide"><div><b>Always confirm stop and restart</b><small>Otherwise Adit only asks while players are online.</small></div><label class="switch"><input type="checkbox" name="confirm" aria-label="Always confirm stop and restart" ${s.confirmStop ? "checked" : ""}><i></i></label></div>`);
   }
   async function save() {
+    const v = (n) => q(`[name="${n}"]`);
     const settings = {
-      defaultMemoryMb: +q('[name="mem"]').value,
-      serversDir: q('[name="dir"]').value,
-      confirmStop: q('[name="confirm"]').checked,
+      ...state.settings,
+      defaultMemoryMb: +v("mem").value,
+      serversDir: v("dir").value,
+      confirmStop: v("confirm").checked,
+      keepRunning: v("keepRunning").checked,
+      startAtLogin: v("startAtLogin").checked,
+      restoreAfterCrash: v("restoreAfterCrash").checked,
+      checkUpdates: v("checkUpdates").checked,
+      logFileMb: +v("logFileMb").value,
+      logFiles: +v("logFiles").value,
+      serverLogMb: +v("serverLogMb").value,
     };
-    if (await attempt(() => invoke("save_settings", { settings }), "Settings saved"))
+    if (await attempt(() => invoke("save_settings", { settings }), "Settings saved")) {
+      state.settings = settings;
       state.system = await invoke("system_info");
+      // signing in forces the service to stay, and the service says what it really kept
+      if (settings.startAtLogin) state.settings.keepRunning = true;
+    }
+    if (alive) { service(); logs(); updates(); }
+  }
+  const toggle = (name, label, help, on, disabled = false) => html`<div class="setting wide"><div><b>${label}</b><small>${help}</small></div><label class="switch"><input type="checkbox" name="${name}" aria-label="${label}" ${on ? "checked" : ""} ${disabled ? "disabled" : ""}><i></i></label></div>`;
+  function service() {
+    const s = state.settings, y = state.system;
+    render(q(".st-svc"), html`
+      <p class="wide muted selectable">Adit has two parts. The service runs your servers, schedules and backups in the background. This window only shows and controls it.${y.pid ? html` The service is running as process ${y.pid}, since ${duration(y.startedAt)} ago.` : ""}</p>
+      ${toggle("keepRunning", "Keep servers running when the window closes", "Closing the window leaves servers, schedules and backups running. Turn this off to stop everything when the last window closes.", s.keepRunning, s.startAtLogin)}
+      ${toggle("startAtLogin", "Start the service when I sign in to Windows", "Starts it without a window, so servers set to start with the service and scheduled tasks run without you opening Adit.", s.startAtLogin)}
+      ${toggle("restoreAfterCrash", "Start servers again if Adit stopped unexpectedly", "If the service is killed or the PC loses power, servers that were running start again next time it runs.", s.restoreAfterCrash)}`);
+  }
+  function logs() {
+    const s = state.settings;
+    render(q(".st-logs"), html`
+      <label class="field"><span>Start a new console log at (MB)</span><input class="input" type="number" name="logFileMb" min="0" max="1024" value="${s.logFileMb}"><small>Adit keeps its own copy of every console. 0 never starts a new file.</small></label>
+      <label class="field"><span>Console logs kept per server</span><input class="input" type="number" name="logFiles" min="1" max="100" value="${s.logFiles}"></label>
+      <label class="field wide"><span>Limit for a server's own logs folder (MB)</span><input class="input" type="number" name="serverLogMb" min="0" max="100000" value="${s.serverLogMb}"><small>The oldest files in each server's logs folder are deleted when it grows past this. 0 never deletes anything.</small></label>`);
+  }
+  function updates() {
+    const u = state.update;
+    render(q(".st-upd"), html`
+      <div class="setting"><div><b>Adit ${state.system.version}</b><small>${u ? (u.newer ? `Version ${u.latest} is available.` : "You are on the latest version.") : "Not checked yet."}</small></div>
+        <button class="btn sm" data-act="checkUpdate" ${checking ? "disabled" : ""}>${icon("redo")}${checking ? "Checking..." : "Check for updates"}</button></div>
+      ${u?.newer ? html`<div class="update-box"><b>What is new in ${u.latest}</b><pre class="notes selectable" tabindex="0">${u.notes || "No notes were published for this release."}</pre>
+        <div class="row"><button class="btn go" data-act="installUpdate">${icon("download")}Install and restart</button><button class="btn" data-act="viewUpdate">${icon("external")}View release</button></div>
+        <small class="muted">Installing stops your servers cleanly first. The installer is checked against the checksum published with the release.</small></div>` : ""}
+      ${toggle("checkUpdates", "Check for updates when Adit opens", "Asks GitHub for the newest release. Nothing is installed without you pressing the button.", state.settings.checkUpdates)}`);
   }
   function java() {
     render(q(".st-java"), !javas ? html`<li class="muted">Looking for Java...</li>` : javas.length
@@ -90,9 +133,26 @@ export function settingsPage(root) {
       if (alive) load(false);
     },
     data: () => attempt(() => invoke("reveal", { id: null, what: "data", path: "" })),
+    checkUpdate: async () => {
+      checking = true;
+      updates();
+      await attempt(async () => { state.update = await invoke("update_check"); });
+      checking = false;
+      if (alive) { updates(); announce(state.update?.newer ? `Version ${state.update.latest} is available` : "You are on the latest version"); }
+    },
+    viewUpdate: () => state.update?.url?.startsWith("https://github.com/") && openUrl(state.update.url),
+    installUpdate: async () => {
+      const u = state.update;
+      if (!u?.newer) return;
+      if (!(await confirm("Install update", `Adit ${u.latest} will download, then Adit stops your servers, closes, installs and reopens. Players are disconnected.`, "Install and restart"))) return;
+      await attempt(() => invoke("update_install", { version: u.latest }));
+    },
   });
   themes();
   form();
+  service();
+  logs();
+  updates();
   curseforge();
   invoke("curseforge_has_key").then((v) => { keyed = v; if (alive) curseforge(); }).catch(() => {});
   load(false);

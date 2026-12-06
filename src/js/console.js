@@ -22,7 +22,7 @@ function lineNode(l) {
 
 export function consoleView(id, { full = false, filter = () => true, limit = 3000 } = {}) {
   const root = el(html`<div>
-    <div class="term ${full ? "full" : ""}" role="log" aria-live="off"></div>
+    <div class="term ${full ? "full" : ""}" role="log" aria-live="off" aria-label="Server console" tabindex="0"></div>
     <form class="cmd" autocomplete="off">${icon("term")}<input aria-label="Server command" spellcheck="false"><div class="suggest" hidden></div></form>
   </div>`);
   const term = root.querySelector(".term");

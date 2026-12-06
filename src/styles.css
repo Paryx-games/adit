@@ -16,10 +16,10 @@
   --contrast: #ffffff;
   --text: #b0bac5;
   --muted: #96a2b0;
-  --red: #ff496e;
+  --red: #ff6685;
   --orange: #ffa347;
   --blue: #4f9cff;
-  --purple: #a97bff;
+  --purple: #b48cff;
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
 }
 [data-theme="oled"] {
@@ -38,15 +38,15 @@
   --s4: #e2e7ed;
   --s5: #cdd4dd;
   --brand: #30b27b;
-  --brand-text: #14804f;
+  --brand-text: #0f6e45;
   --on-brand: #03150d;
   --contrast: #1a1c20;
   --text: #4a5563;
-  --muted: #6b7684;
-  --red: #e5254f;
-  --orange: #d97706;
-  --blue: #2f7fe8;
-  --purple: #8a57e6;
+  --muted: #566170;
+  --red: #c01f43;
+  --orange: #8f4b00;
+  --blue: #1c5fc0;
+  --purple: #6a3bc9;
   --shadow: 0 8px 28px rgba(30, 40, 60, 0.16);
 }
 [data-theme="retro"] {

@@ -24,7 +24,7 @@ const AIKAR = "-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200
 
 export function optionsPage(root, id) {
   let props = {}, javas = [], versions = null, alive = true;
-  const changedProps = {}, changedServer = {};
+  const changedProps = {}, changedServer = {}, changedRec = {}, changedUpnp = {};
   const s0 = server(id);
   const page = el(html`<div style="display:contents">
     <div class="ob-banners" style="display:contents"></div>
@@ -34,7 +34,7 @@ export function optionsPage(root, id) {
   </div>`);
   root.appendChild(page);
   const q = (s) => page.querySelector(s);
-  const dirty = () => Object.keys(changedProps).length + Object.keys(changedServer).length > 0;
+  const dirty = () => Object.keys(changedProps).length + Object.keys(changedServer).length + Object.keys(changedRec).length + Object.keys(changedUpnp).length > 0;
 
   function bar() {
     q(".savebar").hidden = !dirty();
@@ -61,8 +61,27 @@ export function optionsPage(root, id) {
         <label class="field"><span>Public address</span><input class="input" data-key="publicAddress" value="${s.publicAddress}" placeholder="play.example.net"><small>Shown on the overview for sharing. Port forwarding is set up on your router.</small></label>
         <div class="field wide"><span>Icon</span><div class="iconpick">${ICONS.map((i) => html`<button data-act="icon" data-icon-name="${i}" aria-pressed="${i === s.icon}" aria-label="${i}"><canvas data-icon="${i}"></canvas></button>`)}</div></div>
         <div class="wide">
-          ${[["autoStart", "Start with Adit", "Boot this server when the app opens."], ["autoRestart", "Restart after a crash", "Gives up after three crashes in ten minutes."], ["monitoring", "Live monitoring", "TPS and player locations over RCON, protected by a random password. Applies on the next start."]].map(([k, l, h]) => html`<div class="setting"><div><b>${l}</b><small>${h}</small></div><label class="switch"><input type="checkbox" data-key="${k}" aria-label="${l}" ${s[k] ? "checked" : ""}><i></i></label></div>`)}
+          ${[["autoStart", "Start with the service", "Starts this server whenever the Adit service starts, which is when you sign in if that is switched on in Settings."], ["monitoring", "Live monitoring", "TPS and player locations over RCON, protected by a random password. Applies on the next start."]].map(([k, l, h]) => html`<div class="setting"><div><b>${l}</b><small>${h}</small></div><label class="switch"><input type="checkbox" data-key="${k}" aria-label="${l}" ${s[k] ? "checked" : ""}><i></i></label></div>`)}
         </div></div></section>
+
+      <section class="card"><h2>Crash recovery</h2><div class="body form">
+        <div class="setting wide"><div><b>Restart after a crash</b><small>Starts the server again when it stops without being asked to. Stopping it yourself never restarts it.</small></div><label class="switch"><input type="checkbox" data-rec="enabled" aria-label="Restart after a crash" ${s.recovery.enabled ? "checked" : ""}><i></i></label></div>
+        <label class="field"><span>Wait before restarting (seconds)</span><input class="input" type="number" min="1" max="3600" data-rec="delaySecs" value="${s.recovery.delaySecs}"></label>
+        <label class="field"><span>Give up after this many restarts</span><input class="input" type="number" min="1" max="50" data-rec="maxRestarts" value="${s.recovery.maxRestarts}"></label>
+        <label class="field"><span>Counted within (minutes)</span><input class="input" type="number" min="1" max="1440" data-rec="windowMins" value="${s.recovery.windowMins}"><small>A server that keeps crashing is left stopped, with the reason in its console.</small></label>
+        <div class="setting wide"><div><b>Wait longer after each crash</b><small>Doubles the wait every time, up to 15 minutes.</small></div><label class="switch"><input type="checkbox" data-rec="backoff" aria-label="Wait longer after each crash" ${s.recovery.backoff ? "checked" : ""}><i></i></label></div>
+        <div class="setting wide"><div><b>Also restart after a clean exit</b><small>For a server that shuts itself down without being asked, for example from a plugin.</small></div><label class="switch"><input type="checkbox" data-rec="onCleanExit" aria-label="Also restart after a clean exit" ${s.recovery.onCleanExit ? "checked" : ""}><i></i></label></div>
+      </div></section>
+
+      <section class="card"><h2>Schedules <button class="btn sm" data-act="addSchedule">${icon("plus")}Add</button></h2>
+        <ul class="rows ob-sched"></ul>
+        <div class="body muted">Times are in this computer's time zone. Schedules run while the Adit service runs, so keep it running in the background (Settings) for them to work with the window closed.</div></section>
+
+      <section class="card"><h2>Network</h2><div class="body">
+        <div class="setting"><div><b>Open the port on my router automatically</b><small>Uses UPnP when the server starts and closes the port when it stops. Some routers keep UPnP switched off.</small></div><label class="switch"><input type="checkbox" data-upnp="enabled" aria-label="Open the port on my router automatically" ${s.upnp.enabled ? "checked" : ""}><i></i></label></div>
+        <div class="row" style="margin-top:10px"><button class="btn" data-act="check">${icon("pulse")}Check connection</button><button class="btn" data-act="checkNet">${icon("globe")}Test from the internet</button></div>
+        <ul class="findings ob-find-list" aria-live="polite"></ul>
+      </div></section>
 
       <section class="card"><h2>Java and memory</h2><div class="body form">
         <label class="field wide"><span>Memory: <b class="ob-mem">${gb(s.memoryMb)} GB</b></span><input type="range" data-key="memoryMb" min="512" max="${maxMb - (maxMb % 512)}" step="512" value="${s.memoryMb}"><small>This computer has ${gb(maxMb)} GB. Leave a few GB for the system.</small></label>
@@ -94,6 +113,90 @@ export function optionsPage(root, id) {
         <div class="setting"><div><b>Remove server</b><small>${s.imported ? "Takes it out of Adit. You choose whether the files stay." : "Deletes this server. Files go to the Recycle Bin."}</small></div><button class="btn sm danger" data-act="delete" ${s.status !== "stopped" ? "disabled" : ""}>${icon("trash")}Remove</button></div>
       </div></section>`);
     loadVersions();
+    schedules();
+  }
+
+  /* ---------- schedules ---------- */
+
+  const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const WHAT = { restart: "Restart", start: "Start", stop: "Stop", backup: "Back up", command: "Run command" };
+  const span = (m) => (m % 1440 === 0 ? `${m / 1440} day${m === 1440 ? "" : "s"}` : m % 60 === 0 ? `${m / 60} hour${m === 60 ? "" : "s"}` : `${m} minutes`);
+  function describe(x) {
+    const what = x.action === "command" ? `Run /${x.command}` : WHAT[x.action];
+    const when = x.repeat === "daily" ? `every day at ${x.time}` : x.repeat === "weekly" ? `${x.days.map((d) => DAYS[d]).join(", ")} at ${x.time}` : `every ${span(x.everyMins)}`;
+    return `${what}, ${when}${x.warnMins?.length ? `, warns players ${x.warnMins.join(", ")} min before` : ""}`;
+  }
+  function schedules() {
+    const list = server(id).schedules || [];
+    const box = q(".ob-sched");
+    if (!box) return;
+    render(box, list.length
+      ? html`${list.map((x) => html`<li data-mk="${x.id}"><span class="bi">${icon("clock")}</span><div class="grow"><b>${x.label || WHAT[x.action]}</b><small>${describe(x)}</small></div>
+          <label class="switch"><input type="checkbox" data-sched="${x.id}" aria-label="${x.label || WHAT[x.action]} enabled" ${x.enabled ? "checked" : ""}><i></i></label>
+          <button class="btn sm" data-act="editSchedule" data-sid="${x.id}">Edit</button>
+          <button class="btn sm icon" data-act="deleteSchedule" data-sid="${x.id}" aria-label="Delete ${x.label || WHAT[x.action]}" data-tip="Delete">${icon("trash")}</button></li>`)}`
+      : html`<li class="muted">Nothing scheduled. Add a nightly restart, a backup or a command.</li>`);
+  }
+  const saveSchedules = (list, done) => attempt(() => invoke("update_server", { id, patch: { schedules: list } }), done).then((ok) => ok && schedules());
+
+  async function editSchedule(existing) {
+    const x = existing || { label: "", enabled: true, action: "restart", command: "", repeat: "daily", time: "04:00", days: [0, 1, 2, 3, 4, 5, 6], everyMins: 360, warnMins: [5, 1], lastRun: 0, id: "" };
+    const pick = (name, list, value) => html`<select class="input" name="${name}">${list.map(([v, l]) => html`<option value="${v}" ${v === value ? "selected" : ""}>${l}</option>`)}</select>`;
+    const out = await modal({
+      title: existing ? "Edit schedule" : "New schedule",
+      body: html`<div class="form">
+        <label class="field wide"><span>Name</span><input class="input" name="label" maxlength="80" value="${x.label}" placeholder="Nightly restart"></label>
+        <label class="field"><span>What to do</span>${pick("action", Object.entries(WHAT), x.action)}</label>
+        <label class="field" data-for="command"><span>Command</span><input class="input mono" name="command" value="${x.command}" placeholder="say Saving soon" spellcheck="false"></label>
+        <label class="field"><span>How often</span>${pick("repeat", [["daily", "Every day"], ["weekly", "On certain days"], ["every", "Every so often"]], x.repeat)}</label>
+        <label class="field" data-for="time"><span>At</span><input class="input" type="time" name="time" value="${x.time || "04:00"}"></label>
+        <label class="field" data-for="every"><span>Every (minutes)</span><input class="input" type="number" name="every" min="5" max="10080" value="${x.everyMins || 360}"></label>
+        <fieldset class="field wide" data-for="days"><legend>On</legend><div class="row" style="flex-wrap:wrap">${DAYS.map((d, i) => html`<label class="check"><input type="checkbox" name="day" value="${i}" ${x.days.includes(i) ? "checked" : ""}><span>${d}</span></label>`)}</div></fieldset>
+        <label class="field wide" data-for="warn"><span>Warn players (minutes before, separated by commas)</span><input class="input" name="warn" value="${(x.warnMins || []).join(", ")}" placeholder="10, 5, 1"><small>Sent to chat as "Server will restart in 5 minutes".</small></label>
+      </div>`,
+      setup: (n) => {
+        const sync = () => {
+          const f = Object.fromEntries(new FormData(n.querySelector("form")));
+          const show = { command: f.action === "command", time: f.repeat !== "every", every: f.repeat === "every", days: f.repeat === "weekly", warn: f.action === "restart" || f.action === "stop" };
+          n.querySelectorAll("[data-for]").forEach((e) => { e.hidden = !show[e.dataset.for]; });
+        };
+        n.addEventListener("change", sync);
+        sync();
+      },
+      buttons: [{ label: "Cancel", value: null }, { label: existing ? "Save" : "Add", cls: "go", submit: true, value: (n) => {
+        const f = new FormData(n.querySelector("form"));
+        const warn = String(f.get("warn") || "").split(/[\s,]+/).filter(Boolean).map(Number);
+        if (warn.some((m) => !Number.isInteger(m))) { toast("Warnings are whole numbers of minutes", true); return undefined; }
+        return {
+          ...x,
+          label: String(f.get("label")).trim(),
+          action: f.get("action"),
+          command: String(f.get("command") || ""),
+          repeat: f.get("repeat"),
+          time: f.get("time") || "04:00",
+          everyMins: +f.get("every") || 0,
+          days: f.getAll("day").map(Number),
+          warnMins: warn,
+        };
+      } }],
+    });
+    if (!out) return;
+    const list = server(id).schedules || [];
+    await saveSchedules(existing ? list.map((y) => (y.id === x.id ? out : y)) : [...list, out], existing ? "Schedule saved" : "Schedule added");
+  }
+
+  /* ---------- connection check ---------- */
+
+  const LEVEL = { ok: ["OK", "check"], info: ["Note", "pulse"], warn: ["Check", "alert"], bad: ["Problem", "alert"] };
+  async function check(internet) {
+    const list = q(".ob-find-list");
+    render(list, html`<li class="muted">Checking...</li>`);
+    try {
+      const r = await invoke("port_report", { id, internet });
+      render(list, html`${r.findings.map((f) => html`<li class="finding ${f.level}"><span class="lvl">${icon(LEVEL[f.level][1])}${LEVEL[f.level][0]}</span><span class="selectable">${f.text}</span></li>`)}`);
+    } catch (e) {
+      render(list, html`<li class="finding bad"><span class="lvl">${icon("alert")}Problem</span><span>${String(e)}</span></li>`);
+    }
   }
 
   function allProps() {
@@ -144,6 +247,15 @@ export function optionsPage(root, id) {
       page.querySelectorAll(`[data-prop="${key}"], [data-raw="${key}"]`).forEach((o) => {
         if (o !== t) o.type === "checkbox" ? (o.checked = value === "true") : (o.value = value);
       });
+    } else if (t.dataset.rec || t.dataset.upnp) {
+      const group = t.dataset.rec ? "recovery" : "upnp", key = t.dataset.rec || t.dataset.upnp;
+      const target = t.dataset.rec ? changedRec : changedUpnp;
+      const v = t.type === "checkbox" ? t.checked : +t.value;
+      v === server(id)[group][key] ? delete target[key] : (target[key] = v);
+    } else if (t.dataset.sched) {
+      const list = (server(id).schedules || []).map((x) => (x.id === t.dataset.sched ? { ...x, enabled: t.checked } : x));
+      saveSchedules(list);
+      return;
     } else if (t.dataset.key) {
       const key = t.dataset.key;
       let v = t.type === "checkbox" ? t.checked : t.value;
@@ -163,13 +275,18 @@ export function optionsPage(root, id) {
     if (!alive) return;
     for (const k in changedProps) delete changedProps[k];
     for (const k in changedServer) delete changedServer[k];
+    for (const k in changedRec) delete changedRec[k];
+    for (const k in changedUpnp) delete changedUpnp[k];
     body();
     bar();
   }
 
   async function save() {
     const ok = await attempt(async () => {
-      if (Object.keys(changedServer).length) await invoke("update_server", { id, patch: changedServer });
+      const patch = { ...changedServer };
+      if (Object.keys(changedRec).length) patch.recovery = { ...server(id).recovery, ...changedRec };
+      if (Object.keys(changedUpnp).length) patch.upnp = { ...server(id).upnp, ...changedUpnp };
+      if (Object.keys(patch).length) await invoke("update_server", { id, patch });
       if (Object.keys(changedProps).length) await invoke("set_properties", { id, changes: changedProps });
     }, "Saved");
     if (ok) await load();
@@ -206,6 +323,19 @@ export function optionsPage(root, id) {
     },
     reset: load,
     save,
+    addSchedule: () => editSchedule(null),
+    editSchedule: (t) => editSchedule((server(id).schedules || []).find((x) => x.id === t.dataset.sid)),
+    deleteSchedule: async (t) => {
+      const x = (server(id).schedules || []).find((y) => y.id === t.dataset.sid);
+      if (x && (await confirm("Delete schedule", `Remove "${x.label || WHAT[x.action]}"?`, "Delete", true)))
+        saveSchedules((server(id).schedules || []).filter((y) => y.id !== x.id), "Schedule deleted");
+    },
+    check: () => check(false),
+    checkNet: async () => {
+      const s = server(id);
+      const host = s.publicAddress || "your public address";
+      if (await confirm("Test from the internet", `A public service (api.mcsrvstat.us) will try to connect to ${host}:${s.port}. That sends it the address and port. The server has to be running.`, "Test")) check(true);
+    },
     version: async () => {
       const v = q(".ob-version").value, s = server(id);
       if (v === s.mcVersion && s.installed) {
@@ -228,6 +358,8 @@ export function optionsPage(root, id) {
       if (!choice) return;
       for (const k in changedProps) delete changedProps[k];
       for (const k in changedServer) delete changedServer[k];
+      for (const k in changedRec) delete changedRec[k];
+      for (const k in changedUpnp) delete changedUpnp[k];
       if (await attempt(() => invoke("delete_server", { id, deleteFiles: choice.deleteFiles }), "Server removed")) location.hash = "#/";
     },
   });
@@ -245,6 +377,7 @@ export function optionsPage(root, id) {
     state() {
       const s = server(id);
       refresh();
+      schedules();
       // redrawing would throw away edits in progress
       if (!dirty() && (s.status !== status || !!s.task !== task) && javas) body();
       status = s.status;
