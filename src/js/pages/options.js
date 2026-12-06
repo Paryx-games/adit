@@ -1,8 +1,8 @@
+import { motdEditor } from "../motd.js";
 import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, modal, dialog, toast, gb, iconPicker, pickPicture, refreshIcon, banners, bannerActions, powerActions } from "../core.js";
 
 // settings shown with friendly controls; anything else is in the full list below
 const FIELDS = [
-  ["motd", "Message of the day", "text", "Shown in the multiplayer server list", true],
   ["server-port", "Port", "number"],
   ["max-players", "Player slots", "number"],
   ["gamemode", "Default gamemode", ["survival", "creative", "adventure", "spectator"]],
@@ -19,7 +19,7 @@ const FIELDS = [
   ["enable-command-block", "Command blocks", "bool"],
   ["white-list", "Whitelist", "bool"],
 ];
-const ALWAYS = ["motd", "server-port", "max-players", "gamemode", "difficulty", "online-mode", "white-list"];
+const ALWAYS = ["server-port", "max-players", "gamemode", "difficulty", "online-mode", "white-list"];
 const AIKAR = "-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1";
 
 export function optionsPage(root, id) {
@@ -63,6 +63,8 @@ export function optionsPage(root, id) {
         <div class="wide">
           ${[["autoStart", "Start with the service", "Starts this server whenever the Adit service starts, which is when you sign in if that is switched on in Settings."], ["monitoring", "Live monitoring", "TPS and player locations over RCON, protected by a random password. Applies on the next start."]].map(([k, l, h]) => html`<div class="setting"><div><b>${l}</b><small>${h}</small></div><label class="switch"><input type="checkbox" data-key="${k}" aria-label="${l}" ${s[k] ? "checked" : ""}><i></i></label></div>`)}
         </div></div></section>
+
+      <section class="card"><h2>Message of the day</h2><div class="body ob-motd"></div></section>
 
       ${s.origin ? html`<section class="card"><h2>Original folder <span class="chip">${icon("folder")}Imported from this PC</span></h2><div class="body form">
         <p class="muted wide">Adit runs its own copy of this server. The folder it was imported from, <b class="mono">${s.origin.path}</b>, is left alone unless you sync. A sync only adds or replaces newer files and never deletes anything.</p>
@@ -118,6 +120,75 @@ export function optionsPage(root, id) {
       </div></section>`);
     loadVersions();
     schedules();
+    motdCard();
+  }
+
+  /* ---------- message of the day ---------- */
+
+  let rot = null;
+  const UNITS = [["minutes", 1], ["hours", 60], ["days", 1440]];
+  function motdCard() {
+    const box = q(".ob-motd");
+    if (!box) return;
+    rot ||= structuredClone(server(id).motdRotation || { enabled: false, intervalMin: 60, entries: [], anchor: 0 });
+    if (!rot.intervalMin) rot.intervalMin = 60;
+    const unit = [...UNITS].reverse().find(([, m]) => rot.intervalMin % m === 0) || UNITS[0];
+    const touch = () => {
+      const saved = server(id).motdRotation;
+      const clean = { ...rot, entries: rot.entries.filter((e) => e.trim()) };
+      JSON.stringify({ ...clean, anchor: 0 }) === JSON.stringify({ ...saved, anchor: 0 }) ? delete changedServer.motdRotation : (changedServer.motdRotation = clean);
+      bar();
+    };
+    render(box, html`
+      <div class="mo-one"></div>
+      <div class="setting" style="margin-top:12px"><div><b>Rotate between several messages</b><small>Each message is used for a while, then the next one.</small></div>
+        <label class="switch"><input type="checkbox" data-mrot="enabled" aria-label="Rotate between several messages" ${rot.enabled ? "checked" : ""}><i></i></label></div>
+      <div class="mo-rot" ${rot.enabled ? "" : "hidden"}>
+        <div class="row" style="margin:12px 0"><span>Change every</span> <input class="input sm" type="number" min="1" style="width:84px" data-mrot="amount" value="${rot.intervalMin / unit[1]}" aria-label="Interval">
+          <select class="input sm" style="width:110px" data-mrot="unit" aria-label="Unit">${UNITS.map(([n, m]) => html`<option value="${m}" ${m === unit[1] ? "selected" : ""}>${n}</option>`)}</select></div>
+        <div class="mo-list"></div>
+        <div class="row" style="margin-top:10px"><button class="btn sm" data-act="motdAdd">${icon("plus")}Add a message</button></div>
+        <p class="muted" style="margin-top:10px">Minecraft only reads the message when the server starts. Adit puts the right one in place before every start, so a restart schedule keeps it fresh.</p>
+      </div>`);
+    const main = motdEditor({ value: props.motd ?? "", prop: "motd" });
+    q(".mo-one").appendChild(main);
+    q(".mo-one").hidden = rot.enabled;
+    const list = q(".mo-list");
+    if (rot.enabled) {
+      if (rot.entries.length < 2) rot.entries.push(...Array(2 - rot.entries.length).fill(""));
+      rot.entries.forEach((text, i) => {
+        const row = document.createElement("div");
+        row.className = "mo-entry";
+        row.appendChild(motdEditor({ value: text, label: `Message ${i + 1}`, onInput: (v) => { rot.entries[i] = v; touch(); } }));
+        const drop = document.createElement("button");
+        drop.type = "button";
+        drop.className = "btn icon sm";
+        drop.dataset.tip = "Remove";
+        drop.setAttribute("aria-label", `Remove message ${i + 1}`);
+        drop.innerHTML = String(icon("trash"));
+        drop.onclick = () => { rot.entries.splice(i, 1); touch(); motdCard(); };
+        row.appendChild(drop);
+        list.appendChild(row);
+      });
+    }
+    box.onchange = (e) => {
+      const t = e.target.closest("[data-mrot]");
+      if (!t) return;
+      if (t.dataset.mrot === "enabled") {
+        rot.enabled = t.checked;
+        if (!rot.anchor) rot.anchor = Date.now();
+        // the message already in use becomes the first of the list
+        if (rot.enabled && !rot.entries.some((x) => x.trim())) rot.entries = [props.motd ?? "", ""];
+        touch();
+        motdCard();
+      }
+      else {
+        const m = +q('[data-mrot="unit"]').value;
+        rot.intervalMin = Math.max(5, Math.round((+q('[data-mrot="amount"]').value || 1) * m));
+        touch();
+      }
+    };
+    box.querySelector('[data-act="motdAdd"]')?.addEventListener("click", () => { if (rot.entries.length < 20) { rot.entries.push(""); touch(); motdCard(); } });
   }
 
   /* ---------- schedules ---------- */
@@ -266,6 +337,7 @@ export function optionsPage(root, id) {
       [props, javas] = await Promise.all([invoke("get_properties", { id }), invoke("java_list", { refresh: false })]);
     });
     if (!alive) return;
+    rot = null;
     for (const k in changedProps) delete changedProps[k];
     for (const k in changedServer) delete changedServer[k];
     for (const k in changedRec) delete changedRec[k];

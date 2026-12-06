@@ -178,6 +178,7 @@ pub async fn create(core: &Arc<Core>, req: NewServer) -> R<String> {
         imported: false,
         origin: None,
         public: Default::default(),
+        motd_rotation: Default::default(),
         installed: false,
         created_at: now_ms(),
         backups: BackupPlan::default(),
@@ -455,6 +456,7 @@ pub async fn import(core: &Arc<Core>, req: Import) -> R<String> {
         monitoring: true,
         imported: true,
         public: Default::default(),
+        motd_rotation: Default::default(),
         origin: Some(Origin {
             path: source,
             sync: req.sync,
@@ -530,6 +532,7 @@ pub struct Patch {
     pub backups: Option<BackupPlan>,
     pub sync: Option<SyncPlan>,
     pub public: Option<PublicPlan>,
+    pub motd_rotation: Option<crate::config::MotdPlan>,
 }
 
 pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
@@ -571,6 +574,11 @@ pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
                 .map(Schedule::checked)
                 .collect::<R<Vec<_>>>()
         })
+        .transpose()?;
+    let motd = p
+        .motd_rotation
+        .clone()
+        .map(crate::motd::checked)
         .transpose()?;
     let current = core.server(id)?;
     if let Some(jar) = p.jar.as_deref().filter(|j| *j != current.jar) {
@@ -641,6 +649,20 @@ pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
             if changed {
                 s.public.stale = false;
             }
+        }
+        if let Some(v) = motd {
+            let was_on = s.motd_rotation.enabled;
+            let same = v.entries == s.motd_rotation.entries
+                && v.interval_min == s.motd_rotation.interval_min;
+            s.motd_rotation = crate::config::MotdPlan {
+                // a new rotation starts with its first message
+                anchor: if was_on && same {
+                    s.motd_rotation.anchor
+                } else {
+                    now_ms()
+                },
+                ..v
+            };
         }
         if let Some(v) = p.sync {
             if let Some(origin) = s.origin.as_mut() {

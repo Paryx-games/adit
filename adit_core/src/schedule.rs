@@ -136,6 +136,7 @@ pub async fn runner(core: Arc<Core>) {
         tick.tick().await;
         let now = Local::now();
         for server in core.servers() {
+            crate::motd::apply(&core, &server.id);
             for s in &server.schedules {
                 warn_players(&core, &server.id, s, now, &mut warned);
                 match due(s, now) {

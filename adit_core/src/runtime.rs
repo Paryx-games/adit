@@ -254,6 +254,7 @@ async fn launch(core: &Arc<Core>, server: &Server, run: u64, busy: &mut Busy) ->
     if !props::eula_accepted(&server.dir) {
         return Err("The Minecraft EULA has not been accepted for this server".into());
     }
+    crate::motd::apply(core, &server.id);
     let port = props::port(&server.dir);
     if !port_free(port) {
         return Err(format!(

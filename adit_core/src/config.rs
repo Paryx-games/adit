@@ -43,6 +43,19 @@ pub struct SyncPlan {
     pub pull_on_start: bool,
 }
 
+/// Several messages of the day that take turns. Minecraft only reads the message when the server
+/// starts, so the one for the current window is written to `server.properties` ahead of every start.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MotdPlan {
+    pub enabled: bool,
+    /// How long each message is used before the next one, in minutes.
+    pub interval_min: u32,
+    pub entries: Vec<String>,
+    /// When the first message started, in milliseconds.
+    pub anchor: i64,
+}
+
 /// A custom domain that players type instead of a tunnel's own address. It works through an SRV record
 /// that points at the tunnel, so it has to be updated whenever the tunnel's address changes.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -286,6 +299,8 @@ pub struct Server {
     pub origin: Option<Origin>,
     #[serde(default)]
     pub public: PublicPlan,
+    #[serde(default)]
+    pub motd_rotation: MotdPlan,
     /// False while the first download is running or after it failed.
     #[serde(default = "yes")]
     pub installed: bool,

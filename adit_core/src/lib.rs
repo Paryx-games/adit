@@ -26,6 +26,7 @@ mod java;
 mod job;
 mod logs;
 mod manage;
+mod motd;
 mod nbt;
 mod net;
 mod parse;
