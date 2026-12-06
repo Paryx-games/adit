@@ -62,7 +62,7 @@ export function pickItem(server, { title, label = "Give", count = 1, max = 6400 
         const words = search.value.trim().toLowerCase();
         const hits = list.filter((e) => e.name.toLowerCase().includes(words) || e.id.includes(words.replace(/ /g, "_"))).slice(0, 120);
         const paint = () => {
-          render(grid, hits.length ? html`${hits.map((e) => html`<button type="button" class="slot" data-mk="${e.id}" data-id="${e.id}" data-tip="${e.name}">${picture(server, e.id)}</button>`)}` : html`<p class="nothing">No items match. You can still type a full id such as modname:item.</p>`);
+          render(grid, hits.length ? html`${hits.map((e) => html`<button type="button" class="slot" data-id="${e.id}" data-tip="${e.name}">${picture(server, e.id)}</button>`)}` : html`<p class="nothing">No items match. You can still type a full id such as modname:item.</p>`);
           mark();
         };
         paint();

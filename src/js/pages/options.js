@@ -58,7 +58,8 @@ export function optionsPage(root, id) {
     render(q(".ob-body"), html`
       <section class="card"><h2>General</h2><div class="body form">
         <label class="field"><span>Name</span><input class="input" data-key="name" value="${s.name}" maxlength="40"></label>
-        <label class="field"><span>Public address</span><input class="input" data-key="publicAddress" value="${s.publicAddress}" placeholder="play.example.net"><small>Shown on the overview for sharing. Port forwarding is set up on your router.</small></label>
+        <div class="setting wide"><div><b>Use my own public address</b><small>Normally the address on the Overview is the playit one, and Adit keeps it up to date. Turn this on only if you use port forwarding or your own domain.</small></div><label class="switch"><input type="checkbox" data-key="publicCustom" aria-label="Use my own public address" ${s.publicCustom ? "checked" : ""}><i></i></label></div>
+        <label class="field wide"><span>Public address</span><input class="input" data-key="publicAddress" value="${s.publicAddress}" placeholder="play.example.net" ${s.publicCustom ? "" : "disabled"}><small>Shown on the Overview for sharing.</small></label>
         <div class="field wide"><span>Icon</span>${iconPicker(s.icon, { sid: id })}</div>
         <div class="wide">
           ${[["autoStart", "Start with the service", "Starts this server whenever the Adit service starts, which is when you sign in if that is switched on in Settings."], ["monitoring", "Live monitoring", "TPS and player locations over RCON, protected by a random password. Applies on the next start."]].map(([k, l, h]) => html`<div class="setting"><div><b>${l}</b><small>${h}</small></div><label class="switch"><input type="checkbox" data-key="${k}" aria-label="${l}" ${s[k] ? "checked" : ""}><i></i></label></div>`)}
@@ -326,6 +327,7 @@ export function optionsPage(root, id) {
       let v = t.type === "checkbox" ? t.checked : t.value;
       if (key === "memoryMb" || key === "javaMajor") v = +v;
       if (key === "memoryMb") q(".ob-mem").textContent = `${gb(v)} GB`;
+      if (key === "publicCustom") q('[data-key="publicAddress"]').disabled = !v;
       v === server(id)[key] ? delete changedServer[key] : (changedServer[key] = v);
     } else return;
     bar();

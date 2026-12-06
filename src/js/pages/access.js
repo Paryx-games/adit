@@ -1,6 +1,5 @@
 import { html, icon, el, render, actions, actionsForLinks, server, state, invoke, attempt, confirm, copy, toast, openUrl } from "../core.js";
 
-const LEVEL = { ok: ["OK", "check"], info: ["Note", "pulse"], warn: ["Check", "alert"], bad: ["Problem", "alert"] };
 const CLAIM = {
   waiting: "Waiting for you to open the link.",
   approve: "Approve Adit in your browser, then come back here.",
@@ -113,7 +112,6 @@ export function accessPage(root, id) {
       <div class="setting"><div><b>Open the port automatically</b><small>Uses UPnP while the server runs. Many routers keep it off.</small></div>
         <label class="switch"><input type="checkbox" data-act="upnp" aria-label="Open the port automatically" ${s.upnp.enabled ? "checked" : ""}><i></i></label></div>
       <div class="row" style="margin-top:12px"><button class="btn" data-act="check">${icon("pulse")}Check connection</button><button class="btn" data-act="checkNet">${icon("globe")}Test from the internet</button></div>
-      <ul class="findings nw-find" aria-live="polite"></ul>
       <details class="guide"><summary>Forward the port by hand</summary>${handGuide(s)}</details>`);
   }
 
@@ -131,18 +129,16 @@ export function accessPage(root, id) {
         ${stepRow("a", "Open the port automatically", "Uses UPnP while the server runs. Many routers keep it off.", html`<label class="switch"><input type="checkbox" data-act="upnp" aria-label="Open the port on my router automatically" ${s.upnp.enabled ? "checked" : ""}><i></i></label>`, s.upnp.enabled)}
         ${stepRow("b", "Or forward it by hand", `TCP port ${s.port} to this PC. Only if a does not work.`, "", false, false, html`<details class="guide"><summary>Show how</summary>${handGuide(s)}</details>`)}
         ${stepRow("c", "Test it", "Checks the server and your router.", html`<button class="btn sm" data-act="check">${icon("pulse")}Check</button><button class="btn sm" data-act="checkNet">${icon("globe")}From the internet</button>`)}
-      </ol>
-      <ul class="findings nw-find" aria-live="polite"></ul>`);
+      </ol>`);
   }
 
   async function check(internet) {
-    const list = q(".nw-find");
-    render(list, html`<li class="muted">Checking...</li>`);
+    toast("Checking...");
     try {
       const r = await invoke("port_report", { id: chosen, internet });
-      render(list, html`${r.findings.map((f) => html`<li class="finding ${f.level}"><span class="lvl">${icon(LEVEL[f.level][1])}${LEVEL[f.level][0]}</span><span class="selectable">${f.text}</span></li>`)}`);
+      for (const f of r.findings) toast(f.text, f.level === "bad" || f.level === "warn");
     } catch (e) {
-      render(list, html`<li class="finding bad"><span class="lvl">${icon("alert")}Problem</span><span>${String(e)}</span></li>`);
+      toast(String(e), true);
     }
   }
 
@@ -154,7 +150,7 @@ export function accessPage(root, id) {
     if (!st) return render(box, html`<p class="muted">Loading...</p>`);
     const s = current();
     const t = tunnel();
-    const others = st.tunnels.filter((x) => x.serverId !== chosen);
+    const others = st.tunnels.filter((x) => !x.servers.includes(chosen));
     const head = st.running ? html`<span class="chip status" data-s="running">Running</span>` : html`<span class="chip status" data-s="stopped">Stopped</span>`;
     if (simple()) return playitSimple(box, s, t);
     let main;
@@ -180,7 +176,7 @@ export function accessPage(root, id) {
           <label class="switch"><input type="checkbox" data-act="auto" aria-label="Start the playit agent with the service" ${state.settings.playitAutostart ? "checked" : ""}><i></i></label></div>
         ${s ? (t ? html`<div class="setting"><div><b>${s.name}</b><small>Players join at</small>
             <div class="copy" style="margin-top:8px"><code class="selectable">${t.host}:${t.port}</code><button class="btn icon" data-act="copy" data-text="${t.host}:${t.port}" aria-label="Copy address" data-tip="Copy address">${icon("copy")}</button></div></div>
-            <button class="btn sm" data-act="useAddress" data-text="${t.host}:${t.port}" ${s.publicAddress === `${t.host}:${t.port}` ? "disabled" : ""}>Show on Overview</button></div>`
+            </div>`
           : html`<div class="setting"><div><b>${s.name}</b><small>${st.running ? (st.pending || st.creating ? "Waiting for playit to hand out an address..." : choosing() ? "You already have tunnels. Use one, or make a new one." : `No tunnel for port ${s.port} yet.`) : "Start the agent to create a tunnel."}</small>${choosing() ? chooser() : ""}</div>
             ${choosing() ? "" : html`<button class="btn sm go" data-act="tunnel" ${st.running && !busy && !st.creating ? "" : "disabled"}>${icon("plus")}Create tunnel</button>`}</div>`) : ""}
         ${t ? dupes() : ""}
@@ -209,7 +205,7 @@ export function accessPage(root, id) {
           st.linked ? "" : claiming ? html`<button class="btn sm" data-act="cancelClaim">Cancel</button>` : html`<button class="btn sm go" data-act="claim" ${st.installed ? "" : "disabled"}>${icon("globe")}Link account</button>`, done[1], now === 1,
           claiming ? html`<div class="copy" style="padding:8px 0 0"><code class="selectable">${st.claimUrl}</code><button class="btn icon" data-act="copy" data-text="${st.claimUrl}" aria-label="Copy link" data-tip="Copy link">${icon("copy")}</button><button class="btn sm go" data-act="openClaim" data-url="${st.claimUrl}">${icon("external")}Open</button></div><small role="status">${CLAIM[st.claimState] || ""}</small>` : (st.claimState === "rejected" || st.claimState === "expired") ? html`<small role="status">${CLAIM[st.claimState]}</small>` : "")}
         ${stepRow("c", s ? `Create a tunnel for ${s.name}` : "Create a tunnel", t ? "Players can join at this address." : waitingNow ? "Waiting for playit to hand out an address." : choosing() ? "You already have tunnels. Use one, or make a new one." : "Done for you once the agent is ready.",
-          t ? html`<button class="btn sm" data-act="useAddress" data-text="${t.host}:${t.port}" ${s.publicAddress === `${t.host}:${t.port}` ? "disabled" : ""}>Show on Overview</button>` : waitingNow ? html`<i class="spinner" role="status" aria-label="Waiting"></i>` : choosing() ? "" : html`<button class="btn sm go" data-act="tunnel" ${st.linked ? "" : "disabled"}>${icon("plus")}Create now</button>`, done[2], now === 2,
+          t ? "" : waitingNow ? html`<i class="spinner" role="status" aria-label="Waiting"></i>` : choosing() ? "" : html`<button class="btn sm go" data-act="tunnel" ${st.linked ? "" : "disabled"}>${icon("plus")}Create now</button>`, done[2], now === 2,
           t ? html`<div class="copy" style="padding:8px 0 0"><code class="selectable">${t.host}:${t.port}</code><button class="btn icon" data-act="copy" data-text="${t.host}:${t.port}" aria-label="Copy address" data-tip="Copy address">${icon("copy")}</button></div>${dupes()}` : choosing() ? chooser() : "")}
       </ol>`);
   }
@@ -234,7 +230,7 @@ export function accessPage(root, id) {
 
   // every tunnel on the account is offered, with the ones already leading to this server marked
   const offers = () => usable();
-  const extras = () => (picked() && confirmed() ? usable().filter((x) => x.serverId === chosen && x.id !== picked()) : []);
+  const extras = () => (picked() && confirmed() ? usable().filter((x) => x.servers.includes(chosen) && x.id !== picked()) : []);
   const choosing = () => !!st?.linked && st.running && !tunnel() && !busy && !st.creating && st.pending === 0 && offers().length > 0 && picked() !== "new";
 
   /** Once the agent is downloaded and linked, starts it and asks for the tunnel without another click. */
@@ -243,7 +239,7 @@ export function accessPage(root, id) {
     if (wantTunnel && st?.linked && !confirmed() && localStorage.getItem(reqKey)) {
       let before = [];
       try { before = JSON.parse(localStorage.getItem(freshKey) || "[]"); } catch { /* none */ }
-      const made = usable().find((x) => x.serverId === chosen && x.chosen && !before.includes(x.id));
+      const made = usable().find((x) => x.chosenFor.includes(chosen) && !before.includes(x.id));
       if (made) setChoice(made.id);
     }
     const t = tunnel();
@@ -270,7 +266,7 @@ export function accessPage(root, id) {
   }
 
   const chooser = () => html`<div class="choose-tunnel" role="group" aria-label="Tunnels already on your playit account">
-    ${offers().map((x) => html`<div class="ct"><div class="grow"><b class="mono">${x.host}:${x.port}</b><small>${x.name || "Unnamed"}, ${x.serverId === chosen ? "already leads to this server" : `leads to port ${x.localPort}`}</small></div>
+    ${offers().map((x) => html`<div class="ct"><div class="grow"><b class="mono">${x.host}:${x.port}</b><small>${x.name || "Unnamed"}, ${x.servers.includes(chosen) ? "already leads to this server" : `leads to port ${x.localPort}`}</small></div>
       <button class="btn sm" data-act="useExisting" data-tid="${x.id}">Use this</button></div>`)}
     <div class="row"><button class="btn sm go" data-act="newTunnel">${icon("plus")}Create a new tunnel instead</button></div></div>`;
   const dupes = () => extras().length ? html`<div class="row" style="margin-top:8px"><small class="muted grow">${extras().length} other tunnel${extras().length === 1 ? "" : "s"} on your account also lead${extras().length === 1 ? "s" : ""} to this server.</small><button class="btn sm" data-act="removeExtras">Remove ${extras().length === 1 ? "it" : "them"}</button></div>` : "";
@@ -312,6 +308,11 @@ export function accessPage(root, id) {
     const box = q(".nw-domain");
     if (!s || !box) return;
     const p = s.public;
+    if (srvFound(p) && !editingDomain) {
+      render(box, html`<div class="setting"><div><b>${p.domain}</b><small>The SRV record is set up and leads to <code class="selectable">${p.targetHost}:${p.targetPort}</code>. Players join with just the name.</small></div>
+        <div class="row"><span class="chip status" data-s="running">Detected</span><button class="btn sm" data-act="checkRecord">${icon("pulse")}Check again</button><button class="btn sm" data-act="editDomain">Change</button></div></div>`);
+      return;
+    }
     render(box, html`
       <p class="muted">Players type a name you own, with no port, through an SRV record that points at your address.</p>
       <div class="form" style="margin-top:12px">
@@ -323,13 +324,20 @@ export function accessPage(root, id) {
       <div class="nw-record"></div>
       <div class="row" style="margin-top:12px"><button class="btn go" data-act="saveDomain">${icon("save")}Save</button>
         <button class="btn" data-act="checkRecord">${icon("pulse")}Check the record</button>
-        ${p.stale ? html`<button class="btn" data-act="updated">I updated the record</button>` : ""}</div>
-      <ul class="findings nw-dns" aria-live="polite"></ul>`);
+        ${p.stale ? html`<button class="btn" data-act="updated">I updated the record</button>` : ""}</div>`);
     record();
     suggest();
   }
 
-  const fields = () => ({ domain: q('[name="domain"]')?.value.trim().toLowerCase() || "", host: q('[name="host"]')?.value.trim().toLowerCase() || "", port: +(q('[name="port"]')?.value || 0) });
+  // what the form says, or what is saved while the form is not shown
+  const fields = () => {
+    const p = current()?.public;
+    const typed = (name) => q(`[name="${name}"]`)?.value;
+    return { domain: (typed("domain") ?? p?.domain ?? "").trim().toLowerCase(), host: (typed("host") ?? p?.targetHost ?? "").trim().toLowerCase(), port: +(typed("port") ?? p?.targetPort ?? 0) };
+  };
+  // the service looks the record up whenever it starts, and a check here updates it too
+  const srvFound = (p) => !!p.domain && p.detected && !p.stale;
+  let editingDomain = false;
 
   function record() {
     const box = q(".nw-record");
@@ -361,7 +369,13 @@ export function accessPage(root, id) {
   async function saveDomain(extra = {}) {
     const f = fields();
     const target = { host: f.host, port: f.port, ...extra };
-    return attempt(() => invoke("update_server", { id: chosen, patch: { public: { domain: f.domain, targetHost: target.host, targetPort: target.port, stale: false } } }), "Saved");
+    // a record only counts as found if it was seen for exactly what is being saved
+    const was = current()?.public;
+    const unchanged = !!was && !was.stale && was.domain === f.domain && was.targetHost === target.host && was.targetPort === target.port;
+    const detected = extra.detected ?? (unchanged && was.detected);
+    const done = await attempt(() => invoke("update_server", { id: chosen, patch: { public: { domain: f.domain, targetHost: target.host, targetPort: target.port, stale: false, detected } } }), "Saved");
+    if (done !== false) editingDomain = false;
+    return done;
   }
 
   /* ---------- events ---------- */
@@ -430,9 +444,6 @@ export function accessPage(root, id) {
       for (const k of [choiceKey, reqKey, freshKey]) localStorage.removeItem(k);
       await playitCall("playit_unlink", "Account unlinked");
     },
-    useAddress: async (t) => {
-      await attempt(() => invoke("update_server", { id: chosen, patch: { publicAddress: t.dataset.text } }), "Shown on the Overview");
-    },
     useTunnel: () => {
       const t = tunnel();
       if (!t) return;
@@ -442,6 +453,7 @@ export function accessPage(root, id) {
       suggest();
     },
     saveDomain: () => saveDomain(),
+    editDomain: () => { editingDomain = true; domain(); },
     updated: async () => {
       const t = tunnel();
       if (t) { q('[name="host"]').value = t.host; q('[name="port"]').value = t.port; }
@@ -451,15 +463,26 @@ export function accessPage(root, id) {
       const f = fields();
       if (!f.domain || !f.host || !f.port) return toast("Fill in the domain, host and port first", true);
       if (!(await confirm("Check the record", `Cloudflare's public DNS (1.1.1.1) will be asked about ${f.domain}, which sends it the name.`, "Check"))) return;
-      const list = q(".nw-dns");
       try {
         const [r, who] = await Promise.all([invoke("srv_check", { domain: f.domain, host: f.host, port: f.port }), invoke("dns_provider", { domain: f.domain })]);
         provider = { ...who, domain: f.domain };
         record();
         if (r.matches) toast("The record leads to this address");
         else toast(r.records.length ? "A record exists but it does not lead to this address yet" : "No SRV record found yet. New records can take a few minutes to appear", true);
-        render(list, html`${r.records.map((x) => html`<li class="finding info"><span class="lvl">${icon("pulse")}Found</span><span class="selectable">${r.name}: ${x.priority} ${x.weight} ${x.port} ${x.target}</span></li>`)}`);
-        if (r.matches && current()?.public.stale) { await saveDomain(); stale(); domain(); }
+        for (const x of r.records) toast(`Found ${r.name}: ${x.priority} ${x.weight} ${x.port} ${x.target}`);
+        if (r.matches) {
+          // a record that leads to the address settles the domain, so it is saved and the page shows it as done
+          if (await saveDomain({ detected: true })) {
+            stale();
+            domain();
+            navLabel();
+          }
+        } else if (current()?.public.detected) {
+          // it was there before and is not now
+          await saveDomain({ detected: false });
+          domain();
+          navLabel();
+        }
       } catch (e) {
         toast(String(e), true);
       }
@@ -525,12 +548,11 @@ export function accessPage(root, id) {
           ${choice("lan", "Only my home network", "Nothing to set up.")}
         </div>
         <div class="row" style="margin-top:12px"><button class="btn" data-act="notSure">${icon("pulse")}Not sure? Check my connection</button></div>
-        <ul class="findings nw-find" aria-live="polite"></ul>
       </div></section>`;
     }
     if (step === 1 && way === "forward") return html`${steps}<section class="card"><h2>Port forwarding ${toggle()}</h2><div class="body nw-forward"></div></section>${nav(true)}`;
     if (step === 1) return html`${steps}<section class="card"><h2>playit.gg ${toggle()}</h2><div class="body nw-playit"></div></section>${nav(true, "Next", !tunnel())}`;
-    if (step === 2) return html`${steps}<section class="card"><h2>Your own domain <span class="chip">Optional</span></h2><div class="body nw-domain"></div></section>${nav(true, current()?.public.domain ? "Next" : "Skip for now")}`;
+    if (step === 2) return html`${steps}<section class="card"><h2>Your own domain <span class="chip">Optional</span></h2><div class="body nw-domain"></div></section>${nav(true, srvFound(current()?.public || {}) ? "Next" : "Skip for now")}`;
     // the last step says what to share
     const t = tunnel();
     const lines = [];
@@ -551,6 +573,14 @@ export function accessPage(root, id) {
     <section class="card"><h2>playit.gg</h2><div class="body nw-playit"></div></section>
     <section class="card"><h2>Your own domain</h2><div class="body nw-domain"></div></section>
     <section class="card"><div class="body"><details class="guide" style="margin:0"><summary>Advanced: Cloudflare Tunnel</summary><div class="nw-cloudflare" style="margin-top:10px"></div></details></div></section>`;
+  }
+
+  // the domain step can be skipped until the record for a domain has been found
+  function navLabel() {
+    if (mode === "wizard" && step === 2) {
+      const go = q(".wz-nav .go");
+      if (go) go.textContent = srvFound(current()?.public || {}) ? "Next" : "Skip for now";
+    }
   }
 
   function view() {
@@ -579,6 +609,7 @@ export function accessPage(root, id) {
     state() {
       note();
       stale();
+      navLabel();
       // forms keep what is being typed, only the parts that mirror saved state are redrawn
       if (!q(".nw-domain input:focus")) {
         const s = current();

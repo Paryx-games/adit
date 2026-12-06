@@ -5,8 +5,26 @@ import { morph, openDialog, closeDialog, dismiss, enter, pulse, trigger, flashIc
 const tauri = window.__TAURI__;
 // these need the desktop, everything else is answered by the background service
 const LOCAL = new Set(["reveal", "quit", "close_window", "update_install"]);
-export const invoke = (cmd, args) =>
+// the dev log is on in debug builds of the service, or by running localStorage.setItem("adit.dev", "1")
+const devOn = () => state.system?.dev || localStorage.getItem("adit.dev") === "1";
+const QUIET = new Set(["snapshot", "feed", "system_info", "playit_status", "suggest_port", "player_detail", "item_icons", "item_catalog"]);
+const call = (cmd, args) =>
   LOCAL.has(cmd) ? tauri.core.invoke(cmd, args) : tauri.core.invoke("call", { method: cmd, args: args ?? {} });
+export async function invoke(cmd, args) {
+  if (!devOn() || QUIET.has(cmd)) return call(cmd, args);
+  const t0 = performance.now();
+  console.debug(`[adit] -> ${cmd}`, args);
+  try {
+    const out = await call(cmd, args);
+    console.debug(`[adit] <- ${cmd} ok in ${Math.round(performance.now() - t0)} ms`, out);
+    return out;
+  } catch (e) {
+    console.error(`[adit] <- ${cmd} FAILED in ${Math.round(performance.now() - t0)} ms`, e);
+    throw e;
+  }
+}
+window.addEventListener("error", (e) => devOn() && console.error("[adit] uncaught", e.message, e.filename, e.lineno));
+window.addEventListener("unhandledrejection", (e) => devOn() && console.error("[adit] unhandled rejection", e.reason));
 export const listen = (name, fn) => tauri.event.listen(name, (e) => fn(e.payload));
 export const dialog = tauri.dialog;
 export const openUrl = (url) => tauri.opener.openUrl(url).catch((e) => toast(String(e), true));

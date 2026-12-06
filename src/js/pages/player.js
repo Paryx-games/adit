@@ -5,7 +5,16 @@ import { catalog, loadIcons, picture, pickItem, itemName } from "../items.js";
 
 const EFFECTS = ["speed", "slowness", "haste", "mining_fatigue", "strength", "jump_boost", "nausea", "regeneration", "resistance", "fire_resistance", "water_breathing", "invisibility", "blindness", "night_vision", "hunger", "weakness", "poison", "wither", "health_boost", "absorption", "saturation", "glowing", "levitation", "slow_falling", "conduit_power", "darkness"];
 const ENCHANTS = ["sharpness", "smite", "knockback", "fire_aspect", "looting", "sweeping_edge", "efficiency", "silk_touch", "fortune", "unbreaking", "mending", "protection", "fire_protection", "blast_protection", "projectile_protection", "feather_falling", "respiration", "aqua_affinity", "thorns", "depth_strider", "frost_walker", "swift_sneak", "power", "punch", "flame", "infinity", "loyalty", "riptide", "channeling", "multishot", "piercing", "quick_charge"];
-const ARMOR = [[103, "Helmet"], [102, "Chestplate"], [101, "Leggings"], [100, "Boots"], [-106, "Off hand"]];
+const ARMOR = [[103, "Helmet"], [102, "Chestplate"], [101, "Leggings"], [100, "Boots"]];
+// outlines shown in an empty armour or off hand slot, like the game's own
+const OUTLINE = {
+  103: "M6 5h12v8l-2 3h-3v-3h-2v3H8l-2-3z",
+  102: "M5 5h4l3 3 3-3h4l2 4-3 2v9H6v-9L3 9z",
+  101: "M7 4h10v16h-4.5v-9h-1v9H7z",
+  100: "M5 6h5v8h4V6h0M5 6v12h6v-4M13 14v4h6v-5l-2-1v-6",
+  "-106": "M6 4h12v8c0 4-6 8-6 8s-6-4-6-8z",
+};
+const outline = (n) => html`<svg class="outline" viewBox="0 0 24 24" aria-hidden="true"><path d="${OUTLINE[n]}"/></svg>`;
 const range = (from, n) => Array.from({ length: n }, (_, i) => from + i);
 const pretty = (id) => id.replace(/^minecraft:/, "").replace(/_/g, " ");
 
@@ -27,7 +36,7 @@ export function playerPage(root, id, name) {
     const it = list.find((i) => i.slot === n);
     const title = it ? `${it.name || itemName(names, it.id)}${it.count > 1 ? ` x${it.count}` : ""}` : label || "Empty";
     return html`<button type="button" class="slot ${selected ? "held-item" : ""} ${it?.enchants.length ? "shiny" : ""}" data-mk="${ender ? "e" : "i"}${n}" data-act="slot" data-slot="${n}" data-ender="${ender ? "1" : ""}" data-tip="${title}" aria-label="${title}">
-      ${it ? html`${picture(id, it.id)}${it.count > 1 ? html`<span class="qty">${it.count}</span>` : ""}` : label ? html`<span class="hint">${label}</span>` : ""}</button>`;
+      ${it ? html`${picture(id, it.id)}${it.count > 1 ? html`<span class="qty">${it.count}</span>` : ""}` : label ? outline(n) : ""}</button>`;
   }
 
   function body() {
@@ -54,15 +63,15 @@ export function playerPage(root, id, name) {
       </div></section>
       <section class="card" data-mk="inventory"><h2>Inventory</h2><div class="body">
         <div class="row">${act("give", html`${icon("plus")}Give item`, "go")}${act("clear-inventory", "Clear inventory")}</div>
-        <div class="inv">
-          <div class="inv-armor">${ARMOR.map(([n, label]) => slot(s.inventory, n, false, label.split(" ")[0]))}</div>
-          <div class="inv-main"><div class="slots">${range(9, 27).map((n) => slot(s.inventory, n, false))}</div>
-            <div class="slots hotbar">${range(0, 9).map((n) => slot(s.inventory, n, false, "", n === s.selectedSlot))}</div></div>
+        <div class="mc" data-mk="mc">
+          <div class="mc-top">
+            <div class="mc-armor">${ARMOR.map(([n, label]) => slot(s.inventory, n, false, label))}</div>
+            <div class="mc-model"><canvas data-head="${name}" aria-hidden="true"></canvas><div class="mc-off">${slot(s.inventory, -106, false, "Off hand")}</div></div>
+            <button type="button" class="mc-ender" data-act="ender" data-tip="Ender chest" aria-label="Ender chest">${picture(id, "minecraft:ender_chest")}</button>
+          </div>
+          <div class="mc-grid">${range(9, 27).map((n) => slot(s.inventory, n, false))}</div>
+          <div class="mc-grid hotbar">${range(0, 9).map((n) => slot(s.inventory, n, false, "", n === s.selectedSlot))}</div>
         </div>
-      </div></section>
-      <section class="card" data-mk="ender"><h2>Ender chest</h2><div class="body">
-        <div class="row">${act("clear-ender", "Empty ender chest")}</div>
-        <div class="inv"><div class="inv-main"><div class="slots">${range(0, 27).map((n) => slot(s.ender, n, true))}</div></div></div>
       </div></section>`;
   }
 
@@ -72,7 +81,36 @@ export function playerPage(root, id, name) {
     const button = (act, label, cls = "") => html`<button class="btn sm ${cls}" data-mk="${act}" data-act="${act}">${label}</button>`;
     render(q(".pd-acts"), html`${live() ? html`${button("message", "Message")}${button("kick", "Kick")}${button("kill", "Kill")}` : ""}${s.status !== "starting" && s.status !== "stopping" ? button("more", icon("more"), "icon") : ""}`);
     render(q(".pd-body"), body());
+    enderGrid();
   }
+
+  // the ender chest opens in a window, which is kept current while it is open
+  let enderBox = null;
+  function enderGrid() {
+    if (!enderBox?.isConnected || !detail?.stats) return;
+    render(enderBox, html`${range(0, 27).map((n) => slot(detail.stats.ender, n, true))}`);
+  }
+  async function openEnder() {
+    if (!detail?.stats) return;
+    const what = await modal({
+      title: "Ender chest",
+      body: html`<div class="mc ender"><div class="mc-grid ender-grid"></div></div>`,
+      setup: (node) => {
+        node.querySelector(".modal").classList.add("wide");
+        enderBox = node.querySelector(".ender-grid");
+        enderGrid();
+        loadIcons(id, detail.stats.ender.map((i) => i.id)).then((fresh) => fresh && enderGrid());
+        node.addEventListener("click", (e) => {
+          const b = e.target.closest("button.slot");
+          if (b) { e.preventDefault(); onSlot(b); }
+        });
+      },
+      buttons: live() ? [{ label: "Empty it", cls: "danger", value: "clear" }, { label: "Close", value: null }] : [{ label: "Close", value: null }],
+    });
+    enderBox = null;
+    if (what === "clear") clearEnder();
+  }
+  const clearEnder = async () => (await confirm("Empty ender chest", `Everything in ${name}'s ender chest is deleted.`, "Empty", true)) && change({ type: "clearEnder" });
 
   async function load() {
     if (loading || !alive) return;
@@ -87,7 +125,7 @@ export function playerPage(root, id, name) {
     if (!alive) return;
     draw();
     const s = detail?.stats;
-    if (s && (await loadIcons(id, [...s.inventory, ...s.ender].map((i) => i.id))) && alive) draw();
+    if (s && (await loadIcons(id, [...s.inventory, ...s.ender, { id: "minecraft:ender_chest" }].map((i) => i.id))) && alive) draw();
   }
 
   /** Keeps live data current while the page is on screen. */
@@ -124,7 +162,7 @@ export function playerPage(root, id, name) {
     const ender = !!t.dataset.ender, n = +t.dataset.slot;
     const it = (ender ? detail.stats.ender : detail.stats.inventory).find((i) => i.slot === n);
     const put = async () => {
-      const got = await pickItem(id, { title: it ? "Replace item" : "Put an item here", label: "Place", max: 99 });
+      const got = await pickItem(id, { title: it ? "Replace item" : "Put an item here", label: "Place", max: 64 });
       if (got) change({ type: "setSlot", ender, slot: n, ...got });
     };
     if (!it) return live() ? put() : undefined;
@@ -139,8 +177,8 @@ export function playerPage(root, id, name) {
     if (what === "remove") change({ type: "clearSlot", ender, slot: n }, "Item removed");
     if (what === "replace") put();
     if (what === "amount") {
-      const count = +(await ask("Change amount", "Amount (1 to 99)", String(it.count), "Set"));
-      if (count >= 1) change({ type: "setSlot", ender, slot: n, item: it.id, count: Math.min(99, Math.floor(count)) });
+      const count = +(await ask("Change amount", "Amount (1 to 64)", String(it.count), "Set"));
+      if (count >= 1) change({ type: "setSlot", ender, slot: n, item: it.id, count: Math.min(64, Math.floor(count)) });
     }
   }
 
@@ -173,7 +211,7 @@ export function playerPage(root, id, name) {
       if (got) change({ type: "give", ...got }, "Item given");
     },
     "clear-inventory": async () => (await confirm("Clear inventory", `Everything ${name} carries and wears is deleted.`, "Clear", true)) && change({ type: "clearInventory" }),
-    "clear-ender": async () => (await confirm("Empty ender chest", `Everything in ${name}'s ender chest is deleted.`, "Empty", true)) && change({ type: "clearEnder" }),
+    ender: openEnder,
     message: async () => {
       const text = await ask(`Message ${name}`, "Message", "", "Send");
       if (text) listAction("message", text);

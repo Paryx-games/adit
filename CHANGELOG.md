@@ -6,6 +6,7 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
 ## Unreleased
 
 ### Added
+- A development log. In debug builds, or with `ADIT_DEV=1`, the terminal Adit was started from shows every call the window makes (with secrets hidden) and its result, why a request was rejected, config saves, server launches, console replies, live monitoring and whether anything is listening where each playit tunnel sends players. The window repeats its calls in the browser console, or after `localStorage.setItem("adit.dev", "1")`.
 
 - The app is split into an interface and a background service. The service runs servers, schedules and
   backups; the window only shows and controls it, and reconnects by itself if the connection drops.
@@ -81,11 +82,31 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
 - The content security policy is stricter (no objects, frames, base URIs or form posts).
 - "Start with Adit" is now "Start with the service", and the old per-server auto restart option is
   replaced by crash recovery.
+- The public address on the Overview is now the playit tunnel address and follows it automatically. Using your
+  own address is an override in the server's Options that has to be switched on. An address typed in before
+  this change is kept as an override.
+- An automatic tunnel request never adds to tunnels the account already has, whichever port they use.
+- A player's inventory is drawn like the game's own: armour, off hand, the three rows and the hotbar. The ender chest
+  opens from a button in a window of its own.
+- The Overview shows the domain as the public address once its SRV record has been found, with the tunnel address
+  behind Expand.
+- Results on the Public access page (connection checks, SRV records found) are shown as notifications instead of
+  small lines in the page. Once a domain's SRV record is seen to lead to the tunnel, the domain step shows it as
+  detected, and the setup guide's "Skip for now" becomes "Next". The record is looked up again every time the
+  service starts (this sends the domain to Cloudflare's public DNS), so the guide reflects what is really there.
 
 ### Fixed
+- The playit agent now starts with a server when an account is linked, so a tunnel works without switching on start with the service. Before, nothing started it and players could not connect.
+- Items placed in a slot are limited to 1 to 64, and the item picker no longer animates items out of its box while searching.
 
-### Fixed
-
+- The setup guide's "Skip for now" now turns into "Next" once the record is found (the saved flag was being dropped).
+- The collapsed "All properties" card no longer has its heading squashed against the bottom edge.
+- Servers that share a port now all find the playit tunnel for it, so the setup guide no longer stalls on a
+  tunnel that exists.
+- A refused playit key no longer shows the raw reply from playit.gg.
+- Unlinking the playit account (or having its key refused) now forgets the tunnels, the address shown to
+  players and any SRV record set up for a tunnel, as if they had never existed. A record that exists in DNS
+  is ignored, and one that leads somewhere else, such as your router, is left alone.
 - Several playit tunnels for one server no longer make the address flip between them. One is chosen
   deterministically and kept, and a second tunnel is never requested while one is being made or waiting for
   its address.

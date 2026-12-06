@@ -64,12 +64,19 @@ export function overview(root, id) {
       ? html`${s.players.map((p) => html`<li data-mk="${p.name}"><canvas data-head="${p.name}"></canvas><div class="who"><div class="n">${p.name}</div><div class="d">${p.dimension || "Online"}</div></div><span class="ping">${duration(p.joinedAt)}</span></li>`)}`
       : html`<li class="empty">Nobody is online.</li>`);
   }
+  let showMore = localStorage.getItem("adit.overview.more") === "1";
   function connect() {
     const s = server(id);
     const rows = [["This computer", `localhost:${s.port}`]];
     if (state.system.lanIp) rows.push(["Your network", `${state.system.lanIp}:${s.port}`]);
-    if (s.publicAddress) rows.push(["Public", s.publicAddress]);
-    render(q(".ov-connect"), html`<h2>Connect</h2>${rows.map(([label, address]) => html`<div class="copy-label">${label}</div><div class="copy"><code title="${address}">${address}</code><button class="btn icon" data-act="copy" data-text="${address}" aria-label="Copy ${label} address" data-tip="Copy address">${icon("copy")}</button></div>`)}<div style="height:10px"></div>`);
+    // a domain whose SRV record was found is what players should type, and the tunnel address is behind Expand
+    const domain = s.public?.domain && s.public.detected && !s.public.stale ? s.public.domain : "";
+    const hasMore = !!domain && !!s.publicAddress;
+    if (domain) rows.push(["Public", domain]);
+    if (hasMore && showMore) rows.push(["Tunnel", s.publicAddress]);
+    if (!domain && s.publicAddress) rows.push(["Public", s.publicAddress]);
+    const toggle = hasMore ? html`<button class="btn sm" data-act="moreAddress" aria-expanded="${showMore}">${icon(showMore ? "chev-d" : "chev-r")}${showMore ? "Fewer details" : "Expand"}</button>` : "";
+    render(q(".ov-connect"), html`<h2>Connect ${toggle}</h2>${rows.map(([label, address]) => html`<div class="copy-label">${label}</div><div class="copy"><code title="${address}">${address}</code><button class="btn icon" data-act="copy" data-text="${address}" aria-label="Copy ${label} address" data-tip="Copy address">${icon("copy")}</button></div>`)}<div style="height:10px"></div>`);
   }
   async function backups() {
     let list = [];
@@ -98,6 +105,11 @@ export function overview(root, id) {
     ...powerActions,
     ...bannerActions,
     copy: (t) => copy(t.dataset.text),
+    moreAddress: () => {
+      showMore = !showMore;
+      localStorage.setItem("adit.overview.more", showMore ? "1" : "0");
+      connect();
+    },
     backup: async () => { if (await attempt(() => invoke("backup_create", { id, name: "Manual backup", scope: "full" }), "Backup created")) backups(); },
     restore: async (t) => {
       if (server(id).status !== "stopped") return attempt(() => Promise.reject("Stop the server before restoring"));
