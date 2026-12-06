@@ -1,0 +1,832 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag whose release is not yet published, e.g. v2.0.0-beta.1"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  REPO: ${{ github.repository }}
+
+jobs:
+  prepare:
+    name: Validate release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+
+    outputs:
+      sha: ${{ steps.meta.outputs.sha }}
+      previous: ${{ steps.meta.outputs.previous }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      make_latest: ${{ steps.meta.outputs.make_latest }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Setup rust
+        shell: pwsh
+        run: ./scripts/setup-rust.ps1
+
+      - name: Validate tag, application version, and changelog
+        shell: pwsh
+        run: node .github/scripts/release.cjs
+
+      - name: Resolve release metadata
+        id: meta
+        shell: pwsh
+        run: ./scripts/resolve-release-metadata.ps1
+
+      # defer draft handling to the job with write access
+      - name: Ensure release is not already published
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TAG: ${{ env.RELEASE_TAG }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+
+            try {
+              const { data: release } =
+                await github.rest.repos.getReleaseByTag({
+                  owner,
+                  repo,
+                  tag: process.env.TAG,
+                });
+
+              core.setFailed(
+                `Release ${process.env.TAG} is already published ` +
+                  `as release ${release.id}. ` +
+                  "With immutable releases enabled it cannot be replaced.",
+              );
+            } catch (error) {
+              if (error.status !== 404) {
+                throw error;
+              }
+            }
+
+      - name: Upload release notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+          retention-days: 5
+
+  wait-for-ci:
+    name: Wait for green CI
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Require green CI on tagged commit
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          SHA: ${{ needs.prepare.outputs.sha }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const sha = process.env.SHA;
+
+            const trustedEvents = new Set([
+              "push",
+              "workflow_dispatch",
+            ]);
+
+            // allow CI to finish on the exact validated commit
+            for (let attempt = 1; attempt <= 120; attempt++) {
+              const { data } =
+                await github.rest.actions.listWorkflowRuns({
+                  owner,
+                  repo,
+                  workflow_id: "ci.yml",
+                  head_sha: sha,
+                  per_page: 100,
+                });
+
+              const runs = data.workflow_runs.filter(
+                (run) =>
+                  run.head_sha === sha &&
+                  trustedEvents.has(run.event),
+              );
+
+              const successful = runs.find(
+                (run) =>
+                  run.status === "completed" &&
+                  run.conclusion === "success",
+              );
+
+              if (successful) {
+                core.info(
+                  `CI passed for ${sha}: ${successful.html_url}`,
+                );
+
+                return;
+              }
+
+              const active = runs.filter(
+                (run) => run.status !== "completed",
+              );
+
+              const failed = runs.filter(
+                (run) =>
+                  run.status === "completed" &&
+                  run.conclusion !== "success",
+              );
+
+              if (failed.length > 0 && active.length === 0) {
+                const descriptions = failed
+                  .map(
+                    (run) =>
+                      `${run.conclusion ?? "unknown"}: ${run.html_url}`,
+                  )
+                  .join("\n");
+
+                core.setFailed(
+                  `The tagged commit ${sha} does not have green CI.\n` +
+                    descriptions,
+                );
+
+                return;
+              }
+
+              if (attempt < 120) {
+                core.info(
+                  `Waiting for ci.yml to pass on ${sha} ` +
+                    `(attempt ${attempt}/120)...`,
+                );
+
+                await new Promise(
+                  (resolve) => setTimeout(resolve, 15000),
+                );
+              }
+            }
+
+            core.setFailed(
+              `No successful ci.yml run was found for tagged commit ${sha}. ` +
+                "Run CI successfully on this exact commit before releasing it.",
+            );
+
+  build:
+    name: Build
+    needs: [prepare, wait-for-ci]
+
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      # build the validated commit even if the tag moves
+      - name: Checkout validated commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+
+      - name: Setup rust
+        shell: pwsh
+        run: ./scripts/setup-rust.ps1
+
+      # consume the trusted main cache without saving release entries
+      - name: Restore cargo cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3 # zizmor: ignore[cache-poisoning] release restores the main-only CI cache and never saves it
+        with:
+          shared-key: windows-tauri
+          save-if: false
+
+      - name: Install the Tauri CLI
+        shell: pwsh
+        run: |
+          cargo install tauri-cli --version "^2" --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build application
+        working-directory: src-tauri
+        run: cargo tauri build --ci --bundles nsis -- --locked
+
+      - name: Collect release files
+        shell: pwsh
+        run: |
+          $executable = Get-Item `
+            -LiteralPath target/release/adit.exe `
+            -ErrorAction Stop
+
+          $installers = @(
+            Get-ChildItem `
+              -Path target/release/bundle/nsis `
+              -Filter *.exe `
+              -ErrorAction Stop
+          )
+
+          if ($installers.Count -ne 1) {
+            throw (
+              "Expected exactly one Tauri NSIS installer, " +
+              "found $($installers.Count)."
+            )
+          }
+
+          New-Item `
+            -ItemType Directory `
+            -Path release-artifacts |
+            Out-Null
+
+          Copy-Item `
+            -LiteralPath $executable.FullName `
+            -Destination release-artifacts/adit.exe
+
+          Copy-Item `
+            -LiteralPath $installers[0].FullName `
+            -Destination release-artifacts/installer.exe
+
+      - name: Upload executable
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-executable
+          path: release-artifacts/*.exe
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
+  metadata:
+    name: Generate release notes
+    needs: prepare
+
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Generate GitHub release notes
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TAG: ${{ env.RELEASE_TAG }}
+          PREVIOUS_TAG: ${{ needs.prepare.outputs.previous }}
+        with:
+          script: |
+            const fs = require("node:fs");
+            const { owner, repo } = context.repo;
+
+            const delays = [
+              0,
+              5000,
+              15000,
+              30000,
+            ];
+
+            let notes = "";
+
+            for (const delay of delays) {
+              if (delay) {
+                await new Promise(
+                  (resolve) => setTimeout(resolve, delay),
+                );
+              }
+
+              try {
+                const request = {
+                  owner,
+                  repo,
+                  tag_name: process.env.TAG,
+                };
+
+                if (process.env.PREVIOUS_TAG) {
+                  request.previous_tag_name =
+                    process.env.PREVIOUS_TAG;
+                }
+
+                const { data } =
+                  await github.rest.repos.generateReleaseNotes(
+                    request,
+                  );
+
+                notes = String(data.body ?? "").trim();
+                break;
+              } catch (error) {
+                core.warning(
+                  `GitHub release-note generation failed: ` +
+                    `${error.message}`,
+                );
+              }
+            }
+
+            if (notes) {
+              const fullChangelog =
+                notes.match(
+                  /^\*\*Full Changelog\*\*:.*$/m,
+                )?.[0] ?? "";
+
+              const cut =
+                notes.indexOf("## New Contributors");
+
+              if (cut >= 0) {
+                notes = notes.slice(0, cut).trim();
+
+                if (fullChangelog) {
+                  notes =
+                    `${notes}\n\n${fullChangelog}`;
+                }
+              }
+            } else {
+              core.warning(
+                "GitHub could not generate release notes; " +
+                  "the maintained changelog will still be used.",
+              );
+            }
+
+            fs.writeFileSync(
+              "github-release-notes.md",
+              notes ? `${notes}\n` : "",
+            );
+
+      - name: Upload GitHub release notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: github-release-notes
+          path: github-release-notes.md
+          if-no-files-found: error
+          retention-days: 5
+
+  package:
+    name: Package and attest
+    needs:
+      - prepare
+      - build
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Checkout validated release scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+
+      - name: Download executable
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-executable
+          path: release
+
+      - name: Rename files and generate SHA256 checksums
+        shell: pwsh
+        env:
+          RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+        run: ./scripts/package-release.ps1
+
+      - name: Summarize packages
+        shell: pwsh
+        env:
+          RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+        run: ./scripts/release-summary.ps1
+
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: |
+            release/adit-v*.exe
+            release/*.txt
+
+      - name: Upload release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: release/*
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
+  virustotal:
+    name: VirusTotal
+    needs:
+      - prepare
+      - package
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    environment: release
+
+    steps:
+      - name: Checkout validated release scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+
+      - name: Download release assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: release
+
+      - name: Verify and scan release downloads
+        shell: pwsh
+        env:
+          VT_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+          TAG_SHA: ${{ needs.prepare.outputs.sha }}
+        run: ./scripts/virustotal.ps1
+
+      - name: Upload security notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-notes
+          path: security.md
+          if-no-files-found: error
+          retention-days: 5
+
+  draft:
+    name: Create draft release
+    needs:
+      - prepare
+      - package
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      contents: write
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    outputs:
+      release_id: ${{ steps.create-release.outputs.id }}
+
+    steps:
+      - name: Checkout validated release scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+
+      - name: Download release assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: release
+
+      - name: Verify downloaded release packages
+        shell: bash
+        env:
+          RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum --check SHA256SUMS.txt)
+          artifact_sha="$(tr -d '\r\n\357\273\277' < release/COMMIT.txt)"
+          [[ "$artifact_sha" == "$RELEASE_SHA" ]] || { echo 'Artifact commit mismatch'; exit 1; }
+
+      - name: Clean up leftover draft
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TAG: ${{ env.RELEASE_TAG }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+
+            const releases = await github.paginate(
+              github.rest.repos.listReleases,
+              {
+                owner,
+                repo,
+                per_page: 100,
+              },
+            );
+
+            const matching = releases.filter(
+              (release) => release.tag_name === process.env.TAG,
+            );
+
+            const published = matching.find(
+              (release) => !release.draft,
+            );
+
+            if (published) {
+              core.setFailed(
+                `Release ${process.env.TAG} was published while ` +
+                  "this workflow was running.",
+              );
+
+              return;
+            }
+
+            const drafts = matching.filter(
+              (release) => release.draft,
+            );
+
+            if (drafts.length > 1) {
+              core.setFailed(
+                `Found ${drafts.length} draft releases for ` +
+                  `${process.env.TAG}. Clean them up manually.`,
+              );
+
+              return;
+            }
+
+            if (drafts.length === 1) {
+              core.warning(
+                `Removing leftover draft release ${drafts[0].id}.`,
+              );
+
+              await github.rest.repos.deleteRelease({
+                owner,
+                repo,
+                release_id: drafts[0].id,
+              });
+            }
+
+      # reject tag changes before creating a draft
+      - name: Confirm tag still points at validated commit
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+        with:
+          script: |
+            await require('./.github/scripts/release.cjs').confirmTag({ github, context });
+
+      - name: Create draft release and upload assets
+        id: create-release
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v2.6.2 # zizmor: ignore[superfluous-actions]
+        with:
+          name: ${{ env.RELEASE_TAG }} - Adit
+          tag_name: ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ needs.prepare.outputs.sha }}
+
+          files: |
+            release/*.exe
+            release/*.txt
+
+          fail_on_unmatched_files: true
+          prerelease: ${{ needs.prepare.outputs.prerelease }}
+          make_latest: ${{ needs.prepare.outputs.make_latest }}
+          draft: true
+
+  publish:
+    name: Publish
+    needs:
+      - prepare
+      - draft
+      - metadata
+      - virustotal
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      contents: write
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_ID: ${{ needs.draft.outputs.release_id }}
+
+    steps:
+      - name: Checkout validated release scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+
+      - name: Setup node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Download release assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: release
+
+      - name: Download changelog notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: notes/changelog
+
+      - name: Download GitHub release notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: github-release-notes
+          path: notes/github
+
+      - name: Download security notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: security-notes
+          path: notes/security
+
+      - name: Verify downloaded release packages
+        shell: bash
+        env:
+          RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum --check SHA256SUMS.txt)
+          artifact_sha="$(tr -d '\r\n\357\273\277' < release/COMMIT.txt)"
+          [[ "$artifact_sha" == "$RELEASE_SHA" ]] || { echo 'Artifact commit mismatch'; exit 1; }
+
+      - name: Assemble release notes
+        shell: pwsh
+        env:
+          RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+        run: node scripts/write-release-notes.cjs
+
+      - name: Update draft release notes
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TAG: ${{ env.RELEASE_TAG }}
+        with:
+          script: |
+            const fs = require("node:fs");
+            const { owner, repo } = context.repo;
+            const releaseId = Number(process.env.RELEASE_ID);
+
+            if (!Number.isSafeInteger(releaseId) || releaseId <= 0) {
+              throw new Error("Draft release ID is missing or invalid.");
+            }
+
+            const { data: release } =
+              await github.rest.repos.getRelease({
+                owner,
+                repo,
+                release_id: releaseId,
+              });
+
+            if (
+              !release.draft ||
+              release.tag_name !== process.env.TAG
+            ) {
+              throw new Error(
+                "The expected draft release is missing or is no longer a draft.",
+              );
+            }
+
+            // restate the tag so the draft cannot fall back to an untagged placeholder
+            await github.rest.repos.updateRelease({
+              owner,
+              repo,
+              release_id: releaseId,
+              tag_name: process.env.TAG,
+              body: fs.readFileSync("final-release-notes.md", "utf8"),
+            });
+
+      - name: Recheck tag immediately before publication
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+        with:
+          script: |
+            await require('./.github/scripts/release.cjs').confirmTag({ github, context });
+
+      # publication is the final immutable boundary
+      - name: Publish release
+        shell: pwsh
+        env:
+          RELEASE_PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+          RELEASE_MAKE_LATEST: ${{ needs.prepare.outputs.make_latest }}
+        run: |
+          if (-not $env:RELEASE_ID) {
+            throw (
+              "Draft release ID was not returned " +
+              "by action-gh-release."
+            )
+          }
+
+          $published = $false
+
+          foreach ($delay in @(0, 5, 15)) {
+            if ($delay -gt 0) {
+              Start-Sleep -Seconds $delay
+            }
+
+            # tag_name is sent again so publishing always binds the real tag
+            gh api `
+              --method PATCH `
+              "repos/$env:REPO/releases/$env:RELEASE_ID" `
+              -F draft=false `
+              -f "tag_name=$env:RELEASE_TAG" `
+              -F "prerelease=$env:RELEASE_PRERELEASE" `
+              -f "make_latest=$env:RELEASE_MAKE_LATEST" |
+              Out-Null
+
+            if ($LASTEXITCODE -eq 0) {
+              $published = $true
+              break
+            }
+
+            # a lost response may still mean publication succeeded
+            $draftState = gh api `
+              "repos/$env:REPO/releases/$env:RELEASE_ID" `
+              --jq ".draft" `
+              2>$null
+
+            if (
+              $LASTEXITCODE -eq 0 -and
+              $draftState -eq "false"
+            ) {
+              $published = $true
+              break
+            }
+
+            Write-Host (
+              "Publish attempt failed; retrying."
+            )
+          }
+
+          if (-not $published) {
+            throw (
+              "Could not publish the draft release. " +
+              "It remains a draft."
+            )
+          }
+
+          $global:LASTEXITCODE = 0
+
+      # an immutable release cannot be repaired, so fail loudly if the tag is wrong
+      - name: Verify published release tag
+        shell: pwsh
+        env:
+          RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          $problems = @()
+
+          foreach ($attempt in 1..3) {
+            $problems = @()
+
+            $json = gh api "repos/$env:REPO/releases/$env:RELEASE_ID"
+
+            if ($LASTEXITCODE -ne 0) {
+              $problems += "could not read release $env:RELEASE_ID"
+            } else {
+              $release = $json | ConvertFrom-Json
+
+              if ($release.draft) {
+                $problems += "release is still a draft"
+              }
+
+              if ($release.tag_name -ne $env:RELEASE_TAG) {
+                $problems += "release tag_name is '$($release.tag_name)', expected '$env:RELEASE_TAG'"
+              }
+            }
+
+            $tagCommit = gh api "repos/$env:REPO/commits/$env:RELEASE_TAG" --jq ".sha"
+
+            if ($LASTEXITCODE -ne 0 -or $tagCommit -ne $env:RELEASE_SHA) {
+              $problems += "tag $env:RELEASE_TAG does not resolve to $env:RELEASE_SHA"
+            }
+
+            if ($problems.Count -eq 0) {
+              break
+            }
+
+            if ($attempt -lt 3) {
+              Start-Sleep -Seconds 5
+            }
+          }
+
+          if ($problems.Count -gt 0) {
+            Write-Host "::error::Published release is wrong: $($problems -join '; ')"
+            throw "Published release failed tag verification."
+          }
+
+          Write-Host "Release $env:RELEASE_TAG verified at $env:RELEASE_SHA."
+
+          $global:LASTEXITCODE = 0

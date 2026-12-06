@@ -1,0 +1,56 @@
+name: Bug report
+description: Report a reproducible problem with Adit
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not include passwords, API keys, tokens, your public IP address or unredacted logs.** Report security vulnerabilities privately through [GitHub Security Advisories](https://github.com/Paryx-games/adit/security/advisories/new), not in a public issue.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Describe what happened, what you expected, and any error message.
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Adit and Windows versions
+      description: Include your Adit version (Settings > Updates) and Windows version. Also say which Minecraft version and server type is involved.
+      placeholder: "Example: Adit v0.1.0, Windows 11, Paper 1.21"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the actions that led to the problem. If you cannot reproduce it, describe what you were doing.
+      placeholder: |
+        1. Open Adit
+        2. Select ...
+        3. Click ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: Frequency (optional)
+      description: How often does it happen when you follow these steps?
+      options:
+        - Every time
+        - Sometimes
+        - Only happened once
+        - Not sure
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Attachments (optional)
+      description: Paste relevant logs or drag in screenshots. Redact passwords, tokens, usernames and IP addresses first. Adit's own logs are in the data folder (Settings > Open data folder).
