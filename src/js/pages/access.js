@@ -27,9 +27,21 @@ const STEPS = ["Choose", "Set up", "Domain", "Done"];
 export function accessPage(root, id) {
   const key = `adit.access.${id}`;
   let alive = true, st = null, busy = false, step = 0, way = "";
+  // where the guide was, and whether a tunnel was being made, survive leaving the page
+  const wzKey = `adit.access.wz.${id}`, makingKey = `adit.access.making.${id}`, choiceKey = `adit.access.choice.${id}`;
+  try {
+    const saved = JSON.parse(localStorage.getItem(wzKey) || "null");
+    if (saved) { step = Math.min(3, Math.max(0, saved.step | 0)); way = ["forward", "playit", "lan"].includes(saved.way) ? saved.way : ""; }
+  } catch { /* an unreadable note is the same as none */ }
+  const saveWz = () => localStorage.setItem(wzKey, JSON.stringify({ step, way }));
   // the playit address as last seen, kept for a minute so a flicker in what playit reports does not show
-  let known = null, wantTunnel = false, startedAgent = false, attempts = 0, shownError = "", provider = null;
+  let known = null, startedAgent = false, attempts = 0, shownError = "", provider = null;
   const waitFor = document.createElement("div");
+  let wantTunnel = Date.now() - +(localStorage.getItem(makingKey) || 0) < 10 * 60 * 1000;
+  const want = (on) => {
+    wantTunnel = on;
+    on ? localStorage.setItem(makingKey, String(Date.now())) : localStorage.removeItem(makingKey);
+  };
   const initial = server(id);
   // a server that already has something set up opens on its settings, the rest on the guide
   let mode = localStorage.getItem(key) || (initial?.upnp.enabled || initial?.public.domain || initial?.publicAddress ? "config" : "wizard");
@@ -52,7 +64,7 @@ export function accessPage(root, id) {
   const q = (s) => page.querySelector(s);
   const current = () => server(id);
   const tunnel = () => {
-    const live = st?.linked ? st.tunnels.find((t) => t.serverId === chosen && !t.disabled) : null;
+    const live = st?.linked ? st.tunnels.find((t) => t.serverId === chosen && t.chosen && !t.disabled) : null;
     if (live) known = { t: live, at: Date.now() };
     else if (!st?.linked) known = null;
     return live || (known && Date.now() - known.at < 60000 ? known.t : undefined);
@@ -163,8 +175,9 @@ export function accessPage(root, id) {
         ${s ? (t ? html`<div class="setting"><div><b>${s.name}</b><small>Players join at</small>
             <div class="copy" style="margin-top:8px"><code class="selectable">${t.host}:${t.port}</code><button class="btn icon" data-act="copy" data-text="${t.host}:${t.port}" aria-label="Copy address" data-tip="Copy address">${icon("copy")}</button></div></div>
             <button class="btn sm" data-act="useAddress" data-text="${t.host}:${t.port}" ${s.publicAddress === `${t.host}:${t.port}` ? "disabled" : ""}>Show on Overview</button></div>`
-          : html`<div class="setting"><div><b>${s.name}</b><small>${st.running ? (st.pending ? "Waiting for playit to hand out an address..." : `No tunnel for port ${s.port} yet.`) : "Start the agent to create a tunnel."}</small></div>
-            <button class="btn sm go" data-act="tunnel" ${st.running && !busy ? "" : "disabled"}>${icon("plus")}Create tunnel</button></div>`) : ""}
+          : html`<div class="setting"><div><b>${s.name}</b><small>${st.running ? (st.pending || st.creating ? "Waiting for playit to hand out an address..." : choosing() ? "You already have tunnels. Use one, or make a new one." : `No tunnel for port ${s.port} yet.`) : "Start the agent to create a tunnel."}</small>${choosing() ? chooser() : ""}</div>
+            ${choosing() ? "" : html`<button class="btn sm go" data-act="tunnel" ${st.running && !busy && !st.creating ? "" : "disabled"}>${icon("plus")}Create tunnel</button>`}</div>`) : ""}
+        ${t ? dupes() : ""}
         ${others.length ? html`<p class="muted" style="margin-top:8px">Other tunnels on this account: ${others.map((x) => `${x.name || x.host}:${x.port}`).join(", ")}</p>` : ""}
         <div class="row" style="margin-top:10px"><button class="btn sm" data-act="refresh" ${st.running ? "" : "disabled"}>${icon("redo")}Refresh</button><button class="btn sm danger" data-act="unlink">Unlink account</button></div>`;
     }
@@ -182,16 +195,16 @@ export function accessPage(root, id) {
     const done = [st.installed, st.linked, !!t];
     const now = done.findIndex((d) => !d);
     const claiming = !st.linked && st.claimUrl;
-    const waitingNow = !t && (busy || st.pending > 0);
+    const waitingNow = !t && (busy || st.creating || st.pending > 0);
     render(box, html`<ol class="ps-list">
         ${stepRow("a", "Download the playit agent", st.installed ? `Installed (${st.version}).` : "The official agent, checked against GitHub's checksum.",
           st.installing ? html`<span role="status" class="muted">${st.installing}...</span>` : st.installed ? "" : html`<button class="btn sm go" data-act="install">${icon("download")}Download</button>`, done[0], now === 0)}
         ${stepRow("b", "Link your playit account", st.linked ? "Linked." : "Approve Adit in your browser. It never sees your password.",
           st.linked ? "" : claiming ? html`<button class="btn sm" data-act="cancelClaim">Cancel</button>` : html`<button class="btn sm go" data-act="claim" ${st.installed ? "" : "disabled"}>${icon("globe")}Link account</button>`, done[1], now === 1,
           claiming ? html`<div class="copy" style="padding:8px 0 0"><code class="selectable">${st.claimUrl}</code><button class="btn icon" data-act="copy" data-text="${st.claimUrl}" aria-label="Copy link" data-tip="Copy link">${icon("copy")}</button><button class="btn sm go" data-act="openClaim" data-url="${st.claimUrl}">${icon("external")}Open</button></div><small role="status">${CLAIM[st.claimState] || ""}</small>` : (st.claimState === "rejected" || st.claimState === "expired") ? html`<small role="status">${CLAIM[st.claimState]}</small>` : "")}
-        ${stepRow("c", s ? `Create a tunnel for ${s.name}` : "Create a tunnel", t ? "Players can join at this address." : waitingNow ? "Waiting for playit to hand out an address." : "Done for you once the agent is ready.",
-          t ? html`<button class="btn sm" data-act="useAddress" data-text="${t.host}:${t.port}" ${s.publicAddress === `${t.host}:${t.port}` ? "disabled" : ""}>Show on Overview</button>` : waitingNow ? html`<i class="spinner" role="status" aria-label="Waiting"></i>` : html`<button class="btn sm go" data-act="tunnel" ${st.linked ? "" : "disabled"}>${icon("plus")}Create now</button>`, done[2], now === 2,
-          t ? html`<div class="copy" style="padding:8px 0 0"><code class="selectable">${t.host}:${t.port}</code><button class="btn icon" data-act="copy" data-text="${t.host}:${t.port}" aria-label="Copy address" data-tip="Copy address">${icon("copy")}</button></div>` : "")}
+        ${stepRow("c", s ? `Create a tunnel for ${s.name}` : "Create a tunnel", t ? "Players can join at this address." : waitingNow ? "Waiting for playit to hand out an address." : choosing() ? "You already have tunnels. Use one, or make a new one." : "Done for you once the agent is ready.",
+          t ? html`<button class="btn sm" data-act="useAddress" data-text="${t.host}:${t.port}" ${s.publicAddress === `${t.host}:${t.port}` ? "disabled" : ""}>Show on Overview</button>` : waitingNow ? html`<i class="spinner" role="status" aria-label="Waiting"></i>` : choosing() ? "" : html`<button class="btn sm go" data-act="tunnel" ${st.linked ? "" : "disabled"}>${icon("plus")}Create now</button>`, done[2], now === 2,
+          t ? html`<div class="copy" style="padding:8px 0 0"><code class="selectable">${t.host}:${t.port}</code><button class="btn icon" data-act="copy" data-text="${t.host}:${t.port}" aria-label="Copy address" data-tip="Copy address">${icon("copy")}</button></div>${dupes()}` : choosing() ? chooser() : "")}
       </ol>`);
   }
 
@@ -213,13 +226,18 @@ export function accessPage(root, id) {
     automate();
   }
 
+  // tunnels on the account that no server of Adit uses, which could be used instead of a new one
+  const spare = () => (st?.tunnels || []).filter((x) => !x.serverId && !x.disabled);
+  const extras = () => (st?.tunnels || []).filter((x) => x.serverId === chosen && !x.chosen);
+  const choosing = () => !tunnel() && st?.linked && st.running && !busy && !st.creating && st.pending === 0 && spare().length > 0 && localStorage.getItem(choiceKey) !== "new";
+
   /** Once the agent is downloaded and linked, starts it and asks for the tunnel without another click. */
   function automate() {
     const t = tunnel();
-    const making = busy || (!t && st?.pending > 0 && wantTunnel);
+    const making = !t && (busy || st?.creating || st?.pending > 0);
     waiting(!!making && !hidden);
-    if (t) hidden = false;
-    if (!wantTunnel || !st?.installed || !st.linked || t || busy) return;
+    if (t) { hidden = false; want(false); localStorage.removeItem(choiceKey); }
+    if (!wantTunnel || !st?.installed || !st.linked || t || busy || st.creating) return;
     if (!st.running) {
       if (!startedAgent) {
         startedAgent = true;
@@ -227,12 +245,20 @@ export function accessPage(root, id) {
       }
       return;
     }
+    // with tunnels already on the account the person picks, otherwise one is made without asking
+    if (choosing()) return;
     if (st.pending === 0 && attempts < 3) {
       attempts += 1;
       // the agent needs a moment to register before playit will take a tunnel for it
       setTimeout(() => alive && createTunnel(), 2500);
     }
   }
+
+  const chooser = () => html`<div class="choose-tunnel" role="group" aria-label="Tunnels already on your playit account">
+    ${spare().map((x) => html`<div class="ct"><div class="grow"><b class="mono">${x.host}:${x.port}</b><small>${x.name || "Unnamed"}, sends players to port ${x.localPort}</small></div>
+      <button class="btn sm" data-act="useExisting" data-tid="${x.id}">Use this</button></div>`)}
+    <div class="row"><button class="btn sm go" data-act="newTunnel">${icon("plus")}Create a new tunnel instead</button></div></div>`;
+  const dupes = () => extras().length ? html`<div class="row" style="margin-top:8px"><small class="muted grow">${extras().length} other tunnel${extras().length === 1 ? "" : "s"} on your account also point${extras().length === 1 ? "s" : ""} at this server.</small><button class="btn sm" data-act="removeExtras">Remove ${extras().length === 1 ? "it" : "them"}</button></div>` : "";
 
   async function createTunnel() {
     if (busy || tunnel()) return;
@@ -351,9 +377,9 @@ export function accessPage(root, id) {
       const host = s.publicAddress || "your public address";
       if (await confirm("Test from the internet", `A public service (api.mcsrvstat.us) will try to connect to ${host}:${s.port}. That sends it the address and port. The server has to be running.`, "Test")) check(true);
     },
-    install: () => { wantTunnel = true; playitCall("playit_install"); },
+    install: () => { want(true); playitCall("playit_install"); },
     claim: async () => {
-      wantTunnel = true;
+      want(true);
       let url = "";
       await attempt(async () => { url = await invoke("playit_claim"); });
       if (url) openUrl(url);
@@ -369,7 +395,8 @@ export function accessPage(root, id) {
     stop: () => playitCall("playit_stop", "Agent stopped"),
     refresh: () => playitCall("playit_refresh"),
     tunnel: async () => {
-      wantTunnel = true;
+      want(true);
+      localStorage.setItem(choiceKey, "new");
       attempts = 0;
       if (!st?.running) {
         await invoke("playit_start", { id: chosen }).catch((e) => toast(String(e), true));
@@ -380,7 +407,8 @@ export function accessPage(root, id) {
     unlink: async () => {
       if (!(await confirm("Unlink playit", "The agent stops and Adit forgets its key. Your tunnels stay on your playit account, and you can link it again later.", "Unlink", true))) return;
       known = null;
-      wantTunnel = false;
+      want(false);
+      localStorage.removeItem(choiceKey);
       await playitCall("playit_unlink", "Account unlinked");
     },
     useAddress: async (t) => {
@@ -420,17 +448,37 @@ export function accessPage(root, id) {
     way: (t) => {
       way = t.dataset.way;
       step = way === "lan" ? 3 : 1;
-      if (way === "playit") wantTunnel = true;
+      if (way === "playit") want(true);
+      saveWz();
       view();
       automate();
     },
-    back: () => { step = way === "lan" && step === 3 ? 0 : step - 1; view(); },
-    next: () => { if (step === 3) return switchTo("config"); step += 1; view(); },
+    back: () => { step = way === "lan" && step === 3 ? 0 : step - 1; saveWz(); view(); },
+    next: () => { if (step === 3) { saveWz(); return switchTo("config"); } step += 1; saveWz(); view(); },
+    useExisting: async (t) => {
+      busy = true;
+      playit();
+      await attempt(() => invoke("playit_use_tunnel", { id: chosen, tunnelId: t.dataset.tid }));
+      busy = false;
+      loadPlayit();
+    },
+    newTunnel: () => {
+      want(true);
+      localStorage.setItem(choiceKey, "new");
+      attempts = 0;
+      loadPlayit();
+    },
+    removeExtras: async () => {
+      const list = extras();
+      if (!(await confirm("Remove extra tunnels", `${list.length} other tunnel${list.length === 1 ? "" : "s"} on your playit account point at this server. They are deleted from playit.gg. The one in use stays.`, "Remove", true))) return;
+      for (const x of list) await attempt(() => invoke("playit_delete_tunnel", { tunnelId: x.id }));
+      loadPlayit();
+    },
     settings: (t) => {
       switchTo("config");
       if (t.dataset.to === "domain") q(".nw-domain")?.scrollIntoView({ block: "center" });
     },
-    guide: () => { step = 0; way = ""; switchTo("wizard"); },
+    guide: () => { step = 0; way = ""; saveWz(); switchTo("wizard"); },
     notSure: () => check(false),
   });
 

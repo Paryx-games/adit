@@ -195,6 +195,12 @@ pub async fn call(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
         "playit_unlink" => playit::unlink(core).and_then(|()| done()),
         "playit_refresh" => out(playit::refresh_now(core).await),
         "playit_tunnel" => out(playit::create_tunnel(core, &id()?).await),
+        "playit_use_tunnel" => {
+            out(playit::use_tunnel(core, &id()?, &a.get::<String>("tunnelId")?).await)
+        }
+        "playit_delete_tunnel" => {
+            out(playit::delete_tunnel(core, &a.get::<String>("tunnelId")?).await)
+        }
         "folder_icon" => out(Ok(icons::read_folder(std::path::Path::new(
             &a.get::<String>("path")?,
         )))),

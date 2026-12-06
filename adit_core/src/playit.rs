@@ -9,13 +9,21 @@ use crate::download::{self, Checksum};
 use crate::util::{Ctx, R};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::oneshot;
+
+/// Everything playit does is written to the terminal Adit was started from, with a time, so a problem
+/// in linking, the agent or the tunnels can be followed step by step.
+macro_rules! plog {
+    ($($arg:tt)*) => {
+        eprintln!("[playit {}] {}", chrono::Local::now().format("%H:%M:%S%.3f"), format!($($arg)*))
+    };
+}
 
 const API: &str = "https://api.playit.gg";
 const RELEASE: &str = "https://api.github.com/repos/playit-cloud/playit-agent/releases/latest";
@@ -40,6 +48,11 @@ struct Runtime {
     listed: Vec<Listed>,
     watcher: bool,
     eager_until: Option<Instant>,
+    /// The tunnel picked for each server, so that a second tunnel for the same port cannot swap places with it.
+    chosen: HashMap<String, String>,
+    /// A tunnel is being created, so a second request must not make another.
+    creating: bool,
+    last_summary: String,
 }
 
 #[derive(Clone)]
@@ -102,11 +115,29 @@ async fn call<T: serde::de::DeserializeOwned>(
     if let Some(key) = key {
         req = req.header("Authorization", format!("Agent-Key {key}"));
     }
-    let res = req.send().await.ctx("Could not reach playit.gg")?;
-    if res.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+    let started = Instant::now();
+    let res = req.send().await.map_err(|e| {
+        plog!("POST {path} could not reach playit.gg: {e}");
+        format!("Could not reach playit.gg: {e}")
+    })?;
+    let code = res.status();
+    if code == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        plog!("POST {path} was rate limited (429)");
         return Err("playit.gg asked us to slow down. Try again in a minute".into());
     }
     let text = res.text().await.ctx("Could not read playit.gg's answer")?;
+    let kind = text.split('"').nth(3).unwrap_or("?");
+    // the answer to a key exchange holds the key, so only its outcome is written down
+    let detail = if path == "/claim/exchange" || kind == "success" {
+        String::new()
+    } else {
+        format!(": {}", text.chars().take(300).collect::<String>())
+    };
+    plog!(
+        "POST {path} -> HTTP {} {kind} in {} ms{detail}",
+        code.as_u16(),
+        started.elapsed().as_millis()
+    );
     parse_reply(&text)
 }
 
@@ -177,6 +208,8 @@ pub struct Tunnel {
     pub disabled: bool,
     /// The Adit server this tunnel leads to, when its port matches one.
     pub server_id: Option<String>,
+    /// The one Adit uses for its server. Others for the same server are duplicates.
+    pub chosen: bool,
 }
 
 /// A tunnel as the account lists it. Its address may not be known yet.
@@ -185,6 +218,9 @@ struct Listed {
     tunnel: Tunnel,
     /// Playit has not allocated an address yet.
     waiting: bool,
+    created: String,
+    /// The agent the tunnel is assigned to, when it has one.
+    agent: String,
 }
 
 /// Reads `/tunnels/list` loosely, so a field playit adds or changes cannot hide every tunnel.
@@ -212,6 +248,8 @@ fn parse_listed(core: &Core, body: &Value) -> Vec<Listed> {
                 .map(|s| s.id.clone());
             Listed {
                 waiting: host.is_empty() && t["alloc"]["status"] != "disabled",
+                created: text(&t["created_at"]),
+                agent: text(&t["origin"]["data"]["agent_id"]),
                 tunnel: Tunnel {
                     id: text(&t["id"]),
                     name: text(&t["name"]),
@@ -221,54 +259,105 @@ fn parse_listed(core: &Core, body: &Value) -> Vec<Listed> {
                     disabled: t["alloc"]["status"] == "disabled"
                         || t["active"] == false && t["alloc"]["status"] != "pending",
                     server_id,
+                    chosen: false,
                 },
             }
         })
         .collect()
 }
 
-/// The tunnels that have an address. The account list comes first, then anything only the agent reports.
-fn tunnels_of(core: &Core, data: Option<&RunData>, listed: &[Listed]) -> Vec<Tunnel> {
+/// The tunnels that have an address. What the agent reports comes first, because that is what the player
+/// reaches; the account list adds anything the agent does not mention. Where a server has several tunnels
+/// one is marked `chosen`, and it stays the same one from call to call.
+fn tunnels_of(
+    core: &Core,
+    data: Option<&RunData>,
+    listed: &[Listed],
+    chosen: &HashMap<String, String>,
+) -> Vec<Tunnel> {
     let servers = core.servers();
-    let mut all: Vec<Tunnel> = listed
-        .iter()
-        .filter(|l| !l.waiting && !l.tunnel.host.is_empty() && l.tunnel.port != 0)
-        .map(|l| l.tunnel.clone())
+    let mut all: Vec<Tunnel> = data
+        .into_iter()
+        .flat_map(|d| d.tunnels.iter())
+        // a tunnel that has no address yet is still being set up
+        .filter(|t| {
+            !t.assigned_domain.is_empty() || t.custom_domain.as_ref().is_some_and(|d| !d.is_empty())
+        })
+        .map(|t| {
+            let local = t.local_ip == "127.0.0.1" || t.local_ip == "::1" || t.local_ip == "0.0.0.0";
+            let tcp = t.proto == "tcp" || t.proto == "both";
+            let server = servers
+                .iter()
+                .find(|s| local && tcp && crate::props::port(&s.dir) == t.local_port)
+                .map(|s| s.id.clone());
+            Tunnel {
+                id: t.id.clone(),
+                name: t.name.clone().unwrap_or_default(),
+                host: t
+                    .custom_domain
+                    .clone()
+                    .filter(|d| !d.is_empty())
+                    .unwrap_or_else(|| t.assigned_domain.clone()),
+                port: t.port.from,
+                local_port: t.local_port,
+                disabled: t.disabled.is_some(),
+                server_id: server,
+                chosen: false,
+            }
+        })
         .collect();
     let known: Vec<String> = all.iter().map(|t| t.id.to_lowercase()).collect();
-    let from_agent = data.into_iter().flat_map(|d| d.tunnels.iter());
     all.extend(
-        from_agent
-            // a tunnel that has no address yet is still being set up
-            .filter(|t| {
-                !t.assigned_domain.is_empty()
-                    || t.custom_domain.as_ref().is_some_and(|d| !d.is_empty())
-            })
-            .filter(|t| !known.contains(&t.id.to_lowercase()))
-            .map(|t| {
-                let local =
-                    t.local_ip == "127.0.0.1" || t.local_ip == "::1" || t.local_ip == "0.0.0.0";
-                let tcp = t.proto == "tcp" || t.proto == "both";
-                let server = servers
-                    .iter()
-                    .find(|s| local && tcp && crate::props::port(&s.dir) == t.local_port)
-                    .map(|s| s.id.clone());
-                Tunnel {
-                    id: t.id.clone(),
-                    name: t.name.clone().unwrap_or_default(),
-                    host: t
-                        .custom_domain
-                        .clone()
-                        .filter(|d| !d.is_empty())
-                        .unwrap_or_else(|| t.assigned_domain.clone()),
-                    port: t.port.from,
-                    local_port: t.local_port,
-                    disabled: t.disabled.is_some(),
-                    server_id: server,
-                }
-            }),
+        listed
+            .iter()
+            .filter(|l| !l.waiting && !l.tunnel.host.is_empty() && l.tunnel.port != 0)
+            .filter(|l| !known.contains(&l.tunnel.id.to_lowercase()))
+            .map(|l| l.tunnel.clone()),
     );
+    let created = |id: &str| {
+        listed
+            .iter()
+            .find(|l| l.tunnel.id.eq_ignore_ascii_case(id))
+            .map_or("~".to_string(), |l| l.created.clone())
+    };
+    for server in &servers {
+        let mut group: Vec<usize> = (0..all.len())
+            .filter(|&i| all[i].server_id.as_deref() == Some(&server.id))
+            .collect();
+        // working ones first, then the oldest, then by id, so the order never depends on what playit sends first
+        group.sort_by_key(|&i| (all[i].disabled, created(&all[i].id), all[i].id.clone()));
+        let sticky = chosen.get(&server.id).and_then(|id| {
+            group
+                .iter()
+                .copied()
+                .find(|&i| all[i].id == *id && !all[i].disabled)
+        });
+        if let Some(i) = sticky.or_else(|| group.first().copied()) {
+            all[i].chosen = true;
+        }
+    }
     all
+}
+
+/// Remembers which tunnel is in use for each server.
+fn settle(core: &Core) {
+    let mut rt = rt();
+    let found = tunnels_of(core, rt.data.as_ref(), &rt.listed, &rt.chosen);
+    for t in found.iter().filter(|t| t.chosen) {
+        if let Some(server) = &t.server_id {
+            if rt.chosen.get(server) != Some(&t.id) {
+                drop(rt);
+                plog!(
+                    "server {server} uses tunnel {} ({}:{})",
+                    t.id,
+                    t.host,
+                    t.port
+                );
+                rt = self::rt();
+                rt.chosen.insert(server.clone(), t.id.clone());
+            }
+        }
+    }
 }
 
 /// True when a record pointing at `saved` no longer leads to `now`.
@@ -298,6 +387,8 @@ pub struct Status {
     pub log: Vec<String>,
     pub tunnels: Vec<Tunnel>,
     pub pending: usize,
+    /// A tunnel is being created right now.
+    pub creating: bool,
 }
 
 pub fn status(core: &Core) -> Status {
@@ -307,7 +398,7 @@ pub fn status(core: &Core) -> Status {
         .as_ref()
         .map(|d| d.account_status.clone())
         .unwrap_or_default();
-    let tunnels = tunnels_of(core, rt.data.as_ref(), &rt.listed);
+    let tunnels = tunnels_of(core, rt.data.as_ref(), &rt.listed, &rt.chosen);
     let from_agent = rt.data.as_ref().map_or(0, |d| {
         d.pending.len()
             + d.tunnels
@@ -343,6 +434,7 @@ pub fn status(core: &Core) -> Status {
         log: rt.log.iter().cloned().collect(),
         tunnels,
         pending,
+        creating: rt.creating,
     }
 }
 
@@ -403,10 +495,15 @@ pub fn install(core: &Arc<Core>) -> R<()> {
         rt.installing = Some("Looking up the latest playit agent".into());
         rt.error.clear();
     }
+    plog!("downloading the playit agent");
     let task_core = core.clone();
     tokio::spawn(async move {
         let result = download_agent(&task_core).await;
         rt().installing = None;
+        match &result {
+            Ok(()) => plog!("the playit agent is installed"),
+            Err(e) => plog!("the download failed: {e}"),
+        }
         if let Err(e) = result {
             fail(
                 &task_core,
@@ -428,6 +525,12 @@ async fn download_agent(core: &Arc<Core>) -> R<()> {
     {
         return Err("The download link is not from playit's GitHub releases".into());
     }
+    plog!(
+        "latest release is {}; asset {} with checksum {}",
+        release.tag_name,
+        asset.name,
+        sum
+    );
     rt().installing = Some(format!("Downloading playit {}", release.tag_name));
     let was_running = rt().running;
     if was_running {
@@ -464,6 +567,9 @@ pub fn claim_start(core: &Arc<Core>) -> R<String> {
         return Err("An account is already linked".into());
     }
     let code = claim_code();
+    plog!(
+        "linking started with code {code}; waiting for approval at https://playit.gg/claim/{code}"
+    );
     {
         let mut rt = rt();
         if rt.claim.is_some() {
@@ -541,12 +647,25 @@ async fn claim(core: &Arc<Core>, code: &str) -> R<()> {
         )
         .await?;
         match setup {
-            Outcome::Done(s) if s == "UserAccepted" => break,
+            Outcome::Done(s) if s == "UserAccepted" => {
+                plog!("linking was approved");
+                break;
+            }
             Outcome::Done(s) if s == "UserRejected" => {
                 set_claim("rejected");
                 return Err("Linking was declined in the browser".into());
             }
             Outcome::Done(s) => {
+                if rt().claim.as_ref().is_some_and(|c| {
+                    c.state
+                        != if s == "WaitingForUser" {
+                            "approve"
+                        } else {
+                            "waiting"
+                        }
+                }) {
+                    plog!("linking state: {s}");
+                }
                 set_claim(if s == "WaitingForUser" {
                     "approve"
                 } else {
@@ -581,6 +700,7 @@ async fn claim(core: &Arc<Core>, code: &str) -> R<()> {
     }
     std::fs::create_dir_all(dir(core)).ctx("Could not create the playit folder")?;
     std::fs::write(secret_file(core), key).ctx("Could not save the playit key")?;
+    plog!("the key was saved; the account is linked");
     if exe(core).is_file() {
         let _ = start(core);
     }
@@ -604,6 +724,7 @@ pub fn start(core: &Arc<Core>) -> R<()> {
         rt.running = true;
         rt.error.clear();
     }
+    plog!("starting the agent {}", exe(core).display());
     end_stale_agents(core);
     let mut cmd = Command::new(exe(core));
     cmd.arg("--secret-path")
@@ -626,6 +747,10 @@ pub fn start(core: &Arc<Core>) -> R<()> {
         }
     };
     core.job.adopt(&child);
+    plog!(
+        "the agent is running as process {}",
+        child.id().map_or("?".to_string(), |p| p.to_string())
+    );
     let (tx, mut rx) = oneshot::channel();
     rt().stop = Some(tx);
     let pipes: Vec<Box<dyn tokio::io::AsyncRead + Unpin + Send>> = vec![
@@ -640,6 +765,7 @@ pub fn start(core: &Arc<Core>) -> R<()> {
                 if line.is_empty() {
                     continue;
                 }
+                plog!("agent: {line}");
                 let mut rt = rt();
                 if rt.log.len() >= 30 {
                     rt.log.pop_front();
@@ -654,6 +780,10 @@ pub fn start(core: &Arc<Core>) -> R<()> {
             status = child.wait() => status.ok().and_then(|s| s.code()),
             _ = &mut rx => { let _ = child.kill().await; Some(0) }
         };
+        plog!(
+            "the agent exited (code {})",
+            code.map_or("unknown".to_string(), |c| c.to_string())
+        );
         {
             let mut rt = rt();
             rt.running = false;
@@ -674,6 +804,7 @@ pub fn start(core: &Arc<Core>) -> R<()> {
 }
 
 pub fn stop(core: &Core) {
+    plog!("stopping the agent");
     if let Some(tx) = rt().stop.take() {
         let _ = tx.send(());
     }
@@ -682,6 +813,7 @@ pub fn stop(core: &Core) {
 
 /// Forgets the linked account and stops the agent.
 pub fn unlink(core: &Core) -> R<()> {
+    plog!("unlinking the account");
     stop(core);
     match std::fs::remove_file(secret_file(core)) {
         Ok(()) => {}
@@ -740,9 +872,30 @@ pub fn start_if_wanted(core: &Arc<Core>) {
 
 /* ---------- tunnels ---------- */
 
+/// Playit turned the key down, for example because the agent was deleted on playit.gg.
+fn key_refused(core: &Core, why: &str) {
+    plog!("the stored key was refused ({why}); forgetting it so the account can be linked again");
+    stop(core);
+    let _ = std::fs::remove_file(secret_file(core));
+    let mut rt = rt();
+    rt.data = None;
+    rt.listed.clear();
+    rt.error = "playit.gg no longer accepts this link, probably because the agent was deleted on playit.gg. Link your account again".into();
+    drop(rt);
+    core.events.emit("playit", ());
+}
+
 async fn refresh(core: &Arc<Core>) -> R<()> {
     let key = secret(core).ok_or("No playit account is linked")?;
-    let data: RunData = ok(core, "/agents/rundata", Some(&key), json!({})).await?;
+    let data: RunData = match ok(core, "/agents/rundata", Some(&key), json!({})).await {
+        Ok(d) => d,
+        Err(e) => {
+            if e.contains("InvalidAgentKey") {
+                key_refused(core, &e);
+            }
+            return Err(e);
+        }
+    };
     rt().data = Some(data);
     // the account list is what the dashboard shows, so it is where a new address appears first
     match ok::<Value>(
@@ -757,9 +910,57 @@ async fn refresh(core: &Arc<Core>) -> R<()> {
             let listed = parse_listed(core, &body);
             rt().listed = listed;
         }
-        Err(e) => note(format!("Could not read the tunnel list: {e}")),
+        Err(e) => {
+            plog!("could not read the tunnel list: {e}");
+            note(format!("Could not read the tunnel list: {e}"));
+        }
     }
+    settle(core);
+    summarise(core);
     Ok(())
+}
+
+/// Writes what playit currently reports, but only when it differs from the last time.
+fn summarise(core: &Core) {
+    let mut rt = rt();
+    let agent = rt
+        .data
+        .as_ref()
+        .map(|d| d.agent_id.clone())
+        .unwrap_or_default();
+    let line = format!(
+        "agent {agent}: agent reports {} tunnel(s), {} pending; account lists {}{}",
+        rt.data.as_ref().map_or(0, |d| d.tunnels.len()),
+        rt.data.as_ref().map_or(0, |d| d.pending.len()),
+        rt.listed.len(),
+        rt.listed
+            .iter()
+            .map(|l| format!(
+                "\n    {} {:?} {}:{} -> local {} ({}{})",
+                l.tunnel.id,
+                l.tunnel.name,
+                if l.tunnel.host.is_empty() {
+                    "<no address yet>"
+                } else {
+                    &l.tunnel.host
+                },
+                l.tunnel.port,
+                l.tunnel.local_port,
+                if l.waiting { "waiting" } else { "allocated" },
+                if l.tunnel.server_id.is_some() {
+                    ", matches a server"
+                } else {
+                    ""
+                },
+            ))
+            .collect::<String>()
+    );
+    let _ = core;
+    if rt.last_summary != line {
+        rt.last_summary = line.clone();
+        drop(rt);
+        plog!("{line}");
+    }
 }
 
 pub async fn refresh_now(core: &Arc<Core>) -> R<()> {
@@ -785,6 +986,7 @@ fn watch(core: &Arc<Core>) {
             }
             // the agent needs a moment to register before it has anything to report
             if let Err(e) = refresh(&core).await {
+                plog!("refresh failed: {e}");
                 rt().error = e;
             } else {
                 rt().error.clear();
@@ -802,7 +1004,7 @@ fn watch(core: &Arc<Core>) {
 fn notice_moves(core: &Arc<Core>) {
     let tunnels = {
         let rt = rt();
-        tunnels_of(core, rt.data.as_ref(), &rt.listed)
+        tunnels_of(core, rt.data.as_ref(), &rt.listed, &rt.chosen)
     };
     for server in core.servers() {
         let plan = &server.public;
@@ -837,9 +1039,9 @@ fn notice_moves(core: &Arc<Core>) {
 /// The tunnel for a server, if the agent has one.
 pub fn tunnel_for(core: &Core, id: &str) -> Option<Tunnel> {
     let rt = rt();
-    tunnels_of(core, rt.data.as_ref(), &rt.listed)
+    tunnels_of(core, rt.data.as_ref(), &rt.listed, &rt.chosen)
         .into_iter()
-        .find(|t| t.server_id.as_deref() == Some(id) && !t.disabled)
+        .find(|t| t.server_id.as_deref() == Some(id) && t.chosen && !t.disabled)
 }
 
 fn ascii_name(name: &str) -> String {
@@ -852,13 +1054,38 @@ fn ascii_name(name: &str) -> String {
     format!("adit-{slug}").chars().take(32).collect()
 }
 
-/// Asks playit for a Minecraft Java tunnel to a server's port.
+/// Clears the "creating" flag however the request ends.
+struct Creating;
+impl Drop for Creating {
+    fn drop(&mut self) {
+        rt().creating = false;
+    }
+}
+
+/// Asks playit for a Minecraft Java tunnel to a server's port, unless one is already there or on its way.
 pub async fn create_tunnel(core: &Arc<Core>, id: &str) -> R<()> {
     let server = core.server(id)?;
     let key = secret(core).ok_or("Link a playit account first")?;
     if !rt().running {
         return Err("Start the playit agent first".into());
     }
+    {
+        let mut rt = rt();
+        if rt.creating {
+            plog!(
+                "a tunnel for {} is already being created; not asking for another",
+                server.name
+            );
+            return Ok(());
+        }
+        rt.creating = true;
+    }
+    let _guard = Creating;
+    plog!(
+        "tunnel wanted for {} (port {})",
+        server.name,
+        crate::props::port(&server.dir)
+    );
     refresh(core).await?;
     let agent_id = rt()
         .data
@@ -868,11 +1095,17 @@ pub async fn create_tunnel(core: &Arc<Core>, id: &str) -> R<()> {
     if agent_id.is_empty() {
         return Err("The agent has not registered with playit yet. Try again in a moment".into());
     }
-    if tunnel_for(core, id).is_some() {
+    if let Some(t) = tunnel_for(core, id) {
+        plog!(
+            "{} already has a tunnel, {}:{}; nothing to create",
+            server.name,
+            t.host,
+            t.port
+        );
         return Ok(());
     }
     let port = crate::props::port(&server.dir);
-    // one that was created a moment ago and has no address yet must not be created twice
+    // one made a moment ago that has no address yet must not be made twice
     let waiting = {
         let rt = rt();
         rt.listed
@@ -884,32 +1117,112 @@ pub async fn create_tunnel(core: &Arc<Core>, id: &str) -> R<()> {
                     .any(|t| t.local_port == port && t.assigned_domain.is_empty())
             })
     };
-    let body = json!({
-        "name": ascii_name(&server.name),
-        "tunnel_type": "minecraft-java",
-        "port_type": "tcp",
-        "port_count": 1,
-        "origin": { "type": "agent", "data": { "agent_id": agent_id, "local_ip": "127.0.0.1", "local_port": port } },
-        "enabled": true,
-        "alloc": null,
-        "firewall_id": null,
-        "proxy_protocol": null,
-    });
-    if !waiting {
+    if waiting {
+        plog!("a tunnel for port {port} exists but has no address yet; waiting for it instead of creating another");
+    } else {
+        let body = json!({
+            "name": ascii_name(&server.name),
+            "tunnel_type": "minecraft-java",
+            "port_type": "tcp",
+            "port_count": 1,
+            "origin": { "type": "agent", "data": { "agent_id": agent_id, "local_ip": "127.0.0.1", "local_port": port } },
+            "enabled": true,
+            "alloc": null,
+            "firewall_id": null,
+            "proxy_protocol": null,
+        });
+        plog!("creating a tunnel: {body}");
         match call::<Value>(core, "/tunnels/create", Some(&key), body).await? {
-            Outcome::Done(made) => note(format!("Asked playit for a tunnel: {made}")),
-            Outcome::Refused(why) => return Err(explain(&why)),
+            Outcome::Done(made) => {
+                plog!("playit created it: {made}");
+                note(format!("Asked playit for a tunnel: {made}"));
+            }
+            Outcome::Refused(why) => {
+                plog!("playit refused: {why}");
+                return Err(explain(&why));
+            }
         }
     }
     // playit hands the address out a little after the tunnel exists, so look quickly for a while
     // and then leave the watcher to keep looking rather than reporting a failure
     rt().eager_until = Some(Instant::now() + EAGER_FOR);
-    for _ in 0..10 {
+    for round in 1..=10 {
         tokio::time::sleep(Duration::from_millis(1500)).await;
         if refresh(core).await.is_ok() && tunnel_for(core, id).is_some() {
+            plog!("the address arrived after {round} look(s)");
             break;
         }
     }
+    core.events.emit("playit", ());
+    Ok(())
+}
+
+/// Points an existing tunnel at a server's port so it can be used instead of making a new one.
+pub async fn use_tunnel(core: &Arc<Core>, id: &str, tunnel_id: &str) -> R<()> {
+    let server = core.server(id)?;
+    let key = secret(core).ok_or("Link a playit account first")?;
+    refresh(core).await?;
+    let (agent_id, theirs) = {
+        let rt = rt();
+        (
+            rt.data
+                .as_ref()
+                .map(|d| d.agent_id.clone())
+                .unwrap_or_default(),
+            rt.listed
+                .iter()
+                .find(|l| l.tunnel.id.eq_ignore_ascii_case(tunnel_id))
+                .map(|l| l.agent.clone()),
+        )
+    };
+    let theirs = theirs.ok_or("That tunnel is not on this account any more")?;
+    let port = crate::props::port(&server.dir);
+    plog!(
+        "pointing tunnel {tunnel_id} at port {port} for {}",
+        server.name
+    );
+    let body = json!({
+        "tunnel_id": tunnel_id,
+        "local_ip": "127.0.0.1",
+        "local_port": port,
+        // playit does not allow moving a tunnel to another agent, so it is only named when it is already ours
+        "agent_id": if theirs == agent_id { Some(agent_id.clone()) } else { None },
+        "enabled": true,
+    });
+    match call::<Value>(core, "/tunnels/update", Some(&key), body).await? {
+        Outcome::Done(_) => {}
+        Outcome::Refused(why) => {
+            plog!("playit would not update the tunnel: {why}");
+            return Err(match why.as_str() {
+                "ChangingAgentIdNotAllowed" | "CannotUpdateLocalAddressForUnassignedTunnel" => {
+                    "That tunnel belongs to a different agent, so playit will not move it here. Create a new tunnel, or delete the old one on playit.gg".to_string()
+                }
+                other => explain(other),
+            });
+        }
+    }
+    rt().chosen.insert(id.to_string(), tunnel_id.to_string());
+    refresh(core).await?;
+    core.events.emit("playit", ());
+    Ok(())
+}
+
+/// Deletes a tunnel from the account.
+pub async fn delete_tunnel(core: &Arc<Core>, tunnel_id: &str) -> R<()> {
+    let key = secret(core).ok_or("Link a playit account first")?;
+    plog!("deleting tunnel {tunnel_id}");
+    match call::<Value>(
+        core,
+        "/tunnels/delete",
+        Some(&key),
+        json!({ "tunnel_id": tunnel_id }),
+    )
+    .await?
+    {
+        Outcome::Done(_) => {}
+        Outcome::Refused(why) => return Err(explain(&why)),
+    }
+    refresh(core).await?;
     core.events.emit("playit", ());
     Ok(())
 }
@@ -918,6 +1231,9 @@ fn explain(code: &str) -> String {
     match code {
         "RequiresVerifiedAccount" => "Verify your email on playit.gg first, then try again".into(),
         "RequiresPlayitPremium" => "That needs a playit premium plan".into(),
+        "InvalidAgentKey" => {
+            "playit.gg does not accept this link any more. Unlink and link the account again".into()
+        }
         "AgentVersionTooOld" => "The playit agent is too old. Download the latest one".into(),
         other => format!("playit.gg could not create the tunnel ({other})"),
     }
@@ -978,13 +1294,65 @@ mod tests {
         .unwrap();
         let listed = parse_listed(&core, &body);
         assert_eq!(listed.len(), 2);
-        let shown = tunnels_of(&core, None, &listed);
+        let shown = tunnels_of(&core, None, &listed, &HashMap::new());
         assert_eq!(shown.len(), 1);
         assert_eq!(
             (shown[0].host.as_str(), shown[0].port),
             ("quick-fox.joinmc.link", 12345)
         );
         assert!(listed[1].waiting);
+    }
+
+    #[tokio::test]
+    async fn several_tunnels_for_one_server_give_one_steady_choice() {
+        let data = tempfile::tempdir().unwrap();
+        let src = tempfile::tempdir().unwrap();
+        std::fs::write(src.path().join("paper-1.21.4-1.jar"), "x").unwrap();
+        std::fs::write(
+            src.path().join("server.properties"),
+            "server-port=25570
+",
+        )
+        .unwrap();
+        let core = Arc::new(Core::new(
+            data.path().to_path_buf(),
+            crate::config::Store::default(),
+        ));
+        let id = crate::api::call(
+            &core,
+            "import_server",
+            json!({ "request": { "path": src.path(), "name": "Mine", "jar": "paper-1.21.4-1.jar", "kind": "paper",
+                "mcVersion": "", "memoryMb": 2048, "icon": "grass", "acceptEula": true, "sync": {} } }),
+        )
+        .await
+        .unwrap();
+        let id = id.as_str().unwrap().to_string();
+        for _ in 0..100 {
+            if core.server(&id).unwrap().installed {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let one = |tid: &str, created: &str, host: &str| {
+            json!({"id": tid, "name": "adit-mine", "port_type": "tcp", "active": true, "created_at": created,
+              "alloc": {"status": "allocated", "data": {"assigned_domain": host, "port_start": 1000}},
+              "origin": {"type": "agent", "data": {"agent_id": "a1", "local_ip": "127.0.0.1", "local_port": 25570}}})
+        };
+        let body = json!({ "tunnels": [one("t3", "2026-03-01", "c.example"), one("t1", "2026-01-01", "a.example"), one("t2", "2026-02-01", "b.example")] });
+        let listed = parse_listed(&core, &body);
+        let shown = tunnels_of(&core, None, &listed, &HashMap::new());
+        let chosen: Vec<_> = shown.iter().filter(|t| t.chosen).collect();
+        assert_eq!(chosen.len(), 1);
+        assert_eq!(chosen[0].host, "a.example", "the oldest tunnel wins");
+        // whatever order playit sends them in, the same one is picked
+        let mut reversed = listed.clone();
+        reversed.reverse();
+        let again = tunnels_of(&core, None, &reversed, &HashMap::new());
+        assert_eq!(again.iter().find(|t| t.chosen).unwrap().host, "a.example");
+        // and a tunnel that was already in use stays in use
+        let sticky = HashMap::from([(id.clone(), "t2".to_string())]);
+        let kept = tunnels_of(&core, None, &listed, &sticky);
+        assert_eq!(kept.iter().find(|t| t.chosen).unwrap().host, "b.example");
     }
 
     #[test]
