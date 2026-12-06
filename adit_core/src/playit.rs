@@ -36,6 +36,8 @@ struct Runtime {
     error: String,
     log: VecDeque<String>,
     data: Option<RunData>,
+    /// The account's own tunnel list, which is where the address is first published.
+    listed: Vec<Listed>,
     watcher: bool,
     eager_until: Option<Instant>,
 }
@@ -177,36 +179,96 @@ pub struct Tunnel {
     pub server_id: Option<String>,
 }
 
-fn tunnels_of(core: &Core, data: &RunData) -> Vec<Tunnel> {
+/// A tunnel as the account lists it. Its address may not be known yet.
+#[derive(Clone, Debug)]
+struct Listed {
+    tunnel: Tunnel,
+    /// Playit has not allocated an address yet.
+    waiting: bool,
+}
+
+/// Reads `/tunnels/list` loosely, so a field playit adds or changes cannot hide every tunnel.
+fn parse_listed(core: &Core, body: &Value) -> Vec<Listed> {
     let servers = core.servers();
-    data.tunnels
-        .iter()
-        // a tunnel that has no address yet is still being set up
-        .filter(|t| {
-            !t.assigned_domain.is_empty() || t.custom_domain.as_ref().is_some_and(|d| !d.is_empty())
-        })
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    body["tunnels"]
+        .as_array()
+        .into_iter()
+        .flatten()
         .map(|t| {
-            let local = t.local_ip == "127.0.0.1" || t.local_ip == "::1" || t.local_ip == "0.0.0.0";
-            let tcp = t.proto == "tcp" || t.proto == "both";
-            let server = servers
+            let allocated = &t["alloc"]["data"];
+            let host = text(&allocated["assigned_domain"]);
+            let local_ip = t["origin"]["data"]["local_ip"]
+                .as_str()
+                .unwrap_or("127.0.0.1");
+            let local_port = t["origin"]["data"]["local_port"].as_u64().unwrap_or(0) as u16;
+            let local = matches!(local_ip, "127.0.0.1" | "::1" | "0.0.0.0");
+            let tcp = matches!(t["port_type"].as_str().unwrap_or("tcp"), "tcp" | "both");
+            let server_id = servers
                 .iter()
-                .find(|s| local && tcp && crate::props::port(&s.dir) == t.local_port)
+                .find(|s| {
+                    local && tcp && local_port != 0 && crate::props::port(&s.dir) == local_port
+                })
                 .map(|s| s.id.clone());
-            Tunnel {
-                id: t.id.clone(),
-                name: t.name.clone().unwrap_or_default(),
-                host: t
-                    .custom_domain
-                    .clone()
-                    .filter(|d| !d.is_empty())
-                    .unwrap_or_else(|| t.assigned_domain.clone()),
-                port: t.port.from,
-                local_port: t.local_port,
-                disabled: t.disabled.is_some(),
-                server_id: server,
+            Listed {
+                waiting: host.is_empty() && t["alloc"]["status"] != "disabled",
+                tunnel: Tunnel {
+                    id: text(&t["id"]),
+                    name: text(&t["name"]),
+                    host,
+                    port: allocated["port_start"].as_u64().unwrap_or(0) as u16,
+                    local_port,
+                    disabled: t["alloc"]["status"] == "disabled"
+                        || t["active"] == false && t["alloc"]["status"] != "pending",
+                    server_id,
+                },
             }
         })
         .collect()
+}
+
+/// The tunnels that have an address. The account list comes first, then anything only the agent reports.
+fn tunnels_of(core: &Core, data: Option<&RunData>, listed: &[Listed]) -> Vec<Tunnel> {
+    let servers = core.servers();
+    let mut all: Vec<Tunnel> = listed
+        .iter()
+        .filter(|l| !l.waiting && !l.tunnel.host.is_empty() && l.tunnel.port != 0)
+        .map(|l| l.tunnel.clone())
+        .collect();
+    let known: Vec<String> = all.iter().map(|t| t.id.to_lowercase()).collect();
+    let from_agent = data.into_iter().flat_map(|d| d.tunnels.iter());
+    all.extend(
+        from_agent
+            // a tunnel that has no address yet is still being set up
+            .filter(|t| {
+                !t.assigned_domain.is_empty()
+                    || t.custom_domain.as_ref().is_some_and(|d| !d.is_empty())
+            })
+            .filter(|t| !known.contains(&t.id.to_lowercase()))
+            .map(|t| {
+                let local =
+                    t.local_ip == "127.0.0.1" || t.local_ip == "::1" || t.local_ip == "0.0.0.0";
+                let tcp = t.proto == "tcp" || t.proto == "both";
+                let server = servers
+                    .iter()
+                    .find(|s| local && tcp && crate::props::port(&s.dir) == t.local_port)
+                    .map(|s| s.id.clone());
+                Tunnel {
+                    id: t.id.clone(),
+                    name: t.name.clone().unwrap_or_default(),
+                    host: t
+                        .custom_domain
+                        .clone()
+                        .filter(|d| !d.is_empty())
+                        .unwrap_or_else(|| t.assigned_domain.clone()),
+                    port: t.port.from,
+                    local_port: t.local_port,
+                    disabled: t.disabled.is_some(),
+                    server_id: server,
+                }
+            }),
+    );
+    all
 }
 
 /// True when a record pointing at `saved` no longer leads to `now`.
@@ -240,21 +302,23 @@ pub struct Status {
 
 pub fn status(core: &Core) -> Status {
     let rt = rt();
-    let (account, tunnels, pending) = match &rt.data {
-        Some(d) => (
-            d.account_status.clone(),
-            tunnels_of(core, d),
-            d.pending.len()
-                + d.tunnels
-                    .iter()
-                    .filter(|t| {
-                        t.assigned_domain.is_empty()
-                            && t.custom_domain.as_ref().is_none_or(|d| d.is_empty())
-                    })
-                    .count(),
-        ),
-        None => (String::new(), Vec::new(), 0),
-    };
+    let account = rt
+        .data
+        .as_ref()
+        .map(|d| d.account_status.clone())
+        .unwrap_or_default();
+    let tunnels = tunnels_of(core, rt.data.as_ref(), &rt.listed);
+    let from_agent = rt.data.as_ref().map_or(0, |d| {
+        d.pending.len()
+            + d.tunnels
+                .iter()
+                .filter(|t| {
+                    t.assigned_domain.is_empty()
+                        && t.custom_domain.as_ref().is_none_or(|d| d.is_empty())
+                })
+                .count()
+    });
+    let pending = from_agent.max(rt.listed.iter().filter(|l| l.waiting).count());
     Status {
         installed: exe(core).is_file(),
         version: std::fs::read_to_string(dir(core).join("version.txt"))
@@ -280,6 +344,17 @@ pub fn status(core: &Core) -> Status {
         tunnels,
         pending,
     }
+}
+
+fn note(line: String) {
+    let mut rt = rt();
+    if rt.log.back() == Some(&line) {
+        return;
+    }
+    if rt.log.len() >= 30 {
+        rt.log.pop_front();
+    }
+    rt.log.push_back(line);
 }
 
 fn fail(core: &Core, text: impl Into<String>) {
@@ -669,6 +744,21 @@ async fn refresh(core: &Arc<Core>) -> R<()> {
     let key = secret(core).ok_or("No playit account is linked")?;
     let data: RunData = ok(core, "/agents/rundata", Some(&key), json!({})).await?;
     rt().data = Some(data);
+    // the account list is what the dashboard shows, so it is where a new address appears first
+    match ok::<Value>(
+        core,
+        "/tunnels/list",
+        Some(&key),
+        json!({ "tunnel_id": null, "agent_id": null }),
+    )
+    .await
+    {
+        Ok(body) => {
+            let listed = parse_listed(core, &body);
+            rt().listed = listed;
+        }
+        Err(e) => note(format!("Could not read the tunnel list: {e}")),
+    }
     Ok(())
 }
 
@@ -710,9 +800,9 @@ fn watch(core: &Arc<Core>) {
 
 /// Flags every server whose custom domain still points at an address its tunnel no longer has.
 fn notice_moves(core: &Arc<Core>) {
-    let tunnels = match &rt().data {
-        Some(d) => tunnels_of(core, d),
-        None => return,
+    let tunnels = {
+        let rt = rt();
+        tunnels_of(core, rt.data.as_ref(), &rt.listed)
     };
     for server in core.servers() {
         let plan = &server.public;
@@ -747,8 +837,7 @@ fn notice_moves(core: &Arc<Core>) {
 /// The tunnel for a server, if the agent has one.
 pub fn tunnel_for(core: &Core, id: &str) -> Option<Tunnel> {
     let rt = rt();
-    let data = rt.data.as_ref()?;
-    tunnels_of(core, data)
+    tunnels_of(core, rt.data.as_ref(), &rt.listed)
         .into_iter()
         .find(|t| t.server_id.as_deref() == Some(id) && !t.disabled)
 }
@@ -784,11 +873,17 @@ pub async fn create_tunnel(core: &Arc<Core>, id: &str) -> R<()> {
     }
     let port = crate::props::port(&server.dir);
     // one that was created a moment ago and has no address yet must not be created twice
-    let waiting = rt().data.as_ref().is_some_and(|d| {
-        d.tunnels
+    let waiting = {
+        let rt = rt();
+        rt.listed
             .iter()
-            .any(|t| t.local_port == port && t.assigned_domain.is_empty())
-    });
+            .any(|l| l.waiting && l.tunnel.local_port == port)
+            || rt.data.as_ref().is_some_and(|d| {
+                d.tunnels
+                    .iter()
+                    .any(|t| t.local_port == port && t.assigned_domain.is_empty())
+            })
+    };
     let body = json!({
         "name": ascii_name(&server.name),
         "tunnel_type": "minecraft-java",
@@ -802,7 +897,7 @@ pub async fn create_tunnel(core: &Arc<Core>, id: &str) -> R<()> {
     });
     if !waiting {
         match call::<Value>(core, "/tunnels/create", Some(&key), body).await? {
-            Outcome::Done(_) => {}
+            Outcome::Done(made) => note(format!("Asked playit for a tunnel: {made}")),
             Outcome::Refused(why) => return Err(explain(&why)),
         }
     }
@@ -864,6 +959,32 @@ mod tests {
         assert_eq!(data.account_status, "ready");
         assert_eq!(data.tunnels[0].port.from, 12345);
         assert_eq!(data.tunnels[0].assigned_domain, "quick-fox.joinmc.link");
+    }
+
+    #[test]
+    fn the_account_list_gives_the_address_even_when_the_agent_reports_none() {
+        let data = tempfile::tempdir().unwrap();
+        let core = Arc::new(Core::new(
+            data.path().to_path_buf(),
+            crate::config::Store::default(),
+        ));
+        let body: Value = serde_json::from_str(
+            r#"{"tunnels":[
+              {"id":"t1","name":"adit-a","port_type":"tcp","active":true,"alloc":{"status":"allocated","data":{"assigned_domain":"quick-fox.joinmc.link","port_start":12345,"port_end":12345}},
+               "origin":{"type":"agent","data":{"agent_id":"a1","local_ip":"127.0.0.1","local_port":25565}}},
+              {"id":"t2","name":"adit-b","port_type":"tcp","active":false,"alloc":{"status":"pending"},
+               "origin":{"type":"agent","data":{"agent_id":"a1","local_ip":"127.0.0.1","local_port":25566}}}]}"#,
+        )
+        .unwrap();
+        let listed = parse_listed(&core, &body);
+        assert_eq!(listed.len(), 2);
+        let shown = tunnels_of(&core, None, &listed);
+        assert_eq!(shown.len(), 1);
+        assert_eq!(
+            (shown[0].host.as_str(), shown[0].port),
+            ("quick-fox.joinmc.link", 12345)
+        );
+        assert!(listed[1].waiting);
     }
 
     #[test]

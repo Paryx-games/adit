@@ -62,6 +62,9 @@ export function accessPage(root, id) {
   function waiting(on) {
     waitFor.className = "fullwait";
     waitFor.hidden = !on;
+    // it covers the page only, so the sidebars and title bar stay as they are
+    const area = document.getElementById("main")?.getBoundingClientRect();
+    if (area) Object.assign(waitFor.style, { top: `${area.top}px`, left: `${area.left}px` });
     if (!waitFor.isConnected) document.body.appendChild(waitFor);
     if (on && !waitFor.dataset.on) {
       waitFor.dataset.on = "1";
@@ -106,8 +109,7 @@ export function accessPage(root, id) {
     <p class="muted">Never forward the RCON port (25575 and up).</p>`;
 
   function forwardSimple(box, s) {
-    render(box, html`<div class="row"><span class="grow"></span>${toggle()}</div>
-      <ol class="ps-list">
+    render(box, html`<ol class="ps-list">
         ${stepRow("a", "Open the port automatically", "Uses UPnP while the server runs. Many routers keep it off.", html`<label class="switch"><input type="checkbox" data-act="upnp" aria-label="Open the port on my router automatically" ${s.upnp.enabled ? "checked" : ""}><i></i></label>`, s.upnp.enabled)}
         ${stepRow("b", "Or forward it by hand", `TCP port ${s.port} to this PC. Only if a does not work.`, "", false, false, html`<details class="guide"><summary>Show how</summary>${handGuide(s)}</details>`)}
         ${stepRow("c", "Test it", "Checks the server and your router.", html`<button class="btn sm" data-act="check">${icon("pulse")}Check</button><button class="btn sm" data-act="checkNet">${icon("globe")}From the internet</button>`)}
@@ -166,7 +168,7 @@ export function accessPage(root, id) {
         ${others.length ? html`<p class="muted" style="margin-top:8px">Other tunnels on this account: ${others.map((x) => `${x.name || x.host}:${x.port}`).join(", ")}</p>` : ""}
         <div class="row" style="margin-top:10px"><button class="btn sm" data-act="refresh" ${st.running ? "" : "disabled"}>${icon("redo")}Refresh</button><button class="btn sm danger" data-act="unlink">Unlink account</button></div>`;
     }
-    render(box, html`<div class="row" style="margin-bottom:12px"><span class="muted grow">Free, and works behind any router. It adds a little delay.</span>${st.installed ? html`<span class="muted">${st.version}</span>` : ""}${toggle()}</div>
+    render(box, html`<p class="muted" style="margin-bottom:12px">Free, and works behind any router. It adds a little delay.${st.installed ? ` Agent ${st.version}.` : ""}</p>
       ${main}
       ${st.log.length ? html`<details class="guide"><summary>Agent log</summary><pre class="mono selectable" style="white-space:pre-wrap;margin:8px 0 0">${st.log.join("\n")}</pre></details>` : ""}
       <details class="guide"><summary>Set it up yourself</summary><ol>
@@ -181,8 +183,7 @@ export function accessPage(root, id) {
     const now = done.findIndex((d) => !d);
     const claiming = !st.linked && st.claimUrl;
     const waitingNow = !t && (busy || st.pending > 0);
-    render(box, html`<div class="row"><span class="grow"></span>${toggle()}</div>
-      <ol class="ps-list">
+    render(box, html`<ol class="ps-list">
         ${stepRow("a", "Download the playit agent", st.installed ? `Installed (${st.version}).` : "The official agent, checked against GitHub's checksum.",
           st.installing ? html`<span role="status" class="muted">${st.installing}...</span>` : st.installed ? "" : html`<button class="btn sm go" data-act="install">${icon("download")}Download</button>`, done[0], now === 0)}
         ${stepRow("b", "Link your playit account", st.linked ? "Linked." : "Approve Adit in your browser. It never sees your password.",
@@ -458,8 +459,8 @@ export function accessPage(root, id) {
         <ul class="findings nw-find" aria-live="polite"></ul>
       </div></section>`;
     }
-    if (step === 1 && way === "forward") return html`${steps}<section class="card"><h2>Port forwarding</h2><div class="body nw-forward"></div></section>${nav(true)}`;
-    if (step === 1) return html`${steps}<section class="card"><h2>playit.gg</h2><div class="body nw-playit"></div></section>${nav(true, "Next", !tunnel())}`;
+    if (step === 1 && way === "forward") return html`${steps}<section class="card"><h2>Port forwarding ${toggle()}</h2><div class="body nw-forward"></div></section>${nav(true)}`;
+    if (step === 1) return html`${steps}<section class="card"><h2>playit.gg ${toggle()}</h2><div class="body nw-playit"></div></section>${nav(true, "Next", !tunnel())}`;
     if (step === 2) return html`${steps}<section class="card"><h2>Your own domain <span class="chip">Optional</span></h2><div class="body nw-domain"></div></section>${nav(true, current()?.public.domain ? "Next" : "Skip for now")}`;
     // the last step says what to share
     const t = tunnel();
