@@ -1,8 +1,5 @@
 import { html, icon, el, render, actions, actionsForLinks, server, state, invoke, attempt, confirm, copy, toast } from "../core.js";
 
-// remembered between visits to the page
-let chosen = "";
-
 const LEVEL = { ok: ["OK", "check"], info: ["Note", "pulse"], warn: ["Check", "alert"], bad: ["Problem", "alert"] };
 const CLAIM = {
   waiting: "Waiting for you to open the link.",
@@ -18,58 +15,41 @@ const zoneName = (domain) => ["_minecraft", "_tcp", ...domain.split(".").slice(0
 const copyRow = (label, value, hint = "") => html`<tr><th scope="row">${label}</th><td><code class="selectable">${value}</code>${hint ? html`<small class="muted"> ${hint}</small>` : ""}</td>
   <td><button class="btn icon sm" data-act="copy" data-text="${value}" aria-label="Copy ${label}" data-tip="Copy">${icon("copy")}</button></td></tr>`;
 
-export function networkPage(root) {
-  let alive = true, st = null, busy = false;
-  const page = el(html`<div style="display:contents">
-    <div class="head"><div class="grow"><h1 class="title">Public access</h1><p>Let friends outside your home network join a server.</p></div></div>
-    <div class="nw-stale" style="display:contents"></div>
-    <section class="card"><div class="body">
-      <label class="field"><span>Server</span><select class="input nw-server" aria-label="Server"></select></label>
-      <p class="muted nw-note" style="margin-top:10px"></p>
-    </div></section>
-    <section class="card"><h2>Which way should I use?</h2><div class="body nw-choose">
-      <div class="setting"><div><b>Port forwarding <span class="chip">${icon("check")}Easiest</span></b><small>Free, fast and nothing extra to run. You tell your router to pass the game port to this PC. Start here if you can sign in to your router.</small></div></div>
-      <div class="setting"><div><b>playit.gg <span class="chip">${icon("check")}No router needed</span></b><small>Free tunnel run by a third party. Use it when you cannot port forward, for example on carrier-grade NAT, shared or rented networks, or a router you cannot open. Adit can set it up for you below.</small></div></div>
-    </div></section>
+const STEPS = ["Choose", "Set up", "Domain", "Done"];
 
-    <section class="card"><h2>Port forwarding</h2><div class="body nw-forward"></div></section>
-    <section class="card"><h2>playit.gg</h2><div class="body nw-playit"></div></section>
-    <section class="card"><div class="body"><details class="guide" style="margin:0"><summary>Advanced: Cloudflare Tunnel</summary><div class="nw-cloudflare" style="margin-top:10px"></div></details></div></section>
-    <section class="card"><h2>Your own domain</h2><div class="body nw-domain"></div></section>
+export function accessPage(root, id) {
+  const key = `adit.access.${id}`;
+  let alive = true, st = null, busy = false, step = 0, way = "";
+  const initial = server(id);
+  // a server that already has something set up opens on its settings, the rest on the guide
+  let mode = localStorage.getItem(key) || (initial?.upnp.enabled || initial?.public.domain || initial?.publicAddress ? "config" : "wizard");
+  const chosen = id;
+  const page = el(html`<div style="display:contents">
+    <div class="head"><div class="grow"><h1 class="title">Public access</h1><p class="nw-sub"></p></div><div class="nw-mode"></div></div>
+    <div class="nw-stale" style="display:contents"></div>
+    <div class="nw-body" style="display:contents"></div>
   </div>`);
   root.appendChild(page);
   actionsForLinks(page);
   const q = (s) => page.querySelector(s);
-  const current = () => server(chosen);
+  const current = () => server(id);
   const tunnel = () => st?.tunnels.find((t) => t.serverId === chosen && !t.disabled);
 
-  /* ---------- picker ---------- */
-
-  function picker() {
-    const list = state.servers;
-    if (!list.some((s) => s.id === chosen)) chosen = list[0]?.id || "";
-    const select = q(".nw-server");
-    if (select.value === chosen && select.options.length === list.length) return;
-    render(select, html`${list.map((s) => html`<option value="${s.id}" ${s.id === chosen ? "selected" : ""}>${s.name} (port ${s.port})</option>`)}`);
-    select.value = chosen;
-  }
-
   function stale() {
-    const bad = state.servers.filter((s) => s.public?.stale);
-    render(q(".nw-stale"), html`${bad.map((s) => {
-      const t = st?.tunnels.find((x) => x.serverId === s.id);
-      return html`<div class="banner" data-mk="stale-${s.id}" role="alert">${icon("alert")}<div class="grow"><b>The address for ${s.name} changed</b>
-        ${t ? html`Your playit tunnel is now <code class="selectable">${t.host}:${t.port}</code>.` : "Its tunnel no longer matches."} Update the SRV record for <code class="selectable">${s.public.domain}</code>, then confirm it here.</div>
-        <button class="btn sm go" data-act="goto" data-id="${s.id}">Show the record</button></div>`;
-    })}`);
+    const s = current();
+    const t = tunnel();
+    render(q(".nw-stale"), html`${s?.public.stale ? html`<div class="banner" role="alert">${icon("alert")}<div class="grow"><b>The address for ${s.name} changed</b>
+        ${t ? html`Your playit tunnel is now <code class="selectable">${t.host}:${t.port}</code>.` : "Its tunnel no longer matches."} Update the SRV record for <code class="selectable">${s.public.domain}</code>, then confirm it.</div>
+        ${mode === "wizard" ? html`<button class="btn sm go" data-act="settings" data-to="domain">Show the record</button>` : ""}</div>` : ""}`);
   }
 
   /* ---------- port forwarding ---------- */
 
   function forward() {
     const s = current();
-    if (!s) return render(q(".nw-forward"), html`<p class="muted">Create a server first.</p>`);
-    render(q(".nw-forward"), html`
+    const box = q(".nw-forward");
+    if (!s || !box) return;
+    render(box, html`
       <div class="setting"><div><b>Open the port on my router automatically</b><small>Uses UPnP when the server starts and closes the port when it stops. Many routers keep UPnP switched off, and then the port has to be forwarded by hand.</small></div>
         <label class="switch"><input type="checkbox" data-act="upnp" aria-label="Open the port on my router automatically" ${s.upnp.enabled ? "checked" : ""}><i></i></label></div>
       <div class="row" style="margin-top:10px"><button class="btn" data-act="check">${icon("pulse")}Check connection</button><button class="btn" data-act="checkNet">${icon("globe")}Test from the internet</button></div>
@@ -101,6 +81,7 @@ export function networkPage(root) {
 
   function playit() {
     const box = q(".nw-playit");
+    if (!box) return;
     if (!st) return render(box, html`<p class="muted">Loading...</p>`);
     const s = current();
     const t = tunnel();
@@ -157,11 +138,14 @@ export function networkPage(root) {
     playit();
     stale();
     suggest();
+    if (mode === "wizard" && step === 1 && way === "playit") q(".wz-nav .go")?.toggleAttribute("disabled", !tunnel());
   }
 
   /* ---------- cloudflare ---------- */
 
-  render(q(".nw-cloudflare"), html`
+  function cloudflare() {
+    const box = q(".nw-cloudflare");
+    if (box) render(box, html`
     <p class="muted">A Cloudflare Tunnel (<code>cloudflared</code>) leaves nothing open on your router and hides your home address. The catch is that every player has to install and run <code>cloudflared</code> on their own PC to reach it, because a normal Minecraft client cannot connect to the tunnel's address alone. That is not worth it for most servers, so use port forwarding or playit.gg unless you have a small group who are happy to do it.</p>
     <p style="margin-top:8px"><b>Setup, for you and each player:</b></p><ol class="guide" style="margin-top:4px;padding-left:20px">
       <li>Add your domain to <a class="link" data-url="https://dash.cloudflare.com">Cloudflare</a> and install <a class="link" data-url="https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/">cloudflared</a> on this PC.</li>
@@ -169,13 +153,14 @@ export function networkPage(root) {
       <li>Each player runs <code>cloudflared access tcp --hostname mc.example.com --url localhost:25565</code>, then joins <code>localhost:25565</code> in Minecraft.</li>
     </ol>
     <p class="muted" style="margin-top:8px">If you want a plain address everyone can use without extra software, use port forwarding or playit.gg and give it your own domain below. Cloudflare is a good place to host that domain's DNS.</p>`);
+  }
 
   /* ---------- custom domain ---------- */
 
   function domain() {
     const s = current();
     const box = q(".nw-domain");
-    if (!s) return render(box, html`<p class="muted">Create a server first.</p>`);
+    if (!s || !box) return;
     const p = s.public;
     render(box, html`
       <p class="muted">Players can type a name you own, like <code>mc.example.com</code>, with no port. It works through an <b>SRV record</b> at your DNS provider that points to your tunnel's address. Tunnel addresses can change, and when playit's does, Adit tells you to update the record.</p>
@@ -230,15 +215,6 @@ export function networkPage(root) {
 
   /* ---------- events ---------- */
 
-  page.addEventListener("change", (e) => {
-    if (e.target.classList.contains("nw-server")) {
-      chosen = e.target.value;
-      forward();
-      domain();
-      playit();
-      note();
-    }
-  });
   page.addEventListener("input", (e) => {
     if (e.target.closest(".nw-domain")) { record(); suggest(); }
   });
@@ -320,30 +296,100 @@ export function networkPage(root) {
         render(list, html`<li class="finding bad"><span class="lvl">${icon("alert")}Problem</span><span>${String(e)}</span></li>`);
       }
     },
-    goto: (t) => {
-      chosen = t.dataset.id;
-      picker();
-      forward();
-      domain();
-      playit();
-      q(".nw-domain").scrollIntoView({ block: "center" });
+    way: (t) => { way = t.dataset.way; step = way === "lan" ? 3 : 1; view(); },
+    back: () => { step = way === "lan" && step === 3 ? 0 : step - 1; view(); },
+    next: () => { if (step === 3) return switchTo("config"); step += 1; view(); },
+    settings: (t) => {
+      switchTo("config");
+      if (t.dataset.to === "domain") q(".nw-domain")?.scrollIntoView({ block: "center" });
+    },
+    guide: () => { step = 0; way = ""; switchTo("wizard"); },
+    notSure: async () => {
+      const list = q(".nw-find");
+      render(list, html`<li class="muted">Checking...</li>`);
+      await check(false);
     },
   });
 
-  function note() {
-    const s = current();
-    q(".nw-note").textContent = s ? `Port ${s.port}. ${s.status === "stopped" ? "The server is stopped, so some checks need it running." : ""}` : "Create a server to set up public access.";
+  function switchTo(next) {
+    mode = next;
+    localStorage.setItem(key, mode);
+    view();
   }
 
-  picker();
-  note();
-  forward();
-  domain();
+  /* ---------- the two views: a guided setup and the settings ---------- */
+
+  const choice = (value, title, text, chip = "") => html`<button class="wz-opt" data-act="way" data-way="${value}"><b>${title}${chip ? html` <span class="chip">${icon("check")}${chip}</span>` : ""}</b><small>${text}</small></button>`;
+
+  function wizardMarkup() {
+    const s = current();
+    const steps = html`<ol class="wz-steps" aria-label="Progress">${STEPS.map((label, i) => html`<li class="${i === step ? "on" : i < step ? "done" : ""}" ${i === step ? html`aria-current="step"` : ""}><span>${i + 1}</span>${label}</li>`)}</ol>`;
+    const nav = (next, label = "Next", off = false) => html`<div class="row wz-nav"><button class="btn" data-act="back">Back</button>${next ? html`<button class="btn go" data-act="next" ${off ? "disabled" : ""}>${label}</button>` : ""}</div>`;
+    if (step === 0) {
+      return html`${steps}<section class="card"><h2>How should friends join ${s.name}?</h2><div class="body">
+        <div class="wz-opts">
+          ${choice("forward", "I can forward a port on my router", "Free, fast and nothing extra to run. The easiest way if you can sign in to your router.", "Easiest")}
+          ${choice("playit", "I cannot, or would rather not, touch my router", "Use playit.gg, a free tunnel. Adit sets it up for you. Works on carrier-grade NAT, shared and rented networks.", "Recommended if you cannot forward")}
+          ${choice("lan", "Only people on my home network", "Nothing to set up. Friends on the same Wi-Fi or wired network join with this PC's address.")}
+        </div>
+        <div class="row" style="margin-top:12px"><button class="btn" data-act="notSure">${icon("pulse")}Not sure? Check my connection</button></div>
+        <ul class="findings nw-find" aria-live="polite"></ul>
+        <p class="muted" style="margin-top:8px">If the check says your internet provider shares one address between customers (carrier-grade NAT), port forwarding cannot work and playit.gg is the way to go.</p>
+      </div></section>`;
+    }
+    if (step === 1 && way === "forward") return html`${steps}<section class="card"><h2>Port forwarding</h2><div class="body nw-forward"></div></section>${nav(true)}`;
+    if (step === 1) return html`${steps}<section class="card"><h2>playit.gg</h2><div class="body nw-playit"></div></section>${nav(true, "Next", !tunnel())}`;
+    if (step === 2) return html`${steps}<section class="card"><h2>Your own domain <span class="chip">Optional</span></h2><div class="body nw-domain"></div></section>${nav(true, current()?.public.domain ? "Next" : "Skip for now")}`;
+    // the last step says what to share
+    const t = tunnel();
+    const lines = [];
+    if (way === "lan") lines.push(["On your home network", `${state.system.lanIp || "this PC's address"}:${s.port}`]);
+    if (way === "forward") lines.push(["From the internet", `${s.publicAddress || "your public IP address"}${s.publicAddress?.includes(":") ? "" : `:${s.port}`}`]);
+    if (way === "playit") lines.push(["From the internet", t ? `${t.host}:${t.port}` : "create the tunnel in the previous step"]);
+    if (s.public.domain) lines.push(["Your domain", s.public.domain]);
+    return html`${steps}<section class="card"><h2>You are set</h2><div class="body">
+      <p class="muted">Friends can join ${s.name} at the address below once the server is running.</p>
+      <table class="tbl srv" style="margin-top:10px"><tbody>${lines.map(([label, value]) => copyRow(label, value))}</tbody></table>
+      ${way === "forward" ? html`<p class="muted" style="margin-top:8px">Not sure the port is open? Use <b>Test from the internet</b> in the settings.</p>` : ""}
+    </div></section>${nav(true, "Finish")}`;
+  }
+
+  function configMarkup() {
+    return html`
+    <section class="card"><h2>Which way should I use?</h2><div class="body nw-choose">
+      <div class="setting"><div><b>Port forwarding <span class="chip">${icon("check")}Easiest</span></b><small>Free, fast and nothing extra to run. You tell your router to pass the game port to this PC. Start here if you can sign in to your router.</small></div></div>
+      <div class="setting"><div><b>playit.gg <span class="chip">${icon("check")}No router needed</span></b><small>Free tunnel run by a third party. Use it when you cannot port forward, for example on carrier-grade NAT, shared or rented networks, or a router you cannot open. Adit can set it up for you below.</small></div></div>
+    </div></section>
+    <section class="card"><h2>Port forwarding</h2><div class="body nw-forward"></div></section>
+    <section class="card"><h2>playit.gg</h2><div class="body nw-playit"></div></section>
+    <section class="card"><h2>Your own domain</h2><div class="body nw-domain"></div></section>
+    <section class="card"><div class="body"><details class="guide" style="margin:0"><summary>Advanced: Cloudflare Tunnel</summary><div class="nw-cloudflare" style="margin-top:10px"></div></details></div></section>`;
+  }
+
+  function view() {
+    const wizard = mode === "wizard";
+    render(q(".nw-mode"), wizard ? html`<button class="btn" data-act="settings">Skip to settings</button>` : html`<button class="btn" data-act="guide">${icon("redo")}Setup guide</button>`);
+    render(q(".nw-body"), wizard ? wizardMarkup() : configMarkup());
+    forward();
+    playit();
+    domain();
+    cloudflare();
+    stale();
+    // a playit step cannot move on until it has a tunnel
+    if (wizard && step === 1 && way === "playit") q(".wz-nav .go")?.toggleAttribute("disabled", !tunnel());
+    note();
+  }
+
+  function note() {
+    const s = current();
+    q(".nw-sub").textContent = s ? `Let friends outside your home network join ${s.name} (port ${s.port}).${s.status === "stopped" ? " It is stopped, so some checks need it running." : ""}` : "";
+  }
+
+  view();
   loadPlayit();
   let lastPublic = JSON.stringify(current()?.public);
   return {
     state() {
-      picker();
       note();
       stale();
       // forms keep what is being typed, only the parts that mirror saved state are redrawn

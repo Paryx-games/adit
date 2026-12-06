@@ -7,7 +7,8 @@ import { motion, swapPage, reveal, dismiss } from "./motion.js";
 import { home } from "./pages/home.js";
 import { newPage } from "./pages/new.js";
 import { settingsPage } from "./pages/settings.js";
-import { networkPage } from "./pages/network.js";
+import { accessPage } from "./pages/access.js";
+import { bootScreen } from "./boot.js";
 import { overview } from "./pages/overview.js";
 import { consolePage } from "./pages/console.js";
 import { playersPage } from "./pages/players.js";
@@ -28,6 +29,7 @@ const TABS = [
   ["worlds", "Worlds", "globe", worldsPage],
   ["files", "Files", "folder", filesPage],
   ["backups", "Backups", "archive", backupsPage],
+  ["access", "Public access", "globe", accessPage],
   ["options", "Options", "gear", optionsPage],
 ];
 
@@ -39,7 +41,6 @@ function parse(hash) {
   const p = hash.replace(/^#\/?/, "").split("/");
   if (p[0] === "new") return { name: "new", mode: p[1] === "import" ? "import" : "create" };
   if (p[0] === "settings") return { name: "settings" };
-  if (p[0] === "network") return { name: "network" };
   if (p[0] === "server" && server(p[1])) {
     const tab = TABS.some((t) => t[0] === p[2]) ? p[2] : "overview";
     const player = tab === "players" && /^\.?[A-Za-z0-9_]{1,16}$/.test(p[3] || "") ? p[3] : "";
@@ -67,7 +68,7 @@ async function navigate() {
   if ((location.hash || "#/") !== currentHash) navigate();
 }
 
-const LABELS = { home: "Home", new: "New server", network: "Public access", settings: "Settings" };
+const LABELS = { home: "Home", new: "New server", settings: "Settings" };
 let firstMount = true;
 
 function mount(next) {
@@ -82,7 +83,7 @@ function mount(next) {
     shell();
     if (route.player) page = playerPage(fresh, route.id, route.player);
     else if (route.name === "server") page = TABS.find((t) => t[0] === route.tab)[3](fresh, route.id);
-    else page = { home, new: newPage, network: networkPage, settings: settingsPage }[route.name](fresh, route);
+    else page = { home, new: newPage, settings: settingsPage }[route.name](fresh, route);
     paint(fresh);
   });
   // a page change has to be noticed without sight: say it, retitle the window and move focus to it
@@ -105,18 +106,13 @@ function set(id, markup) {
 }
 
 function shell() {
-  set("railServers", html`${state.servers.map((s) => html`<a class="item ${route?.id === s.id ? "on" : ""}" data-mk="${s.id}" href="#/server/${s.id}/overview" data-tip="${s.name}" data-sub="${STATUS[s.status]}" data-when="rail" data-pos="right"><canvas data-icon="${s.icon}"></canvas><span class="lbl">${s.name}</span><span class="dot" data-s="${s.status}" role="img" aria-label="${STATUS[s.status]}"></span></a>`)}`);
+  set("railServers", html`${state.servers.map((s) => html`<a class="item ${route?.id === s.id ? "on" : ""} ${s.public?.stale ? "alert" : ""}" data-mk="${s.id}" href="#/server/${s.id}/overview" data-tip="${s.name}" data-sub="${STATUS[s.status]}" data-when="rail" data-pos="right"><canvas data-icon="${s.icon}"></canvas><span class="lbl">${s.name}</span><span class="dot" data-s="${s.status}" role="img" aria-label="${STATUS[s.status]}"></span></a>`)}`);
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === route?.name));
-  // an address that moved needs attention even when another page is open
-  const moved = state.servers.some((x) => x.public?.stale);
-  const net = document.querySelector('[data-nav="network"]');
-  net.classList.toggle("alert", moved);
-  net.setAttribute("aria-label", moved ? "Public access, an address changed" : "Public access");
   const s = route?.name === "server" ? server(route.id) : null;
   document.body.classList.toggle("no-side", !s);
   if (s) {
     set("sideHead", html`<canvas data-icon="${s.icon}"></canvas><div><b>${s.name}</b><small>${s.kindLabel} ${s.mcVersion}</small></div>`);
-    set("sideNav", html`${TABS.map(([k, label, ic]) => html`<a class="item ${route.tab === k ? "on" : ""}" data-mk="${k}" href="#/server/${s.id}/${k}" data-tip="${label}" data-when="side" data-pos="right" ${route.tab === k ? html`aria-current="page"` : ""}>${icon(ic)}<span class="lbl">${label}</span></a>`)}`);
+    set("sideNav", html`${TABS.map(([k, label, ic]) => html`<a class="item ${route.tab === k ? "on" : ""} ${k === "access" && s.public?.stale ? "alert" : ""}" data-mk="${k}" href="#/server/${s.id}/${k}" data-tip="${label}" data-when="side" data-pos="right" ${route.tab === k ? html`aria-current="page"` : ""}>${icon(ic)}<span class="lbl">${label}</span>${k === "access" && s.public?.stale ? html`<span class="sr-only"> (the address changed)</span>` : ""}</a>`)}`);
     const tab = TABS.find((t) => t[0] === route.tab)[1];
     set("crumb", html`<a href="#/">Servers</a>${icon("chev-r")}<a href="#/server/${s.id}/overview">${s.name}</a>${route.tab !== "overview" ? html`${icon("chev-r")}${route.player ? html`<a href="#/server/${s.id}/players">${tab}</a>${icon("chev-r")}${route.player}` : tab}` : ""}`);
   } else {
@@ -247,6 +243,7 @@ async function events() {
   let wasUp = false;
   await listen("service-status", (status) => {
     banner(status);
+    if (!booted) bootScreen.service("wait", status.connected ? "Connected" : status.error ? `Starting the service (${status.error})` : "Starting the service...");
     // coming back after losing the service: what happened meanwhile was missed, so start the page over
     if (status.connected && wasUp === false && booted && !page?.canLeave) {
       mount(route);
@@ -325,23 +322,39 @@ async function checkUpdate() {
 
 /* ---------- boot ---------- */
 
+let started = false, listening = false;
+
 async function boot() {
-  tooltips();
-  motion();
-  chrome();
-  layout();
+  bootScreen.show();
+  bootScreen.service("wait", "Connecting...");
+  if (!started) {
+    started = true;
+    tooltips();
+    motion();
+    chrome();
+    layout();
+    const stack = $("toasts");
+    stack.addEventListener("mouseenter", () => stack.classList.add("open"));
+    stack.addEventListener("mouseleave", () => stack.classList.remove("open"));
+  }
+  bootScreen.gui("ok", "Ready");
   try {
-    await events();
+    if (!listening) {
+      listening = true;
+      await events();
+    }
     const [snapshot, system] = await Promise.all([invoke("snapshot"), invoke("system_info")]);
     state.system = system;
     state.servers = snapshot.servers;
     state.settings = snapshot.settings;
+    bootScreen.service("ok", "Connected");
     window.addEventListener("hashchange", navigate);
     await navigate();
     booted = true;
+    bootScreen.hide();
     checkUpdate();
   } catch (e) {
-    toast(`Adit could not start: ${e}`, true);
+    bootScreen.fail(`Could not reach the service: ${e}`, boot);
   }
 }
 

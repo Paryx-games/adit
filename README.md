@@ -86,7 +86,7 @@ A Windows panel for running Minecraft servers on your own PC. Create Paper, Vani
 - **Players and worlds** - Whitelist, operators and bans (also while offline); create, switch, duplicate and reset worlds
 - **Files and backups** - Browse and edit server files, manual and scheduled zip backups, and restore with an automatic safety copy
 - **Crash recovery and schedules** - Restart after a crash with limits and backoff, and schedule restarts, starts, stops, backups and console commands with chat warnings
-- **Public access** - One page for port forwarding, UPnP, a connection check, [playit.gg](https://playit.gg) set up inside Adit, and your own domain through an SRV record, with a notice when a tunnel address changes
+- **Public access** - A per-server guide for port forwarding, UPnP, a connection check, [playit.gg](https://playit.gg) set up inside Adit, and your own domain through an SRV record, with a notice when a tunnel address changes
 - **Interface and service** - A background service keeps servers, schedules and backups running with no window open
 - **Imported servers** - Imports are copied into Adit, marked "Imported from this PC", with optional syncing back to the original folder
 - **Accessible** - Keyboard and screen reader support, and every theme keeps text at a 4.5:1 contrast or better
@@ -141,7 +141,7 @@ Report suspicious behaviour or security concerns through [SECURITY.md](SECURITY.
 2. **Start and watch** - Use **Start** on Home or the Overview tab. The console, players and performance update live.
 3. **Add content** - In **Content**, browse Modrinth or CurseForge, or add files and folders you already have.
 4. **Protect it** - Turn on crash recovery, schedules and scheduled backups in the server's **Options**.
-5. **Let friends join** - Open **Public access** and follow the steps below.
+5. **Let friends join** - Open the server's **Public access** tab. A short setup guide picks port forwarding or playit.gg for you, and "Skip to settings" goes straight to the options.
 6. **Settings** - Themes, default memory, Java runtimes, the background service, log limits and updates.
 
 | Tab | What it does |
@@ -156,14 +156,14 @@ Report suspicious behaviour or security concerns through [SECURITY.md](SECURITY.
 | Files | Browse, edit, add, rename and delete files |
 | Backups | Manual and scheduled zip backups and restore |
 | Options | Memory, Java, JVM flags, crash recovery, schedules, `server.properties`, syncing, version changes |
-| Public access | Port forwarding, playit.gg, your own domain and an advanced Cloudflare Tunnel guide |
+| Public access | Per server: a setup guide, then port forwarding, playit.gg, your own domain and an advanced Cloudflare Tunnel guide |
 | Settings | Themes, defaults, Java runtimes, background service, logs, updates |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ## Public access
 
-The **Public access** page helps friends outside your home network join a server. Pick the way that suits you:
+Each server has a **Public access** tab that helps friends outside your home network join it. It opens as a step-by-step guide (choose how, set it up, optionally add a domain, share the address), and **Skip to settings** shows every option at once. Pick the way that suits you:
 
 - **Port forwarding (easiest).** Free, fast and nothing extra to run. Adit can open the port with UPnP, check the connection and test it from the internet, and the page walks through forwarding it by hand when UPnP is off.
 - **playit.gg (if you cannot port forward).** A free tunnel for carrier-grade NAT, shared networks or routers you cannot open. Adit downloads the official agent, verifies it against the checksum GitHub publishes, links your playit account through a browser approval, starts it and creates the tunnel for you.

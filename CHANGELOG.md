@@ -28,7 +28,8 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
 - Keyboard and screen reader improvements: skip link, focus and announcements on page changes, a
   focus trap in dialogs, labelled status indicators and progress bars, and an alert role on errors.
 
-- Public access page, separate from Settings and Options. It recommends port forwarding first and
+- Public access tab on each server, separate from Settings and Options. It opens as a setup guide with
+  a way to skip to the settings, and recommends port forwarding first and
   playit.gg when forwarding is not possible, and keeps UPnP, the connection check and the internet test.
 - playit.gg set up inside Adit: download the official agent (verified against the GitHub checksum),
   link an account by browser approval, start or stop it, optionally start it with the service, and
@@ -39,10 +40,14 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
 
 ### Changed
 
+- A start-up screen shows the "Adit GUI Client" and "Adit Service" connecting, with a retry when the
+  service cannot be reached.
+- Notifications sit bottom right as a stack with the newest in front, a dismiss button, and pause while
+  the pointer is over them.
 - Non-essential animations were removed, and tooltips now look like Modrinth's.
 - Progress banners use the theme's green (red on failure) instead of a blue card with a green bar.
 - "Check for updates" sits on the same row as the Installed and Browse tabs.
-- The Network card moved out of a server's Options to the Public access page.
+- The Network card moved out of a server's Options to its Public access tab.
 - Text and status colours in the light, dark and retro themes were adjusted to reach a 4.5:1 contrast.
 - The content security policy is stricter (no objects, frames, base URIs or form posts).
 - "Start with Adit" is now "Start with the service", and the old per-server auto restart option is

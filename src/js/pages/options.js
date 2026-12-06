@@ -85,7 +85,7 @@ export function optionsPage(root, id) {
         <ul class="rows ob-sched"></ul>
         <div class="body muted">Times are in this computer's time zone. Schedules run while the Adit service runs, so keep it running in the background (Settings) for them to work with the window closed.</div></section>
 
-      <section class="card"><h2>Public access</h2><div class="body"><div class="setting"><div><b>Let friends join from outside your network</b><small>Port forwarding and UPnP, playit.gg, and a custom domain are set up on their own page.</small></div><a class="btn sm" href="#/network" style="text-decoration:none">${icon("globe")}Open Public access</a></div></div></section>
+      <section class="card"><h2>Public access</h2><div class="body"><div class="setting"><div><b>Let friends join from outside your network</b><small>Port forwarding and UPnP, playit.gg, and a custom domain are set up on this server's Public access tab.</small></div><a class="btn sm" href="#/server/${id}/access" style="text-decoration:none">${icon("globe")}Open Public access</a></div></div></section>
 
       <section class="card"><h2>Java and memory</h2><div class="body form">
         <label class="field wide"><span>Memory: <b class="ob-mem">${gb(s.memoryMb)} GB</b></span><input type="range" data-key="memoryMb" min="512" max="${maxMb - (maxMb % 512)}" step="512" value="${s.memoryMb}"><small>This computer has ${gb(maxMb)} GB. Leave a few GB for the system.</small></label>

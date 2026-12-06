@@ -104,18 +104,33 @@ export function announce(text) {
 
 export function toast(message, isError = false) {
   const box = document.getElementById("toasts");
-  const t = el(html`<div class="toast ${isError ? "err" : ""}" role="${isError ? "alert" : "status"}">${message}</div>`);
+  const t = el(html`<div class="toast ${isError ? "err" : ""}" role="${isError ? "alert" : "status"}">${icon(isError ? "alert" : "check")}<span class="msg">${message}</span><button class="x" aria-label="Dismiss notification">${icon("x")}</button></div>`);
   const close = () => {
     if (!t.isConnected || t.inert) return;
     dismiss(t, [{ opacity: 1, translate: "0px 0px" }, { opacity: 0, translate: "24px 0px" }]);
+    setTimeout(restack, 220);
   };
-  t.onclick = close;
+  t.querySelector(".x").onclick = close;
   box.appendChild(t);
   enter(t, { x: 24, y: 0 });
   const open = [...box.children].filter((c) => !c.inert);
-  if (open.length > 4) open[0].remove();
-  if (!isError) pulse(t);
-  setTimeout(close, isError ? 8000 : 3500);
+  if (open.length > 5) open[0].remove();
+  restack();
+  // reading a message should not race its timer
+  const later = (ms) => setTimeout(() => (box.matches(":hover, :focus-within") ? later(1500) : close()), ms);
+  later(isError ? 8000 : 4000);
+}
+
+/** The newest toast sits in front and older ones peek out behind it until the pointer is over them. */
+function restack() {
+  const box = document.getElementById("toasts");
+  const live = [...box.children].filter((c) => !c.inert);
+  live.forEach((c, i) => {
+    const depth = live.length - 1 - i;
+    c.dataset.depth = depth;
+    c.style.setProperty("--d", depth);
+  });
+  if (!live.length) box.classList.remove("open");
 }
 
 /** Runs a backend action, showing failures as a toast. Resolves to true on success. */
