@@ -50,6 +50,8 @@ struct Runtime {
     eager_until: Option<Instant>,
     /// The tunnel picked for each server, so that a second tunnel for the same port cannot swap places with it.
     chosen: HashMap<String, String>,
+    /// The saved choices have been read.
+    loaded: bool,
     /// A tunnel is being created, so a second request must not make another.
     creating: bool,
     last_summary: String,
@@ -351,6 +353,35 @@ fn tunnels_of(
     all
 }
 
+fn chosen_file(core: &Core) -> PathBuf {
+    dir(core).join("chosen.json")
+}
+
+/// Reads the tunnels chosen in earlier runs, once, so a restart does not change which one a server uses.
+fn load_chosen(core: &Core) {
+    let mut rt = rt();
+    if rt.loaded {
+        return;
+    }
+    rt.loaded = true;
+    if let Some(saved) = std::fs::read_to_string(chosen_file(core))
+        .ok()
+        .and_then(|t| serde_json::from_str::<HashMap<String, String>>(&t).ok())
+    {
+        for (server, tunnel) in saved {
+            rt.chosen.entry(server).or_insert(tunnel);
+        }
+    }
+}
+
+fn save_chosen(core: &Core) {
+    let text = serde_json::to_string_pretty(&rt().chosen).unwrap_or_default();
+    let _ = std::fs::create_dir_all(dir(core));
+    if let Err(e) = std::fs::write(chosen_file(core), text) {
+        plog!("could not save the chosen tunnels: {e}");
+    }
+}
+
 /// Remembers which tunnel is in use for each server.
 fn settle(core: &Core) {
     let mut rt = rt();
@@ -367,6 +398,9 @@ fn settle(core: &Core) {
                 );
                 rt = self::rt();
                 rt.chosen.insert(server.clone(), t.id.clone());
+                drop(rt);
+                save_chosen(core);
+                rt = self::rt();
             }
         }
     }
@@ -411,17 +445,22 @@ pub fn status(core: &Core) -> Status {
         .map(|d| d.account_status.clone())
         .unwrap_or_default();
     let tunnels = tunnels_of(core, rt.data.as_ref(), &rt.listed, &rt.chosen);
-    let from_agent = rt.data.as_ref().map_or(0, |d| {
-        d.pending.len()
-            + d.tunnels
-                .iter()
-                .filter(|t| {
-                    t.assigned_domain.is_empty()
-                        && t.custom_domain.as_ref().is_none_or(|d| d.is_empty())
-                })
-                .count()
+    // The agent's own "pending" count comes and goes while a finished tunnel reconnects, so what is still
+    // waiting is judged from the account list, plus agent tunnels that have no address and are not listed.
+    let unlisted = rt.data.as_ref().map_or(0, |d| {
+        d.tunnels
+            .iter()
+            .filter(|t| {
+                t.assigned_domain.is_empty()
+                    && t.custom_domain.as_ref().is_none_or(|d| d.is_empty())
+                    && !rt
+                        .listed
+                        .iter()
+                        .any(|l| l.tunnel.id.eq_ignore_ascii_case(&t.id))
+            })
+            .count()
     });
-    let pending = from_agent.max(rt.listed.iter().filter(|l| l.waiting).count());
+    let pending = rt.listed.iter().filter(|l| l.waiting).count() + unlisted;
     Status {
         installed: exe(core).is_file(),
         version: std::fs::read_to_string(dir(core).join("version.txt"))
@@ -836,7 +875,10 @@ pub fn unlink(core: &Core) -> R<()> {
     rt.data = None;
     rt.claim = None;
     rt.error.clear();
+    rt.listed.clear();
+    rt.chosen.clear();
     drop(rt);
+    let _ = std::fs::remove_file(chosen_file(core));
     // an address that came from playit means nothing once the account is unlinked
     for server in core.servers() {
         if is_playit_address(&server.public_address) {
@@ -899,6 +941,7 @@ fn key_refused(core: &Core, why: &str) {
 
 async fn refresh(core: &Arc<Core>) -> R<()> {
     let key = secret(core).ok_or("No playit account is linked")?;
+    load_chosen(core);
     let data: RunData = match ok(core, "/agents/rundata", Some(&key), json!({})).await {
         Ok(d) => d,
         Err(e) => {
@@ -1086,7 +1129,7 @@ impl Drop for Creating {
 }
 
 /// Asks playit for a Minecraft Java tunnel to a server's port, unless one is already there or on its way.
-pub async fn create_tunnel(core: &Arc<Core>, id: &str) -> R<()> {
+pub async fn create_tunnel(core: &Arc<Core>, id: &str, force: bool) -> R<()> {
     let server = core.server(id)?;
     let key = secret(core).ok_or("Link a playit account first")?;
     if !rt().running {
@@ -1128,6 +1171,18 @@ pub async fn create_tunnel(core: &Arc<Core>, id: &str) -> R<()> {
         return Ok(());
     }
     let port = crate::props::port(&server.dir);
+    // an automatic request never adds to tunnels the account already has for this port, whatever the
+    // agent happens to be reporting at that moment
+    if !force {
+        let existing = rt()
+            .listed
+            .iter()
+            .any(|l| !l.tunnel.disabled && l.tunnel.local_port == port);
+        if existing {
+            plog!("the account already has a tunnel for port {port}; not creating another unless asked to");
+            return Ok(());
+        }
+    }
     // one made a moment ago that has no address yet must not be made twice
     let waiting = {
         let rt = rt();
@@ -1162,6 +1217,7 @@ pub async fn create_tunnel(core: &Arc<Core>, id: &str) -> R<()> {
                 // the id is known now, so this tunnel is the one used whatever else is on the account
                 if let Some(tid) = made["id"].as_str() {
                     rt().chosen.insert(id.to_string(), tid.to_string());
+                    save_chosen(core);
                 }
                 note(format!("Asked playit for a tunnel: {made}"));
             }
@@ -1230,6 +1286,7 @@ pub async fn use_tunnel(core: &Arc<Core>, id: &str, tunnel_id: &str) -> R<()> {
         }
     }
     rt().chosen.insert(id.to_string(), tunnel_id.to_string());
+    save_chosen(core);
     refresh(core).await?;
     core.events.emit("playit", ());
     Ok(())

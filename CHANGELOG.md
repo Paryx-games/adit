@@ -89,6 +89,11 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
 - Several playit tunnels for one server no longer make the address flip between them. One is chosen
   deterministically and kept, and a second tunnel is never requested while one is being made or waiting for
   its address.
+- The wizard no longer creates a second tunnel behind your back. When the playit account already has tunnels,
+  both the setup guide and the settings view ask which to use (or whether to make a new one), the choice is
+  remembered, and only with no tunnels at all is one made automatically.
+- Whether a playit tunnel is "still waiting" is judged from the account list, because the agent's own count
+  flickers while a finished tunnel reconnects.
 - A playit key that the service has rejected is forgotten and you are asked to link the account again.
 - The playit tunnel address is now read from the account's tunnel list as well as the agent, so a tunnel
   that was created no longer shows as missing.

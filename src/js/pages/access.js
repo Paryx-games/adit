@@ -63,8 +63,14 @@ export function accessPage(root, id) {
   actionsForLinks(page);
   const q = (s) => page.querySelector(s);
   const current = () => server(id);
+  // which tunnel this server uses is the person's choice, remembered as a tunnel id ("new" while one is being made)
+  const freshKey = `adit.access.fresh.${id}`, reqKey = `adit.access.req.${id}`;
+  const picked = () => localStorage.getItem(choiceKey);
+  const setChoice = (v) => (v ? localStorage.setItem(choiceKey, v) : localStorage.removeItem(choiceKey));
+  const usable = () => (st?.tunnels || []).filter((x) => !x.disabled);
+  const confirmed = () => usable().find((x) => x.id === picked());
   const tunnel = () => {
-    const live = st?.linked ? st.tunnels.find((t) => t.serverId === chosen && t.chosen && !t.disabled) : null;
+    const live = st?.linked ? confirmed() : null;
     if (live) known = { t: live, at: Date.now() };
     else if (!st?.linked) known = null;
     return live || (known && Date.now() - known.at < 60000 ? known.t : undefined);
@@ -226,17 +232,24 @@ export function accessPage(root, id) {
     automate();
   }
 
-  // tunnels on the account that no server of Adit uses, which could be used instead of a new one
-  const spare = () => (st?.tunnels || []).filter((x) => !x.serverId && !x.disabled);
-  const extras = () => (st?.tunnels || []).filter((x) => x.serverId === chosen && !x.chosen);
-  const choosing = () => !tunnel() && st?.linked && st.running && !busy && !st.creating && st.pending === 0 && spare().length > 0 && localStorage.getItem(choiceKey) !== "new";
+  // every tunnel on the account is offered, with the ones already leading to this server marked
+  const offers = () => usable();
+  const extras = () => (picked() && confirmed() ? usable().filter((x) => x.serverId === chosen && x.id !== picked()) : []);
+  const choosing = () => !!st?.linked && st.running && !tunnel() && !busy && !st.creating && st.pending === 0 && offers().length > 0 && picked() !== "new";
 
   /** Once the agent is downloaded and linked, starts it and asks for the tunnel without another click. */
   function automate() {
+    // a tunnel this page asked for that has now appeared becomes the chosen one
+    if (wantTunnel && st?.linked && !confirmed() && localStorage.getItem(reqKey)) {
+      let before = [];
+      try { before = JSON.parse(localStorage.getItem(freshKey) || "[]"); } catch { /* none */ }
+      const made = usable().find((x) => x.serverId === chosen && x.chosen && !before.includes(x.id));
+      if (made) setChoice(made.id);
+    }
     const t = tunnel();
-    const making = !t && (busy || st?.creating || st?.pending > 0);
+    const making = !t && !choosing() && (busy || st?.creating || st?.pending > 0);
     waiting(!!making && !hidden);
-    if (t) { hidden = false; want(false); localStorage.removeItem(choiceKey); }
+    if (t) { hidden = false; want(false); localStorage.removeItem(reqKey); localStorage.removeItem(freshKey); }
     if (!wantTunnel || !st?.installed || !st.linked || t || busy || st.creating) return;
     if (!st.running) {
       if (!startedAgent) {
@@ -245,9 +258,11 @@ export function accessPage(root, id) {
       }
       return;
     }
-    // with tunnels already on the account the person picks, otherwise one is made without asking
+    // with tunnels already on the account the person picks; with none, one is made without asking
     if (choosing()) return;
-    if (st.pending === 0 && attempts < 3) {
+    if (picked() !== "new" && offers().length > 0) return;
+    if (Date.now() - +(localStorage.getItem(reqKey) || 0) < 90000 || st.pending > 0) return;
+    if (attempts < 3) {
       attempts += 1;
       // the agent needs a moment to register before playit will take a tunnel for it
       setTimeout(() => alive && createTunnel(), 2500);
@@ -255,18 +270,21 @@ export function accessPage(root, id) {
   }
 
   const chooser = () => html`<div class="choose-tunnel" role="group" aria-label="Tunnels already on your playit account">
-    ${spare().map((x) => html`<div class="ct"><div class="grow"><b class="mono">${x.host}:${x.port}</b><small>${x.name || "Unnamed"}, sends players to port ${x.localPort}</small></div>
+    ${offers().map((x) => html`<div class="ct"><div class="grow"><b class="mono">${x.host}:${x.port}</b><small>${x.name || "Unnamed"}, ${x.serverId === chosen ? "already leads to this server" : `leads to port ${x.localPort}`}</small></div>
       <button class="btn sm" data-act="useExisting" data-tid="${x.id}">Use this</button></div>`)}
     <div class="row"><button class="btn sm go" data-act="newTunnel">${icon("plus")}Create a new tunnel instead</button></div></div>`;
-  const dupes = () => extras().length ? html`<div class="row" style="margin-top:8px"><small class="muted grow">${extras().length} other tunnel${extras().length === 1 ? "" : "s"} on your account also point${extras().length === 1 ? "s" : ""} at this server.</small><button class="btn sm" data-act="removeExtras">Remove ${extras().length === 1 ? "it" : "them"}</button></div>` : "";
+  const dupes = () => extras().length ? html`<div class="row" style="margin-top:8px"><small class="muted grow">${extras().length} other tunnel${extras().length === 1 ? "" : "s"} on your account also lead${extras().length === 1 ? "s" : ""} to this server.</small><button class="btn sm" data-act="removeExtras">Remove ${extras().length === 1 ? "it" : "them"}</button></div>` : "";
 
   async function createTunnel() {
-    if (busy || tunnel()) return;
+    if (busy || tunnel() || st?.creating) return;
+    if (offers().length > 0 && picked() !== "new") return;
+    localStorage.setItem(freshKey, JSON.stringify(usable().map((x) => x.id)));
+    localStorage.setItem(reqKey, String(Date.now()));
     busy = true;
     playit();
     waiting(true);
     try {
-      await invoke("playit_tunnel", { id: chosen });
+      await invoke("playit_tunnel", { id: chosen, force: picked() === "new" });
     } catch (e) {
       toast(String(e), true);
     }
@@ -396,7 +414,8 @@ export function accessPage(root, id) {
     refresh: () => playitCall("playit_refresh"),
     tunnel: async () => {
       want(true);
-      localStorage.setItem(choiceKey, "new");
+      setChoice("new");
+      localStorage.removeItem(reqKey);
       attempts = 0;
       if (!st?.running) {
         await invoke("playit_start", { id: chosen }).catch((e) => toast(String(e), true));
@@ -408,7 +427,7 @@ export function accessPage(root, id) {
       if (!(await confirm("Unlink playit", "The agent stops and Adit forgets its key. Your tunnels stay on your playit account, and you can link it again later.", "Unlink", true))) return;
       known = null;
       want(false);
-      localStorage.removeItem(choiceKey);
+      for (const k of [choiceKey, reqKey, freshKey]) localStorage.removeItem(k);
       await playitCall("playit_unlink", "Account unlinked");
     },
     useAddress: async (t) => {
@@ -458,13 +477,15 @@ export function accessPage(root, id) {
     useExisting: async (t) => {
       busy = true;
       playit();
-      await attempt(() => invoke("playit_use_tunnel", { id: chosen, tunnelId: t.dataset.tid }));
+      const done = await attempt(() => invoke("playit_use_tunnel", { id: chosen, tunnelId: t.dataset.tid }));
+      if (done !== false) { setChoice(t.dataset.tid); want(false); }
       busy = false;
       loadPlayit();
     },
     newTunnel: () => {
       want(true);
-      localStorage.setItem(choiceKey, "new");
+      setChoice("new");
+      localStorage.removeItem(reqKey);
       attempts = 0;
       loadPlayit();
     },

@@ -194,7 +194,14 @@ pub async fn call(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
         }
         "playit_unlink" => playit::unlink(core).and_then(|()| done()),
         "playit_refresh" => out(playit::refresh_now(core).await),
-        "playit_tunnel" => out(playit::create_tunnel(core, &id()?).await),
+        "playit_tunnel" => {
+            let force = a
+                .get::<Option<bool>>("force")
+                .ok()
+                .flatten()
+                .unwrap_or(false);
+            out(playit::create_tunnel(core, &id()?, force).await)
+        }
         "playit_use_tunnel" => {
             out(playit::use_tunnel(core, &id()?, &a.get::<String>("tunnelId")?).await)
         }
