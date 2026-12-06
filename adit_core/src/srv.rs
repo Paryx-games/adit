@@ -2,7 +2,8 @@
 //!
 //! Minecraft looks up `_minecraft._tcp.<domain>` and connects to whatever host and port it names, which is
 //! how a domain you own can lead to a tunnel's own address. The lookup goes through Cloudflare's public
-//! DNS over HTTPS service, and only when someone asks for it, because it sends the domain to Cloudflare.
+//! DNS over HTTPS service, and only when someone asks for it or when the service starts with a domain set up,
+//! because it sends the domain to Cloudflare.
 
 use crate::core::Core;
 use crate::util::{Ctx, R};
@@ -111,6 +112,33 @@ pub async fn check(core: &Core, domain: &str, host: &str, port: u16) -> R<Check>
         records,
         matches,
     })
+}
+
+/// Looks up the record of every server that has a domain set up and notes whether it leads to the server's
+/// tunnel, so the setup guide can say what is there without being asked. A lookup that fails, for example
+/// while offline, leaves the server as it was.
+pub async fn verify_all(core: &Core) {
+    for server in core.servers() {
+        let plan = server.public;
+        if plan.domain.is_empty()
+            || plan.target_host.is_empty()
+            || plan.target_port == 0
+            || plan.stale
+        {
+            continue;
+        }
+        let Ok(found) = check(core, &plan.domain, &plan.target_host, plan.target_port).await else {
+            continue;
+        };
+        let _ = core.edit_server(&server.id, |s| {
+            let same = s.public.domain == plan.domain
+                && s.public.target_host == plan.target_host
+                && s.public.target_port == plan.target_port;
+            if same {
+                s.public.detected = found.matches;
+            }
+        });
+    }
 }
 
 fn provider_of(nameservers: &[String]) -> &'static str {

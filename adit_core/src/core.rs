@@ -225,8 +225,10 @@ impl Core {
         let out = {
             let mut store = lock(&self.store);
             let mut next = store.clone();
-            let out = f(&mut next)?;
-            next.save(&self.root.join("panel.json"))?;
+            let out = f(&mut next).inspect_err(|e| dev!("config", "change refused: {e}"))?;
+            next.save(&self.root.join("panel.json"))
+                .inspect_err(|e| dev!("config", "could not write panel.json: {e}"))?;
+            dev!("config", "saved panel.json");
             self.logs.configure(&next.settings);
             *store = next;
             out

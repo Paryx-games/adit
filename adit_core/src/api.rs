@@ -34,7 +34,14 @@ impl Args {
             .or_else(|| self.0.get(name))
             .cloned()
             .unwrap_or(Value::Null);
-        serde_json::from_value(found).map_err(|_| format!("Missing or invalid argument: {camel}"))
+        serde_json::from_value(found).map_err(|e| {
+            dev!("api", "argument {camel} was rejected: {e}");
+            if crate::devlog::on() {
+                format!("Missing or invalid argument: {camel} ({e})")
+            } else {
+                format!("Missing or invalid argument: {camel}")
+            }
+        })
     }
 }
 
@@ -80,6 +87,8 @@ struct System {
     started_at: i64,
     clients: usize,
     start_at_login: bool,
+    /// Whether the diagnostic log is on, so the interface can add its own.
+    dev: bool,
 }
 
 fn system_info(core: &Core) -> System {
@@ -95,6 +104,7 @@ fn system_info(core: &Core) -> System {
         started_at: core.started_at,
         clients: core.clients.load(std::sync::atomic::Ordering::Relaxed),
         start_at_login: autostart::is_enabled(),
+        dev: crate::devlog::on(),
     }
 }
 
@@ -154,6 +164,39 @@ async fn curseforge_set_key(core: &Arc<Core>, key: String) -> R<()> {
 
 /// Runs one call. Unknown methods are an error, never a panic.
 pub async fn call(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
+    // these run every few seconds and would bury everything else
+    let loud = crate::devlog::on()
+        && !matches!(
+            method,
+            "snapshot"
+                | "feed"
+                | "system_info"
+                | "playit_status"
+                | "suggest_port"
+                | "player_detail"
+                | "item_icons"
+                | "item_catalog"
+        );
+    if loud {
+        dev!("api", "-> {method} {}", crate::devlog::show(&args, 600));
+    }
+    let started = std::time::Instant::now();
+    let out = dispatch(core, method, args).await;
+    if loud {
+        let ms = started.elapsed().as_millis();
+        match &out {
+            Ok(v) => dev!(
+                "api",
+                "<- {method} ok in {ms} ms: {}",
+                crate::devlog::show(v, 300)
+            ),
+            Err(e) => dev!("api", "<- {method} FAILED in {ms} ms: {e}"),
+        }
+    }
+    out
+}
+
+async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
     let a = Args::new(args);
     let id = || a.get::<String>("id");
     match method {

@@ -50,6 +50,11 @@ pub fn split(line: &str) -> (Option<&str>, &str) {
     }
 }
 
+/// The text of a command's reply. Newer servers print replies as "System chat: ..." instead of the bare text.
+pub fn reply(message: &str) -> &str {
+    message.strip_prefix("System chat: ").unwrap_or(message)
+}
+
 /// "err", "warn" or "" for colouring the console.
 pub fn level(line: &str, from_stderr: bool) -> &'static str {
     match split(line).0 {
@@ -80,6 +85,7 @@ pub enum Event {
 pub fn event(line: &str) -> Option<Event> {
     let (lvl, msg) = split(line);
     lvl?;
+    let msg = reply(msg);
     if DONE.is_match(msg) {
         return Some(Event::Ready);
     }
@@ -214,6 +220,23 @@ mod tests {
         assert_eq!(
             dimension(r#"Steve has the following entity data: "minecraft:the_nether""#),
             Some("Nether".into())
+        );
+    }
+
+    #[test]
+    fn newer_servers_prefix_system_messages_with_system_chat() {
+        assert_eq!(
+            reply("System chat: Steve joined the game"),
+            "Steve joined the game"
+        );
+        assert_eq!(reply("Steve joined the game"), "Steve joined the game");
+        assert_eq!(
+            event("[22:49:32] [Server thread/INFO]: System chat: ParyxGaming joined the game"),
+            Some(Event::Join("ParyxGaming".into()))
+        );
+        assert_eq!(
+            event("[22:50:00] [Server thread/INFO]: System chat: ParyxGaming left the game"),
+            Some(Event::Leave("ParyxGaming".into()))
         );
     }
 }

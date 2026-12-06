@@ -1,5 +1,7 @@
 //! Adit's server manager. The background service owns the servers, the interface only talks to it.
 
+#[macro_use]
+mod devlog;
 pub mod api;
 pub mod autostart;
 pub mod client;

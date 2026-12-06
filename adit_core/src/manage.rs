@@ -169,6 +169,7 @@ pub async fn create(core: &Arc<Core>, req: NewServer) -> R<String> {
         jvm_args: req.jvm_args.replace(['\r', '\n'], " "),
         icon: req.icon,
         public_address: String::new(),
+        public_custom: false,
         auto_start: false,
         auto_restart: false,
         recovery: Default::default(),
@@ -448,6 +449,7 @@ pub async fn import(core: &Arc<Core>, req: Import) -> R<String> {
         jvm_args: String::new(),
         icon: req.icon,
         public_address: String::new(),
+        public_custom: false,
         auto_start: false,
         auto_restart: false,
         recovery: Default::default(),
@@ -523,6 +525,7 @@ pub struct Patch {
     pub java_major: Option<u32>,
     pub icon: Option<String>,
     pub public_address: Option<String>,
+    pub public_custom: Option<bool>,
     pub auto_start: Option<bool>,
     pub recovery: Option<Recovery>,
     pub upnp: Option<Upnp>,
@@ -606,7 +609,14 @@ pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
         if let Some(v) = p.icon {
             s.icon = v;
         }
-        if let Some(v) = p.public_address {
+        // switching the override off hands the address back to the tunnel
+        if let Some(v) = p.public_custom {
+            s.public_custom = v;
+            if !v {
+                s.public_address.clear();
+            }
+        }
+        if let Some(v) = p.public_address.filter(|_| s.public_custom) {
             s.public_address = v.trim().chars().take(120).collect();
         }
         if let Some(v) = p.auto_start {
@@ -647,6 +657,11 @@ pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
             s.public.target_port = v.target_port;
             // saving a new target is the person saying the record now matches
             if changed {
+                s.public.stale = false;
+            }
+            // only a lookup that saw the record sets this, and it is then no longer waiting for an update
+            s.public.detected = v.detected;
+            if v.detected {
                 s.public.stale = false;
             }
         }
@@ -785,5 +800,67 @@ mod tests {
         let f = inspect(d.path()).unwrap();
         assert_eq!((f.kind, f.mc_version.as_str()), (Kind::NeoForge, "1.21.1"));
         assert!(installed_target(d.path(), Kind::Quilt, "26.2", "0.30.2").is_none());
+    }
+
+    /// Everything the Options page can send at once, as the page sends it.
+    #[tokio::test]
+    async fn the_options_page_saves_everything_in_one_go() {
+        use serde_json::json;
+        let data = tempfile::tempdir().unwrap();
+        let core = Arc::new(Core::new(
+            data.path().to_path_buf(),
+            crate::config::Store::default(),
+        ));
+        let src = tempfile::tempdir().unwrap();
+        std::fs::write(src.path().join("paper-1.21.4-1.jar"), "x").unwrap();
+        std::fs::write(
+            src.path().join("server.properties"),
+            "server-port=25575
+",
+        )
+        .unwrap();
+        let id = crate::api::call(
+            &core,
+            "import_server",
+            json!({ "request": { "path": src.path(), "name": "A", "jar": "paper-1.21.4-1.jar", "kind": "paper",
+                "mcVersion": "", "memoryMb": 2048, "icon": "grass", "acceptEula": true, "sync": {} } }),
+        )
+        .await
+        .unwrap();
+        let id = id.as_str().unwrap().to_string();
+        let current = serde_json::to_value(core.server(&id).unwrap()).unwrap();
+        let patch = json!({
+            "name": "Renamed",
+            "publicCustom": true,
+            "publicAddress": "play.example.net",
+            "autoStart": true,
+            "monitoring": true,
+            "memoryMb": 4096,
+            "javaMajor": 21,
+            "javaPath": "",
+            "jvmArgs": "-Xmx1G",
+            "icon": "creeper",
+            "jar": "paper-1.21.4-1.jar",
+            "recovery": { "enabled": true, "delaySecs": 10, "maxRestarts": 4, "windowMins": 20, "backoff": false, "onCleanExit": true },
+            "upnp": current["upnp"],
+            "sync": { "pushOnStop": true, "pullOnStart": false },
+            "motdRotation": { "enabled": true, "intervalMin": 60, "entries": ["a", "b"], "anchor": 5 },
+        });
+        let out =
+            crate::api::call(&core, "update_server", json!({ "id": id, "patch": patch })).await;
+        assert!(out.is_ok(), "{out:?}");
+        let saved = core.server(&id).unwrap();
+        assert_eq!(saved.name, "Renamed");
+        assert!(saved.public_custom);
+        assert_eq!(saved.public_address, "play.example.net");
+        assert_eq!(saved.memory_mb, 4096);
+        assert!(saved.recovery.enabled && saved.recovery.on_clean_exit);
+        let props = crate::api::call(
+            &core,
+            "set_properties",
+            json!({ "id": id, "changes": { "server-port": "25580", "max-players": "10", "pvp": "false", "motd": "§aHi" } }),
+        )
+        .await;
+        assert!(props.is_ok(), "{props:?}");
     }
 }

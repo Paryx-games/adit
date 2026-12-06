@@ -268,11 +268,20 @@ async fn launch(core: &Arc<Core>, server: &Server, run: u64, busy: &mut Busy) ->
         prepare_rcon(core, server)?;
     }
 
+    crate::playit::start_for_server(core);
     let args = launch_args(server);
     core.log(
         id,
         "you",
         format!("Starting {} {}", server.kind.label(), server.mc_version),
+    );
+    dev!(
+        "server",
+        "{id}: launching {} in {} on port {port}: {} {}",
+        java.display(),
+        server.dir.display(),
+        args.len(),
+        crate::devlog::shorten(&args.join(" "), 300)
     );
     let mut cmd = tokio::process::Command::new(&java);
     cmd.args(&args)
@@ -284,6 +293,7 @@ async fn launch(core: &Arc<Core>, server: &Server, run: u64, busy: &mut Busy) ->
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
     let mut child = cmd.spawn().ctx("Could not start Java")?;
+    dev!("server", "{id}: Java started, pid {:?}", child.id());
     core.job.adopt(&child);
 
     let mut stdin = child.stdin.take().ok_or("No input pipe")?;
@@ -486,16 +496,32 @@ fn answer(core: &Core, id: &str, line: &str) -> bool {
     if level.is_none() {
         return false;
     }
+    let message = parse::reply(message);
     core.live(id, |l| {
         let mut taken = false;
         let mut i = 0;
         while i < l.waiting.len() {
             if message.starts_with(&l.waiting[i].0) {
-                let (_, to) = l.waiting.swap_remove(i);
+                let (wanted, to) = l.waiting.swap_remove(i);
                 taken |= to.send(message.to_string()).is_ok();
+                if !wanted.contains("entity data") {
+                    dev!(
+                        "server",
+                        "{id}: reply to {wanted:?} taken: {}",
+                        crate::devlog::shorten(message, 200)
+                    );
+                }
             } else {
                 i += 1;
             }
+        }
+        if !taken && !l.waiting.iter().all(|w| w.0.contains("entity data")) {
+            dev!(
+                "server",
+                "{id}: waiting for {:?}, this line is not it: {}",
+                l.waiting.iter().map(|w| w.0.as_str()).collect::<Vec<_>>(),
+                crate::devlog::shorten(message, 160)
+            );
         }
         taken
     })
@@ -504,6 +530,13 @@ fn answer(core: &Core, id: &str, line: &str) -> bool {
 /// Runs a command on the server console and waits for the reply that starts with `reply`.
 pub async fn query(core: &Core, id: &str, command: &str, reply: &str) -> R<String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
+    // the live player view asks for this every few seconds
+    if !command.starts_with("data get entity") {
+        dev!(
+            "server",
+            "{id}: console query {command:?}, expecting {reply:?}"
+        );
+    }
     core.live(id, |l| {
         l.waiting.retain(|(_, to)| !to.is_closed());
         let sent = l
@@ -516,15 +549,18 @@ pub async fn query(core: &Core, id: &str, command: &str, reply: &str) -> R<Strin
         l.waiting.push((reply.to_string(), tx));
         Ok(())
     })?;
-    timeout(Duration::from_secs(4), rx)
-        .await
-        .ctx("the server did not answer")?
+    let got = timeout(Duration::from_secs(4), rx).await;
+    if got.is_err() {
+        dev!("server", "{id}: no reply to {command:?} within 4 s");
+    }
+    got.ctx("the server did not answer")?
         .ctx("the server did not answer")
 }
 
 fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
     match event {
         Event::Ready => {
+            dev!("server", "{id}: ready");
             let ready = core.live(id, |l| {
                 if l.run != run || l.status != Status::Starting {
                     return false;
@@ -554,6 +590,7 @@ fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
             core.changed();
         }
         Event::Join(name) => {
+            dev!("server", "{id}: {name} joined");
             core.live(id, |l| {
                 let uuid = l.uuids.get(&name).cloned().unwrap_or_default();
                 l.players.insert(
@@ -570,6 +607,7 @@ fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
             core.changed();
         }
         Event::Leave(name) => {
+            dev!("server", "{id}: {name} left");
             core.live(id, |l| l.players.remove(&name));
             core.players_changed(id);
             core.changed();
@@ -604,9 +642,13 @@ async fn monitor(core: Arc<Core>, id: String, run: u64) {
     while alive() {
         if rcon.is_none() {
             match rcon_for(&core, &id).await {
-                Ok(r) => rcon = Some(r),
+                Ok(r) => {
+                    dev!("monitor", "{id}: RCON connected");
+                    rcon = Some(r);
+                }
                 Err(e) => {
                     failures += 1;
+                    dev!("monitor", "{id}: RCON attempt {failures} failed: {e}");
                     if failures == 5 {
                         core.log(&id, "warn", format!("Live monitoring is unavailable: {e}"));
                     }
@@ -628,7 +670,10 @@ async fn monitor(core: Arc<Core>, id: String, run: u64) {
         .await
         {
             Ok(()) => failures = 0,
-            Err(_) => rcon = None,
+            Err(e) => {
+                dev!("monitor", "{id}: a poll failed, reconnecting: {e}");
+                rcon = None;
+            }
         }
         round += 1;
         sleep(Duration::from_secs(2)).await;
@@ -813,6 +858,8 @@ pub async fn shut_down(core: &Arc<Core>) {
 /// servers that were running when the previous service ended without a chance to stop them.
 pub async fn startup(core: &Arc<Core>) {
     crate::playit::start_if_wanted(core);
+    let looking = core.clone();
+    tokio::spawn(async move { crate::srv::verify_all(&looking).await });
     let restore = core.settings().restore_after_crash;
     let was_running = core.desired();
     let servers = core.servers();

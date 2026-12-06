@@ -68,6 +68,9 @@ pub struct PublicPlan {
     pub target_port: u16,
     /// The tunnel moved and the record has not been updated yet.
     pub stale: bool,
+    /// The record was looked up and leads to the target. Looked up again every time the service starts, so
+    /// a value read from the file is not trusted.
+    pub detected: bool,
 }
 
 /// Where an imported server was copied from. Adit never changes this folder unless a sync is asked for.
@@ -276,8 +279,12 @@ pub struct Server {
     #[serde(default)]
     pub jvm_args: String,
     pub icon: String,
+    /// Shown to players. Follows the playit tunnel on its own unless `public_custom` is on.
     #[serde(default)]
     pub public_address: String,
+    /// The person typed their own address, so Adit leaves `public_address` alone.
+    #[serde(default)]
+    pub public_custom: bool,
     #[serde(default)]
     pub auto_start: bool,
     /// Replaced by `recovery`. Still read so older configuration keeps working.
@@ -394,6 +401,14 @@ impl Store {
                 server.recovery.enabled = true;
                 server.auto_restart = false;
             }
+            server.public.detected = false;
+            // an address typed in before the override existed stays, as an override
+            if !server.public_address.is_empty()
+                && !server.public_custom
+                && !crate::playit::is_playit_address(&server.public_address)
+            {
+                server.public_custom = true;
+            }
         }
         Ok(store)
     }
@@ -428,6 +443,30 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_address_typed_before_the_override_existed_becomes_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("panel.json");
+        let server = |id: &str, address: &str| {
+            format!(
+                r#"{{"id":"{id}","name":"A","kind":"paper","mcVersion":"1.21","dir":"C:/x","jar":"server.jar",
+                "javaMajor":21,"memoryMb":2048,"icon":"","publicAddress":"{address}","createdAt":1}}"#
+            )
+        };
+        std::fs::write(
+            &file,
+            format!(
+                r#"{{"servers":[{},{}],"settings":{{"defaultMemoryMb":2048}}}}"#,
+                server("own", "play.example.net"),
+                server("tunnel", "quick-fox.joinmc.link:12345")
+            ),
+        )
+        .unwrap();
+        let store = Store::load(&file).unwrap();
+        assert!(store.get("own").unwrap().public_custom);
+        assert!(!store.get("tunnel").unwrap().public_custom);
+    }
 
     #[test]
     fn an_old_config_still_loads_and_keeps_auto_restart() {

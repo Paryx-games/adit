@@ -387,7 +387,7 @@ pub fn commands(name: &str, change: &Change) -> R<Vec<String>> {
             "item replace entity {name} {} with {} {}",
             slot_name(*ender, *slot)?,
             checked(item)?,
-            (*count).clamp(1, 99)
+            (*count).clamp(1, 64)
         )),
         Change::ClearSlot { ender, slot } => one(format!(
             "item replace entity {name} {} with minecraft:air",
@@ -500,6 +500,22 @@ pub async fn change(core: &Arc<Core>, id: &str, name: &str, change: Change) -> R
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_real_reply_from_a_current_server_is_read() {
+        let reply = r#"{Brain: {memories: {}}, post_effects: [], Invulnerable: 0b, abilities: {flySpeed: 0.05f}, recipeBook: {recipes: ["minecraft:charcoal"]}, UUID: [I; 879002252, 1743145219, -1811353579, -340528131], playerGameType: 0, SelectedItem: {count: 1, id: "minecraft:spruce_log"}, Motion: [0.0d, -0.0784000015258789d, 0.0d], Health: 20.0f, equipment: {}, Pos: [152.09d, 75.0d, 369.09d], XpP: 0.0f, EnderItems: [], attributes: [{id: "minecraft:waypoint_transmit_range", base: 6.0E7d}], foodLevel: 20, SelectedItemSlot: 0, Inventory: [{count: 1, Slot: 0b, id: "minecraft:spruce_log"}], foodTickTimer: 0}"#;
+        let parsed = stats(&nbt::text(reply).unwrap());
+        assert_eq!(parsed.inventory.len(), 1);
+        assert_eq!(
+            (
+                parsed.inventory[0].slot,
+                parsed.inventory[0].id.as_str(),
+                parsed.inventory[0].count
+            ),
+            (0, "minecraft:spruce_log", 1)
+        );
+        assert!(parsed.ender.is_empty());
+    }
 
     #[test]
     fn reads_old_and_new_player_data() {
