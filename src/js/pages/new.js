@@ -1,0 +1,233 @@
+import { html, icon, el, render, actions, state, invoke, attempt, dialog, toast, gb, ICONS, EULA_URL, actionsForLinks } from "../core.js";
+import { enterBlocks } from "../motion.js";
+import { typeOptions, generation } from "../worldgen.js";
+
+const TYPES = [
+  ["paper", "Paper", "Fast and popular. Runs Bukkit and Spigot plugins."],
+  ["vanilla", "Vanilla", "The official server from Mojang. Supports datapacks."],
+  ["fabric", "Fabric", "Lightweight mod loader for Fabric mods."],
+  ["purpur", "Purpur", "Paper with many extra settings."],
+  ["neoforge", "NeoForge", "The modern successor to Forge."],
+  ["forge", "Forge", "The long running mod loader with a huge library."],
+  ["quilt", "Quilt", "Fabric compatible loader with extra features."],
+];
+
+const IMPORT_TYPES = [...TYPES.map(([k, l]) => [k, l]), ["custom", "Custom"]];
+
+// flags widely used to smooth out garbage collection pauses (Aikar's flags)
+const TUNED = "-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1";
+
+const BASE = { kind: "paper", memory: 4096, slots: 20, gamemode: "survival", difficulty: "normal", world: "normal", structures: true, hardcore: false, motd: "", properties: {}, jvmArgs: "", icon: "grass" };
+const PRESETS = [
+  ["survival", "Survival", "A classic world with friends.", {}],
+  ["creative", "Creative build", "Flat land, flight, no monsters.", { gamemode: "creative", difficulty: "peaceful", world: "flat", structures: false, icon: "sand", properties: { "allow-flight": "true" } }],
+  ["hardcore", "Hardcore", "One life, hard difficulty.", { difficulty: "hard", hardcore: true, icon: "nether" }],
+  ["void", "Empty void", "Nothing but sky, for skyblocks and maps.", { gamemode: "creative", world: "void", structures: false, icon: "end" }],
+  ["minigames", "Minigames", "Adventure mode on a flat arena.", { gamemode: "adventure", difficulty: "peaceful", world: "flat", structures: false, slots: 50, icon: "wood", properties: { "allow-flight": "true", "enable-command-block": "true" } }],
+  ["modded", "Modded", "NeoForge with room for a mod pack.", { kind: "neoforge", memory: 6144, icon: "stone", properties: { "allow-flight": "true" } }],
+  ["light", "Low-end PC", "Short view distance, less memory.", { memory: 2048, slots: 8, icon: "snow", properties: { "view-distance": "6", "simulation-distance": "4" } }],
+  ["busy", "Busy community", "More memory and tuned Java flags.", { memory: 8192, slots: 60, icon: "ocean", jvmArgs: TUNED, properties: { "view-distance": "8", "simulation-distance": "6" } }],
+];
+
+const iconPicker = (selected) => html`<div class="iconpick">${ICONS.map((i) => html`<button type="button" data-act="icon" data-icon-name="${i}" aria-pressed="${i === selected}" aria-label="${i}"><canvas data-icon="${i}"></canvas></button>`)}</div>`;
+
+const memoryField = (value) => {
+  const max = state.system.memoryMb || 16384;
+  return html`<label class="field wide"><span>Memory: <b class="mem-label">${gb(value)} GB</b></span><input type="range" name="memory" min="1024" max="${max - (max % 512)}" step="512" value="${value}"><small>This computer has ${gb(max)} GB.</small></label>`;
+};
+
+const eulaField = html`<label class="check wide"><input type="checkbox" name="eula"><span><b>I agree to the Minecraft EULA</b><small>Required by Mojang to run a server. <a class="link" data-url="${EULA_URL}">Read it</a></small></span></label>`;
+
+export function newPage(root) {
+  let mode = "create", preset = "survival", extra = BASE, kind = "paper", picked = "grass", versions = [], versionError = "", run = 0, found = null, folder = "", alive = true;
+  const page = el(html`<div style="display:contents">
+    <div class="head"><div class="grow"><h1 class="title">New server</h1><p>Create one from scratch or add a folder you already have.</p></div></div>
+    <div class="row"><div class="seg"><button data-act="mode" data-k="create" aria-pressed="true">Create</button><button data-act="mode" data-k="import" aria-pressed="false">Import existing</button></div></div>
+    <form class="nw-create" style="display:contents" autocomplete="off">
+      <section class="card"><h2>Preset <small>Fills in the settings below. Change anything afterwards.</small></h2><div class="body"><div class="picks">${PRESETS.map(([k, l, d]) => html`<button type="button" class="pick" data-act="preset" data-k="${k}" aria-pressed="${k === preset}"><b>${l}</b><small>${d}</small></button>`)}</div></div></section>
+      <section class="card"><h2>Software</h2><div class="body"><div class="picks kinds">${TYPES.map(([k, l, d]) => html`<button type="button" class="pick" data-act="kind" data-k="${k}" aria-pressed="${k === kind}"><b>${l}</b><small>${d}</small></button>`)}</div></div></section>
+      <section class="card"><h2>Server</h2><div class="body form">
+        <label class="field"><span>Name</span><input class="input" name="name" maxlength="40" placeholder="survival-smp" required></label>
+        <div class="field"><span>Minecraft version</span><select class="input" name="version" aria-label="Minecraft version"></select><label class="check"><input type="checkbox" name="snapshots"><small>Show snapshots and pre-releases</small></label></div>
+        <div class="field wide"><span>Icon</span>${iconPicker(picked)}</div>
+        ${memoryField(Math.min(state.settings.defaultMemoryMb || 4096, state.system.memoryMb || 4096))}
+        <label class="field"><span>Port</span><input class="input" name="port" type="number" min="1024" max="65535" value="25565" required></label>
+        <label class="field"><span>Player slots</span><input class="input" name="slots" type="number" min="1" max="1000" value="20" required></label>
+      </div></section>
+      <section class="card"><h2>World</h2><div class="body form">
+        <label class="field"><span>Gamemode</span><select class="input" name="gamemode"><option>survival</option><option>creative</option><option>adventure</option><option>spectator</option></select></label>
+        <label class="field"><span>Difficulty</span><select class="input" name="difficulty"><option>peaceful</option><option>easy</option><option selected>normal</option><option>hard</option></select></label>
+        <label class="field"><span>World type</span><select class="input" name="level" aria-label="World type"></select></label>
+        <label class="field"><span>Seed</span><input class="input" name="seed" placeholder="Random"></label>
+        <label class="field wide"><span>Message of the day</span><input class="input" name="motd" placeholder="A Minecraft Server" maxlength="120"></label>
+        <label class="check"><input type="checkbox" name="structures" checked><span><b>Structures</b><small>Villages, temples and more.</small></span></label>
+        <label class="check"><input type="checkbox" name="hardcore"><span><b>Hardcore</b><small>Death means spectating.</small></span></label>
+        <label class="check wide"><input type="checkbox" name="online" checked><span><b>Verify accounts with Mojang</b><small>Keep this on unless you know you need offline mode.</small></span></label>
+        ${eulaField}
+      </div></section>
+      <div class="row" style="justify-content:flex-end"><button class="btn go" type="submit">${icon("download")}Create server</button></div>
+    </form>
+    <div class="nw-import" style="display:none">
+      <section class="card"><h2>Server folder</h2><div class="body"><div class="row"><input class="input grow nw-path" placeholder="Folder containing the server jar" aria-label="Server folder" spellcheck="false" style="width:auto"><button class="btn" data-act="browse">${icon("folder")}Browse</button><button class="btn" data-act="scan">Scan</button></div>
+      <p class="muted" style="margin-top:10px">Files stay where they are. Stop the server if something else is running it.</p></div></section>
+      <form class="nw-form" style="display:contents" autocomplete="off"></form>
+    </div>
+  </div>`);
+  root.appendChild(page);
+  const q = (s) => page.querySelector(s);
+  const create = q(".nw-create");
+  actionsForLinks(page);
+
+  let world = "normal";
+  function drawWorlds() {
+    render(create.level, typeOptions(create.version.value, world));
+    create.level.value = [...create.level.options].some((o) => o.value === world) ? world : "normal";
+  }
+
+  function drawVersions() {
+    const select = create.version;
+    const all = create.snapshots.checked;
+    const list = versions.filter((v) => all || v.stable);
+    render(select, versionError ? html`<option value="">${versionError}</option>`
+      : list.length ? html`${list.map((v) => html`<option>${v.id}</option>`)}` : html`<option value="">Loading...</option>`);
+    q('.nw-create [type="submit"]').disabled = !list.length;
+    drawWorlds();
+  }
+  async function loadVersions() {
+    const mine = ++run;
+    versions = [];
+    versionError = "";
+    drawVersions();
+    try {
+      const got = await invoke("versions", { kind });
+      if (mine !== run || !alive) return;
+      versions = got;
+    } catch (e) {
+      if (mine !== run || !alive) return;
+      versionError = "Could not load versions";
+      toast(String(e), true);
+    }
+    drawVersions();
+  }
+
+  page.addEventListener("input", (e) => {
+    if (e.target.name === "memory") e.target.closest("label").querySelector(".mem-label").textContent = `${gb(+e.target.value)} GB`;
+    if (e.target.name === "snapshots") drawVersions();
+    if (e.target.name === "version") drawWorlds();
+    if (e.target.name === "level") world = e.target.value;
+  });
+
+  create.onsubmit = async (e) => {
+    e.preventDefault();
+    const f = create;
+    if (!f.eula.checked) return toast("Agree to the Minecraft EULA to create a server", true);
+    const button = f.querySelector('[type="submit"]');
+    button.disabled = true;
+    const request = {
+      name: f.elements.name.value, kind, mcVersion: f.version.value, memoryMb: +f.memory.value, port: +f.port.value, icon: picked,
+      motd: f.motd.value, maxPlayers: +f.slots.value, onlineMode: f.online.checked, gamemode: f.gamemode.value,
+      difficulty: f.difficulty.value, seed: f.seed.value, levelType: generation(f.level.value, f.version.value).levelType, acceptEula: true,
+      jvmArgs: extra.jvmArgs,
+      properties: {
+        ...extra.properties,
+        "generate-structures": String(f.structures.checked),
+        hardcore: String(f.hardcore.checked),
+        ...(generation(f.level.value, f.version.value).generatorSettings ? { "generator-settings": generation(f.level.value, f.version.value).generatorSettings } : {}),
+      },
+    };
+    await attempt(async () => {
+      const id = await invoke("create_server", { request });
+      location.hash = `#/server/${id}/overview`;
+    });
+    button.disabled = false;
+  };
+
+  const importForm = q(".nw-form");
+  function drawImport() {
+    if (!found) return render(importForm, html``);
+    render(importForm, html`<section class="card"><h2>Details</h2><div class="body form">
+      <label class="field"><span>Name</span><input class="input" name="name" maxlength="40" value="${found.name}" required></label>
+      <label class="field"><span>Server jar</span><select class="input" name="jar">${found.jars.map((j) => html`<option ${j === found.jar ? "selected" : ""}>${j}</option>`)}</select></label>
+      <label class="field"><span>Software</span><select class="input" name="kind">${IMPORT_TYPES.map(([k, l]) => html`<option value="${k}" ${k === found.kind ? "selected" : ""}>${l}</option>`)}</select></label>
+      <label class="field"><span>Minecraft version</span><input class="input" name="version" value="${found.mcVersion}" placeholder="1.21.4"><small>Picks the right Java and filters Modrinth.</small></label>
+      <div class="field wide"><span>Icon</span>${iconPicker(picked)}</div>
+      ${memoryField(Math.min(state.settings.defaultMemoryMb || 4096, state.system.memoryMb || 4096))}
+      ${found.eula ? "" : eulaField}
+    </div></section>
+    <div class="row" style="justify-content:flex-end"><button class="btn go" type="submit">${icon("plus")}Add server</button></div>`);
+  }
+  async function scan() {
+    folder = q(".nw-path").value.trim();
+    if (!folder) return;
+    found = null;
+    await attempt(async () => (found = await invoke("inspect_folder", { path: folder })));
+    if (alive) { drawImport(); enterBlocks(importForm); }
+  }
+  q(".nw-path").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); scan(); } });
+  importForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const f = importForm;
+    const request = {
+      path: folder, name: f.elements.name.value, jar: f.jar.value, kind: f.kind.value, mcVersion: f.version.value,
+      memoryMb: +f.memory.value, icon: picked, acceptEula: !!f.eula?.checked,
+    };
+    await attempt(async () => {
+      const id = await invoke("import_server", { request });
+      location.hash = `#/server/${id}/overview`;
+    });
+  };
+
+  const pressed = (act, value) => page.querySelectorAll(`[data-act="${act}"]`).forEach((b) => b.setAttribute("aria-pressed", b.dataset[act === "icon" ? "iconName" : "k"] === value));
+
+  function applyPreset(name) {
+    preset = name;
+    extra = { ...BASE, ...PRESETS.find((p) => p[0] === name)[3] };
+    const f = create.elements;
+    const max = state.system.memoryMb || 16384;
+    f.memory.value = Math.min(extra.memory, max - (max % 512));
+    f.memory.closest("label").querySelector(".mem-label").textContent = `${gb(+f.memory.value)} GB`;
+    f.slots.value = extra.slots;
+    f.gamemode.value = extra.gamemode;
+    f.difficulty.value = extra.difficulty;
+    f.structures.checked = extra.structures;
+    f.hardcore.checked = extra.hardcore;
+    world = extra.world;
+    picked = extra.icon;
+    pressed("preset", preset);
+    pressed("icon", picked);
+    if (kind !== extra.kind) {
+      kind = extra.kind;
+      pressed("kind", kind);
+      loadVersions();
+    } else drawWorlds();
+  }
+
+  actions(page, {
+    preset: (t) => applyPreset(t.dataset.k),
+    mode: (t) => {
+      mode = t.dataset.k;
+      page.querySelectorAll(".seg button").forEach((b) => b.setAttribute("aria-pressed", b === t));
+      create.style.display = mode === "create" ? "contents" : "none";
+      q(".nw-import").style.display = mode === "import" ? "contents" : "none";
+      enterBlocks(mode === "create" ? create : q(".nw-import"));
+    },
+    kind: (t) => {
+      kind = t.dataset.k;
+      pressed("kind", kind);
+      loadVersions();
+    },
+    icon: (t) => {
+      picked = t.dataset.iconName;
+      t.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b === t));
+    },
+    browse: async () => {
+      const path = await dialog.open({ directory: true, title: "Select a server folder" });
+      if (path) { q(".nw-path").value = path; scan(); }
+    },
+    scan,
+  });
+
+  loadVersions();
+  invoke("suggest_port").then((p) => { if (alive) create.port.value = p; }).catch(() => {});
+  return { destroy() { alive = false; } };
+}

@@ -1,0 +1,120 @@
+import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, copy, duration, gb, when, bytes, STATUS, powerButtons, powerActions, banners, bannerActions } from "../core.js";
+import { consoleView } from "../console.js";
+import { chartView } from "../chart.js";
+import { unavailable } from "../na.js";
+
+export function overview(root, id) {
+  const term = consoleView(id, { limit: 200 });
+  const chart = chartView(id);
+  const page = el(html`<div style="display:contents">
+    <div class="ov-banners" style="display:contents"></div>
+    <section class="card hero"></section>
+    <section class="stats" aria-label="Live stats">
+      ${[["players", "Players", "users", "--brand"], ["tps", "TPS", "pulse", "--orange"], ["ram", "Memory", "disk", "--blue"], ["cpu", "CPU", "cpu", "--purple"]].map(([k, label, ic, c]) => html`<div class="card stat" data-stat="${k}" style="--c:var(${c})"><div class="top"><span class="ic">${icon(ic)}</span>${label}</div><strong></strong><div class="track"><i></i></div></div>`)}
+    </section>
+    <div class="cols">
+      <div class="stack"><section class="card ov-console"><h2>Console <a class="link" href="#/server/${id}/console">Open full console</a></h2></section></div>
+      <div class="stack">
+        <section class="card"><h2>Players <small class="plc"></small></h2><ul class="pl"></ul></section>
+        <section class="card ov-connect"></section>
+        <section class="card"><h2>Backups <a class="link" href="#/server/${id}/backups">Manage</a></h2><ul class="rows ov-backups"></ul>
+          <div class="body" style="padding-top:0"><button class="btn sm" data-act="backup">${icon("archive")}Back up now</button></div></section>
+      </div>
+    </div>
+  </div>`);
+  root.appendChild(page);
+  const q = (s) => page.querySelector(s);
+  q(".ov-console").appendChild(term.node);
+  q(".cols .stack").appendChild(chart.node);
+
+  function hero() {
+    const s = server(id);
+    render(q(".hero"), html`<canvas data-icon="${s.icon}"></canvas>
+      <div class="info"><h1>${s.name}</h1><div class="chips">
+        <span class="chip status" data-swap data-s="${s.status}">${STATUS[s.status]}</span>
+        <span class="chip">${icon("box")}${s.kindLabel} ${s.mcVersion}</span>
+        <span class="chip">Java ${s.javaMajor}</span>
+        <span class="chip" data-tip="Uptime" data-sub="Time since the last start">${icon("clock")}<span class="up">${s.startedAt ? duration(s.startedAt) : "Offline"}</span></span>
+      </div></div>
+      <div class="actions">${powerButtons(s)}</div>`);
+  }
+  function stats() {
+    const s = server(id);
+    const live = s.status === "running" || s.status === "starting" || s.status === "stopping";
+    const m = live ? s.last : null;
+    const set = (k, value, ratio) => {
+      const card = q(`[data-stat="${k}"]`);
+      const strong = card.querySelector("strong"), markup = String(value);
+      if (strong.innerHTML !== markup) strong.innerHTML = markup;
+      card.querySelector(".track i").style.width = `${Math.min(100, Math.max(0, ratio * 100))}%`;
+    };
+    set("players", html`${s.players.length} <small>/ ${s.maxPlayers}</small>`, s.players.length / s.maxPlayers);
+    set("tps", s.tpsNote ? html`N/A <small>not available</small>` : m?.tps != null ? html`${m.tps.toFixed(1)} <small>${m.mspt != null ? `${m.mspt.toFixed(1)} ms/tick` : ""}</small>` : html`–`, s.tpsNote ? 0 : (m?.tps ?? 0) / 20);
+    unavailable(q('[data-stat="tps"]'), "TPS not available", s.tpsNote);
+    set("ram", html`${m ? gb(m.mem) : 0} <small>/ ${gb(s.memoryMb)} GB</small>`, (m?.mem ?? 0) / s.memoryMb);
+    set("cpu", html`${m ? Math.round(m.cpu) : 0}%`, (m?.cpu ?? 0) / 100);
+    const up = q(".hero .up");
+    if (up) up.textContent = s.startedAt ? duration(s.startedAt) : "Offline";
+  }
+  function players() {
+    const s = server(id);
+    q(".plc").textContent = `${s.players.length} online`;
+    render(q(".pl"), s.players.length
+      ? html`${s.players.map((p) => html`<li data-mk="${p.name}"><canvas data-head="${p.name}"></canvas><div class="who"><div class="n">${p.name}</div><div class="d">${p.dimension || "Online"}</div></div><span class="ping">${duration(p.joinedAt)}</span></li>`)}`
+      : html`<li class="empty">Nobody is online.</li>`);
+  }
+  function connect() {
+    const s = server(id);
+    const rows = [["This computer", `localhost:${s.port}`]];
+    if (state.system.lanIp) rows.push(["Your network", `${state.system.lanIp}:${s.port}`]);
+    if (s.publicAddress) rows.push(["Public", s.publicAddress]);
+    render(q(".ov-connect"), html`<h2>Connect</h2>${rows.map(([label, address]) => html`<div class="copy-label">${label}</div><div class="copy"><code>${address}</code><button class="btn icon" data-act="copy" data-text="${address}" aria-label="Copy ${label} address" data-tip="Copy address">${icon("copy")}</button></div>`)}<div style="height:10px"></div>`);
+  }
+  async function backups() {
+    let list = [];
+    try { list = await invoke("backups_list", { id }); } catch {}
+    if (!page.isConnected) return;
+    render(q(".ov-backups"), list.length
+      ? html`${list.slice(0, 3).map((b) => html`<li data-mk="${b.id}"><span class="bi">${icon("archive")}</span><div class="grow"><b>${b.name}</b><small>${when(b.created)} - ${bytes(b.size)}</small></div><button class="btn sm" data-act="restore" data-bid="${b.id}" data-name="${b.name}">Restore</button></li>`)}`
+      : html`<li class="muted">No backups yet.</li>`);
+  }
+
+  let bannerMarkup = "", busy = false;
+  function update() {
+    const s = server(id);
+    const next = String(html`${banners(s)}`);
+    if (next !== bannerMarkup) render(q(".ov-banners"), (bannerMarkup = next));
+    hero();
+    stats();
+    players();
+    connect();
+    term.refresh();
+    if (busy && !s.task) backups();
+    busy = !!s.task;
+  }
+
+  actions(page, {
+    ...powerActions,
+    ...bannerActions,
+    copy: (t) => copy(t.dataset.text),
+    backup: async () => { if (await attempt(() => invoke("backup_create", { id, name: "Manual backup", scope: "full" }), "Backup created")) backups(); },
+    restore: async (t) => {
+      if (server(id).status !== "stopped") return attempt(() => Promise.reject("Stop the server before restoring"));
+      if (!(await confirm("Restore backup", `Replace the server files with "${t.dataset.name}"? A safety backup of the current files is made first.`, "Restore"))) return;
+      if (await attempt(() => invoke("backup_restore", { id, backup: t.dataset.bid }), "Backup restored")) backups();
+    },
+  });
+
+  update();
+  backups();
+  const timer = setInterval(() => { stats(); players(); }, 15000);
+
+  return {
+    state: update,
+    task: update,
+    players() { players(); stats(); },
+    console: (line) => term.line(line),
+    metrics: stats,
+    destroy() { clearInterval(timer); term.destroy(); chart.destroy(); },
+  };
+}

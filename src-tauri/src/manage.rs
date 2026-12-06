@@ -1,0 +1,649 @@
+//! Creating, importing, updating and removing servers.
+
+use crate::config::{BackupPlan, Kind, Server};
+use crate::core::{Busy, Core, Status};
+use crate::download::{self};
+use crate::util::{new_id, now_ms, valid_file_name, Ctx, R};
+use crate::{props, providers, runtime};
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+pub const JAR: &str = "server.jar";
+const INSTALLER: &str = "adit-installer.jar";
+const ARGS: &str = if cfg!(windows) {
+    "win_args.txt"
+} else {
+    "unix_args.txt"
+};
+
+/// What an installer produced, as a launch target.
+fn installed_target(dir: &Path, kind: Kind, mc: &str, build: &str) -> Option<String> {
+    let args = match kind {
+        Kind::NeoForge => format!("libraries/net/neoforged/neoforge/{build}/{ARGS}"),
+        Kind::Forge => format!("libraries/net/minecraftforge/forge/{mc}-{build}/{ARGS}"),
+        Kind::Quilt => {
+            let jar = "quilt-server-launch.jar";
+            return dir.join(jar).is_file().then(|| jar.to_string());
+        }
+        _ => return None,
+    };
+    if dir.join(&args).is_file() {
+        return Some(format!("@{args}"));
+    }
+    // Forge before 1.17 leaves a launchable jar in the server folder
+    let prefix = format!("forge-{mc}-{build}");
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.starts_with(&prefix) && n.ends_with(".jar") && !n.contains("installer"))
+        .min_by_key(|n| (!n.ends_with("-shim.jar"), n.len()))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewServer {
+    pub name: String,
+    pub kind: Kind,
+    pub mc_version: String,
+    pub memory_mb: u32,
+    pub port: u16,
+    pub icon: String,
+    pub motd: String,
+    pub max_players: u32,
+    pub online_mode: bool,
+    pub gamemode: String,
+    pub difficulty: String,
+    pub seed: String,
+    pub level_type: String,
+    pub accept_eula: bool,
+    /// Extra server.properties values chosen by a preset.
+    #[serde(default)]
+    pub properties: BTreeMap<String, String>,
+    #[serde(default)]
+    pub jvm_args: String,
+}
+
+pub fn check_name(name: &str) -> R<String> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 40 || name.chars().any(char::is_control) {
+        return Err("Give the server a name of up to 40 characters".into());
+    }
+    Ok(name.into())
+}
+
+pub fn check_memory(mb: u32) -> R<u32> {
+    let total = {
+        let mut s = sysinfo::System::new();
+        s.refresh_memory();
+        (s.total_memory() / 1_048_576) as u32
+    };
+    if mb < 512 || mb > total {
+        return Err(format!("Memory must be between 512 MB and {total} MB"));
+    }
+    Ok(mb)
+}
+
+/// A readable, unique folder name derived from the server name.
+fn folder_for(root: &Path, name: &str) -> PathBuf {
+    let mut slug: String = name
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    while slug.contains("--") {
+        slug = slug.replace("--", "-");
+    }
+    let slug = slug.trim_matches('-');
+    // the prefix keeps names like "con" or "nul" from colliding with Windows devices
+    let slug = match slug {
+        "" => "server".to_string(),
+        s if matches!(s, "con" | "prn" | "aux" | "nul")
+            || s.starts_with("com")
+            || s.starts_with("lpt") =>
+        {
+            format!("server-{s}")
+        }
+        s => s.to_string(),
+    };
+    let mut dir = root.join(&slug);
+    let mut n = 2;
+    while dir.exists() {
+        dir = root.join(format!("{slug}-{n}"));
+        n += 1;
+    }
+    dir
+}
+
+pub async fn create(core: &Arc<Core>, req: NewServer) -> R<String> {
+    let name = check_name(&req.name)?;
+    if req.kind == Kind::Custom {
+        return Err("Pick a server type".into());
+    }
+    if !req.accept_eula {
+        return Err("You need to agree to the Minecraft EULA to run a server".into());
+    }
+    if req.port < 1024 {
+        return Err("Use a port of 1024 or higher".into());
+    }
+    let memory = check_memory(req.memory_mb)?;
+    let dir = folder_for(&core.servers_dir(), &name);
+    std::fs::create_dir_all(&dir).ctx("Could not create the server folder")?;
+    let id = new_id();
+
+    let values: BTreeMap<String, String> = [
+        ("server-port", req.port.to_string()),
+        ("query.port", req.port.to_string()),
+        ("motd", req.motd.clone()),
+        ("max-players", req.max_players.clamp(1, 100_000).to_string()),
+        ("online-mode", req.online_mode.to_string()),
+        ("gamemode", req.gamemode.clone()),
+        ("difficulty", req.difficulty.clone()),
+        ("level-seed", req.seed.clone()),
+        ("level-type", req.level_type.clone()),
+    ]
+    .into_iter()
+    .filter(|(_, v)| !v.is_empty())
+    .map(|(k, v)| (k.to_string(), v))
+    .collect::<BTreeMap<String, String>>();
+    let mut values = values;
+    values.extend(req.properties);
+    props::update(&dir, &values)?;
+    props::write_eula(&dir)?;
+
+    let server = Server {
+        id: id.clone(),
+        name,
+        kind: req.kind,
+        mc_version: req.mc_version,
+        build: String::new(),
+        dir,
+        jar: JAR.into(),
+        java_major: 21,
+        java_path: String::new(),
+        memory_mb: memory,
+        jvm_args: req.jvm_args.replace(['\r', '\n'], " "),
+        icon: req.icon,
+        public_address: String::new(),
+        auto_start: false,
+        auto_restart: false,
+        monitoring: true,
+        imported: false,
+        installed: false,
+        created_at: now_ms(),
+        backups: BackupPlan::default(),
+    };
+    core.edit(|s| {
+        s.servers.push(server);
+        Ok(())
+    })?;
+    spawn_install(core, &id)?;
+    Ok(id)
+}
+
+/// Downloads the server software in the background. Safe to call again after a failure.
+pub fn spawn_install(core: &Arc<Core>, id: &str) -> R<()> {
+    let server = core.server(id)?;
+    let busy = Busy::begin(core, id, "Installing")?;
+    let core = core.clone();
+    tauri::async_runtime::spawn(async move {
+        let id = server.id.clone();
+        let version = server.mc_version.clone();
+        if let Err(e) = install(&core, server, &version, busy).await {
+            core.live(&id, |l| l.error = Some(e.clone()));
+            core.log(&id, "err", format!("Install failed: {e}"));
+            core.changed();
+        }
+    });
+    Ok(())
+}
+
+async fn install(core: &Arc<Core>, server: Server, version: &str, mut busy: Busy) -> R<()> {
+    let id = server.id.clone();
+    busy.step("Looking up the download");
+    let jar = providers::jar(&core.http, server.kind, version).await?;
+    let label = format!("Downloading {} {version}", server.kind.label());
+    core.log(&id, "you", label.clone());
+    busy.step(&label);
+    let name = if jar.installer.is_some() {
+        INSTALLER
+    } else {
+        JAR
+    };
+    download::file(
+        &core.http,
+        &jar.url,
+        &server.dir.join(name),
+        jar.sum,
+        |d, t| busy.progress(&label, d, t),
+    )
+    .await?;
+    let launch = match &jar.installer {
+        None => JAR.to_string(),
+        Some(args) => {
+            let mut wanted = server.clone();
+            wanted.java_major = jar.java_major;
+            let java = runtime::resolve_java(core, &wanted, &mut busy).await?;
+            let label = format!("Running the {} installer", server.kind.label());
+            busy.step(&label);
+            core.log(&id, "you", label);
+            let result = runtime::run_installer(core, &wanted, &java, INSTALLER, args).await;
+            for file in [INSTALLER.to_string(), format!("{INSTALLER}.log")] {
+                let _ = std::fs::remove_file(server.dir.join(file));
+            }
+            result?;
+            installed_target(&server.dir, server.kind, version, &jar.build)
+                .ok_or("The installer finished but left nothing to launch. Check the console.")?
+        }
+    };
+    // the new software is in place, so record it even if fetching Java fails afterwards
+    core.edit_server(&id, |s| {
+        s.mc_version = version.into();
+        s.build = jar.build.clone();
+        s.jar = launch.clone();
+        s.java_major = jar.java_major;
+        s.installed = true;
+    })?;
+    runtime::resolve_java(core, &core.server(&id)?, &mut busy).await?;
+    core.log(&id, "you", "Ready to start");
+    Ok(())
+}
+
+/// Replaces the server jar with another version, backing the world up first.
+pub async fn change_version(core: &Arc<Core>, id: &str, version: &str) -> R<()> {
+    let server = core.server(id)?;
+    if server.kind == Kind::Custom {
+        return Err("Custom servers are updated by hand".into());
+    }
+    if core.live(id, |l| l.status != Status::Stopped) {
+        return Err("Stop the server first".into());
+    }
+    if server.installed && crate::backups::has_content(&server) {
+        crate::backups::create(core, id, &format!("Before {version}"), "full", "safety").await?;
+    }
+    let busy = Busy::begin(core, id, "Changing version")?;
+    install(core, server, version, busy).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Found {
+    pub name: String,
+    pub jars: Vec<String>,
+    pub jar: String,
+    pub kind: Kind,
+    pub mc_version: String,
+    pub port: u16,
+    pub eula: bool,
+}
+
+/// The game version an official server jar records about itself.
+fn jar_version(jar: &Path) -> Option<String> {
+    let file = std::fs::File::open(jar).ok()?;
+    let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
+    let mut text = Vec::new();
+    zip.by_name("version.json")
+        .ok()?
+        .take(65_536)
+        .read_to_end(&mut text)
+        .ok()?;
+    let info: serde_json::Value = serde_json::from_slice(&text).ok()?;
+    info["id"]
+        .as_str()
+        .filter(|v| v.len() <= 40)
+        .map(str::to_string)
+}
+
+/// Guesses what an existing server folder contains.
+pub fn inspect(dir: &Path) -> R<Found> {
+    if !dir.is_dir() {
+        return Err("That folder does not exist".into());
+    }
+    let mut jars: Vec<String> = std::fs::read_dir(dir)
+        .ctx("Could not read the folder")?
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.to_lowercase().ends_with(".jar"))
+        .collect();
+    jars.sort();
+    for base in [
+        "libraries/net/neoforged/neoforge",
+        "libraries/net/minecraftforge/forge",
+    ] {
+        if let Ok(entries) = std::fs::read_dir(dir.join(base)) {
+            for e in entries.flatten() {
+                if e.path().join(ARGS).is_file() {
+                    jars.insert(
+                        0,
+                        format!("@{base}/{}/{ARGS}", e.file_name().to_string_lossy()),
+                    );
+                }
+            }
+        }
+    }
+    let rank = |n: &str| {
+        let n = n.to_lowercase();
+        if n.starts_with('@') {
+            0
+        } else if ["paper", "purpur", "fabric-server", "quilt-server", "forge-"]
+            .iter()
+            .any(|p| n.starts_with(p))
+        {
+            1
+        } else if n == JAR {
+            2
+        } else {
+            3
+        }
+    };
+    let jar = jars
+        .iter()
+        .min_by_key(|j| rank(j))
+        .cloned()
+        .ok_or("No server jar was found in that folder")?;
+    let lower = jar.to_lowercase();
+    let kind = if lower.contains("purpur") || dir.join("purpur.yml").is_file() {
+        Kind::Purpur
+    } else if lower.contains("paper") || dir.join("config/paper-global.yml").is_file() {
+        Kind::Paper
+    } else if lower.contains("neoforge") {
+        Kind::NeoForge
+    } else if lower.contains("quilt") || dir.join(".quilt").is_dir() {
+        Kind::Quilt
+    } else if lower.contains("forge") {
+        Kind::Forge
+    } else if lower.contains("fabric") || dir.join(".fabric").is_dir() {
+        Kind::Fabric
+    } else if lower.starts_with('@') || dir.join("mods").is_dir() {
+        Kind::Custom
+    } else if lower == JAR && !dir.join("plugins").is_dir() {
+        Kind::Vanilla
+    } else {
+        Kind::Custom
+    };
+    let version_re =
+        Regex::new(r"(?:^|[^\d.])(1\.\d{1,2}(?:\.\d{1,2})?|2[6-9]\.\d(?:\.\d{1,2})?)(?:[^\d]|$)")
+            .ctx("Bad pattern")?;
+    let history = std::fs::read_to_string(dir.join("version_history.json")).unwrap_or_default();
+    let history = history.split("MC: ").nth(1).unwrap_or("");
+    // NeoForge folders are named after the loader version, which encodes the game version
+    let neo = jar
+        .strip_prefix("@libraries/net/neoforged/neoforge/")
+        .and_then(|rest| rest.split('/').next())
+        .and_then(providers::neoforge_mc);
+    let mc_version = neo.unwrap_or_else(|| {
+        [history, jar.as_str()]
+            .iter()
+            .find_map(|s| version_re.captures(s).map(|c| c[1].to_string()))
+            .or_else(|| jar_version(&dir.join(JAR)))
+            .unwrap_or_default()
+    });
+    Ok(Found {
+        name: dir.file_name().map_or("server".into(), |n| {
+            n.to_string_lossy().chars().take(40).collect()
+        }),
+        jars,
+        jar,
+        kind,
+        mc_version,
+        port: props::port(dir),
+        eula: props::eula_accepted(dir),
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Import {
+    pub path: String,
+    pub name: String,
+    pub jar: String,
+    pub kind: Kind,
+    pub mc_version: String,
+    pub memory_mb: u32,
+    pub icon: String,
+    pub accept_eula: bool,
+}
+
+pub async fn import(core: &Arc<Core>, req: Import) -> R<String> {
+    let dir = PathBuf::from(&req.path);
+    let found = inspect(&dir)?;
+    if !found.jars.contains(&req.jar) {
+        return Err("Pick a jar from the folder".into());
+    }
+    let real = dir.canonicalize().ctx("Could not resolve folder")?;
+    if core
+        .servers()
+        .iter()
+        .any(|s| s.dir.canonicalize().is_ok_and(|d| d == real))
+    {
+        return Err("That folder is already in the panel".into());
+    }
+    let version = req.mc_version.trim().to_string();
+    let java_major = if version.is_empty() {
+        21
+    } else {
+        providers::java_for(&core.http, &version)
+            .await
+            .unwrap_or(21)
+    };
+    let server = Server {
+        id: new_id(),
+        name: check_name(&req.name)?,
+        kind: req.kind,
+        mc_version: if version.is_empty() {
+            "unknown".into()
+        } else {
+            version
+        },
+        build: String::new(),
+        dir: dir.clone(),
+        jar: req.jar,
+        java_major,
+        java_path: String::new(),
+        memory_mb: check_memory(req.memory_mb)?,
+        jvm_args: String::new(),
+        icon: req.icon,
+        public_address: String::new(),
+        auto_start: false,
+        auto_restart: false,
+        monitoring: true,
+        imported: true,
+        installed: true,
+        created_at: now_ms(),
+        backups: BackupPlan::default(),
+    };
+    if req.accept_eula {
+        props::write_eula(&dir)?;
+    }
+    let id = server.id.clone();
+    core.edit(|s| {
+        s.servers.push(server);
+        Ok(())
+    })?;
+    Ok(id)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+#[derive(Default)]
+pub struct Patch {
+    pub name: Option<String>,
+    pub memory_mb: Option<u32>,
+    pub jvm_args: Option<String>,
+    pub java_path: Option<String>,
+    pub java_major: Option<u32>,
+    pub icon: Option<String>,
+    pub public_address: Option<String>,
+    pub auto_start: Option<bool>,
+    pub auto_restart: Option<bool>,
+    pub monitoring: Option<bool>,
+    pub jar: Option<String>,
+    pub backups: Option<BackupPlan>,
+}
+
+pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
+    let name = p.name.as_deref().map(check_name).transpose()?;
+    let memory = p.memory_mb.map(check_memory).transpose()?;
+    if let Some(path) = p.java_path.as_deref().filter(|p| !p.is_empty()) {
+        crate::java::probe(Path::new(path)).ok_or("That file is not a working Java executable")?;
+    }
+    let current = core.server(id)?;
+    if let Some(jar) = p.jar.as_deref().filter(|j| *j != current.jar) {
+        valid_file_name(jar)?;
+        if !current.dir.join(jar).is_file() {
+            return Err(format!("{jar} is not in the server folder"));
+        }
+    }
+    core.edit_server(id, |s| {
+        if let Some(v) = name {
+            s.name = v;
+        }
+        if let Some(v) = memory {
+            s.memory_mb = v;
+        }
+        if let Some(v) = p.jvm_args {
+            s.jvm_args = v.replace(['\r', '\n'], " ");
+        }
+        if let Some(v) = p.java_path {
+            s.java_path = v;
+        }
+        if let Some(v) = p.java_major.filter(|v| (8..=99).contains(v)) {
+            s.java_major = v;
+        }
+        if let Some(v) = p.icon {
+            s.icon = v;
+        }
+        if let Some(v) = p.public_address {
+            s.public_address = v.trim().chars().take(120).collect();
+        }
+        if let Some(v) = p.auto_start {
+            s.auto_start = v;
+        }
+        if let Some(v) = p.auto_restart {
+            s.auto_restart = v;
+        }
+        if let Some(v) = p.monitoring {
+            s.monitoring = v;
+        }
+        if let Some(v) = p.jar {
+            s.jar = v;
+        }
+        if let Some(mut v) = p.backups {
+            v.keep = v.keep.clamp(1, 100);
+            v.interval_hours = v.interval_hours.min(24 * 30);
+            v.scope = if v.scope == "world" {
+                "world".into()
+            } else {
+                "full".into()
+            };
+            // a newly enabled schedule waits one interval before its first run
+            v.last_auto = if s.backups.interval_hours == 0 {
+                now_ms()
+            } else {
+                s.backups.last_auto
+            };
+            s.backups = v;
+        }
+    })
+}
+
+pub fn delete(core: &Arc<Core>, id: &str, delete_files: bool) -> R<()> {
+    let server = core.server(id)?;
+    let busy = Busy::begin(core, id, "Deleting")?;
+    if core.live(id, |l| l.status != Status::Stopped) {
+        return Err("Stop the server first".into());
+    }
+    if delete_files {
+        // everything goes to the Recycle Bin so a mistake can be undone
+        if server.dir.exists() {
+            trash::delete(&server.dir).ctx("Could not move the folder to the Recycle Bin")?;
+        }
+        let backups = core.backups_dir(id);
+        if backups.exists() {
+            trash::delete(&backups).ctx("Could not move the backups to the Recycle Bin")?;
+        }
+    }
+    drop(busy);
+    core.edit(|s| {
+        s.servers.retain(|s| s.id != id);
+        Ok(())
+    })?;
+    core.forget(id);
+    core.changed();
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folders_are_safe_and_unique() {
+        let d = tempfile::tempdir().unwrap();
+        let a = folder_for(d.path(), "Survival SMP!");
+        assert_eq!(a.file_name().unwrap(), "survival-smp");
+        std::fs::create_dir(&a).unwrap();
+        assert_eq!(
+            folder_for(d.path(), "survival smp").file_name().unwrap(),
+            "survival-smp-2"
+        );
+        assert_eq!(
+            folder_for(d.path(), "CON").file_name().unwrap(),
+            "server-con"
+        );
+        assert_eq!(folder_for(d.path(), "../..").file_name().unwrap(), "server");
+    }
+
+    #[test]
+    fn inspects_folders() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(inspect(d.path()).is_err());
+        std::fs::write(d.path().join("paper-1.21.4-232.jar"), b"x").unwrap();
+        std::fs::write(d.path().join("helper.jar"), b"x").unwrap();
+        let f = inspect(d.path()).unwrap();
+        assert_eq!(f.jar, "paper-1.21.4-232.jar");
+        assert_eq!(f.kind, Kind::Paper);
+        assert_eq!(f.mc_version, "1.21.4");
+    }
+
+    #[test]
+    fn reads_the_version_inside_a_server_jar() {
+        use std::io::Write;
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("quilt-server-launch.jar"), b"x").unwrap();
+        let file = std::fs::File::create(d.path().join(JAR)).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        zip.start_file("version.json", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(br#"{"id":"1.21.1"}"#).unwrap();
+        zip.finish().unwrap();
+        let f = inspect(d.path()).unwrap();
+        assert_eq!((f.kind, f.mc_version.as_str()), (Kind::Quilt, "1.21.1"));
+    }
+
+    #[test]
+    fn finds_what_installers_leave_behind() {
+        let d = tempfile::tempdir().unwrap();
+        let put = |rel: &str| {
+            let p = d.path().join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"x").unwrap();
+        };
+        put("forge-1.12.2-14.23.5.2859.jar");
+        assert_eq!(
+            installed_target(d.path(), Kind::Forge, "1.12.2", "14.23.5.2859").unwrap(),
+            "forge-1.12.2-14.23.5.2859.jar"
+        );
+        put(&format!("libraries/net/neoforged/neoforge/21.1.200/{ARGS}"));
+        let target = installed_target(d.path(), Kind::NeoForge, "1.21.1", "21.1.200").unwrap();
+        assert!(target.starts_with('@'));
+        let f = inspect(d.path()).unwrap();
+        assert_eq!((f.kind, f.mc_version.as_str()), (Kind::NeoForge, "1.21.1"));
+        assert!(installed_target(d.path(), Kind::Quilt, "26.2", "0.30.2").is_none());
+    }
+}

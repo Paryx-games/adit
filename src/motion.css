@@ -1,0 +1,90 @@
+/* motion: entrances ease out, moves ease in and out, exits run 20% shorter, nothing bounces */
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --t-in: 200ms;
+  --t-out: 160ms;
+  --t-move: 220ms;
+}
+
+body { transition: grid-template-columns var(--t-move) var(--ease-in-out); }
+.wrap, .card, .chips, .actions, ul, .grid { position: relative; }
+
+/* press: everything button-like gives a little */
+.btn, .item, .iconbtn, .nv button, .ddbtn, .seg button, .legend button, .pick, .iconpick button, .menu button, .path button, .tbl .name, .winctl button, .toast, .link, .suggest button {
+  transition: scale 120ms var(--ease-out), background-color 150ms var(--ease-out), color 150ms var(--ease-out), border-color 150ms var(--ease-out), opacity 150ms var(--ease-out), filter 150ms var(--ease-out);
+}
+.btn:active:not(:disabled) { transform: none; }
+.btn:active:not(:disabled), .item:active, .iconbtn:active, .nv button:active, .ddbtn:active, .seg button:active, .legend button:active, .pick:active, .iconpick button:active, .menu button:active, .path button:active, .tbl .name:active, .toast:active, .suggest button:active { scale: 0.97; }
+.rows li, .pl li, .tbl tbody tr, .input, .scard { transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out); }
+.chip, .banner, .stat .ic { transition: background-color var(--t-in) var(--ease-out), color var(--t-in) var(--ease-out), border-color var(--t-in) var(--ease-out); }
+.track i { transition: width 0.6s var(--ease-in-out); }
+
+/* one highlight that travels between the choices */
+.glider { position: absolute; z-index: 0; pointer-events: none; background: color-mix(in srgb, var(--brand) 16%, transparent); }
+.rail, #sideNav, .seg { position: relative; }
+.rail > :not(.glider), #sideNav > .item, .seg > button { position: relative; z-index: 1; }
+#railServers .item { z-index: 1; }
+#railServers { position: static; }
+.rail.has-glider .item.on, #sideNav.has-glider .item.on, .seg.has-glider button[aria-pressed="true"] { background: transparent; }
+
+/* switches: the knob stretches while pressed, and again as it moves */
+.switch i { transition: background-color var(--t-move) var(--ease-in-out); }
+.switch i::after { transition: transform var(--t-move) var(--ease-in-out); transform-origin: 50% 50%; }
+.switch input:not(:disabled):active + i::after { transform: scaleX(1.12); }
+.switch input:not(:disabled):checked:active + i::after { transform: translateX(17px) scaleX(1.12); }
+
+/* never tween under a finger */
+body.held, body.held input[type="range"] { transition: none !important; user-select: none; }
+
+/* dropdowns: start at 0.95, grow from the trigger and shrink back into it */
+.menu, .suggest {
+  opacity: 0; scale: 0.95; translate: 0 -4px; pointer-events: none;
+  transition: opacity var(--t-out) var(--ease-exit), scale var(--t-out) var(--ease-exit), translate var(--t-out) var(--ease-exit), display var(--t-out) allow-discrete;
+}
+.menu.open, .suggest:not([hidden]) {
+  opacity: 1; scale: 1; translate: 0 0; pointer-events: auto;
+  transition: opacity var(--t-in) var(--ease-out), scale var(--t-in) var(--ease-out), translate var(--t-in) var(--ease-out), display var(--t-in) allow-discrete;
+}
+@starting-style { .menu.open, .suggest:not([hidden]) { opacity: 0; scale: 0.95; translate: 0 -4px; } }
+.suggest[hidden] { translate: 0 4px; }
+#themeMenu { transform-origin: calc(100% - 14px) top; }
+#searchMenu { transform-origin: 50% top; }
+.menu.sm { transform-origin: calc(100% - 24px) top; }
+.suggest { transform-origin: 24px bottom; }
+
+.ttip { scale: 0.95; transform: none; transition: opacity 120ms var(--ease-exit), scale 120ms var(--ease-exit); transform-origin: var(--ax, 50%) calc(100% + 6px); }
+.ttip.show { scale: 1; transition: opacity 150ms var(--ease-out), scale 150ms var(--ease-out); }
+.ttip.below { transform-origin: var(--ax, 50%) -6px; }
+
+.tip { animation: tip-in 140ms var(--ease-out); }
+@keyframes tip-in { from { opacity: 0; scale: 0.95; } }
+
+/* the old page, fading out on top of the new one */
+.ghost { position: fixed; z-index: 15; overflow: hidden; pointer-events: none; }
+main { position: relative; }
+
+/* server sidebar and labels */
+.side { transition: opacity var(--t-in) var(--ease-out), translate var(--t-in) var(--ease-out), display var(--t-in) allow-discrete; }
+body.no-side .side { opacity: 0; translate: -12px 0; transition-duration: var(--t-out); pointer-events: none; }
+@starting-style { .side { opacity: 0; translate: -12px 0; } }
+body.rail-open .rail .lbl, body:not(.side-collapsed) .side .lbl { animation: label-in var(--t-in) var(--ease-out) backwards; animation-delay: 60ms; }
+@keyframes label-in { from { opacity: 0; translate: -6px 0; } }
+
+/* the save bar rises into place and drops away */
+.savebar { transition: opacity var(--t-in) var(--ease-out), translate var(--t-in) var(--ease-out), display var(--t-in) allow-discrete; }
+.savebar[hidden] { opacity: 0; translate: 0 12px; transition-duration: var(--t-out); pointer-events: none; }
+@starting-style { .savebar { opacity: 0; translate: 0 12px; } }
+
+/* colour and content revealed through a mask */
+.plot svg { animation: wipe 600ms var(--ease-in-out) backwards; }
+@keyframes wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+.term .empty, .nothing { animation: label-in var(--t-in) var(--ease-out); }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+
+.dropping main { animation: tip-in var(--t-in) var(--ease-out); }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}

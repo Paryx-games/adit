@@ -1,0 +1,819 @@
+//! Launching, watching and stopping server processes.
+
+use crate::config::{Kind, Server};
+use crate::core::{Busy, Core, Player, Sample, Status, HISTORY_LIMIT};
+use crate::parse::{self, Event};
+use crate::rcon::Rcon;
+use crate::util::{now_ms, random_secret, Ctx, R};
+use crate::{java, props};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::Arc;
+use std::time::Duration;
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+use tauri::Emitter;
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
+use tokio::sync::{mpsc, Notify};
+use tokio::time::{sleep, timeout, Instant};
+
+const STOP_GRACE: Duration = Duration::from_secs(90);
+
+fn port_free(port: u16) -> bool {
+    TcpListener::bind(("0.0.0.0", port)).is_ok()
+}
+
+/// Splits extra JVM arguments, honouring double quotes.
+pub fn split_args(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut quoted = false;
+    for c in text.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            c if c.is_whitespace() && !quoted => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            c => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+pub fn launch_args(server: &Server) -> Vec<String> {
+    let mut args = vec![
+        format!("-Xms{}M", server.memory_mb.min(1024)),
+        format!("-Xmx{}M", server.memory_mb),
+        "-Dfile.encoding=UTF-8".into(),
+        "-Dstdout.encoding=UTF-8".into(),
+        "-Dstderr.encoding=UTF-8".into(),
+    ];
+    // Forge and NeoForge read extra flags from this file in their own start scripts
+    if server.jar.starts_with('@') && server.dir.join("user_jvm_args.txt").is_file() {
+        args.insert(0, "@user_jvm_args.txt".into());
+    }
+    args.extend(split_args(&server.jvm_args));
+    if server.jar.starts_with('@') {
+        args.push(server.jar.clone());
+    } else {
+        args.push("-jar".into());
+        args.push(server.jar.clone());
+    }
+    args.push("nogui".into());
+    args
+}
+
+pub async fn javas(core: &Arc<Core>, refresh: bool) -> R<Vec<java::Runtime>> {
+    if !refresh {
+        if let Some(list) = core.javas.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            return Ok(list);
+        }
+    }
+    let dir = core.java_dir();
+    let list = tokio::task::spawn_blocking(move || java::detect(&dir))
+        .await
+        .ctx("Java detection failed")?;
+    *core.javas.lock().unwrap_or_else(|e| e.into_inner()) = Some(list.clone());
+    Ok(list)
+}
+
+/// Returns a java executable able to run the server, downloading one if needed.
+pub async fn resolve_java(core: &Arc<Core>, server: &Server, busy: &mut Busy) -> R<PathBuf> {
+    if !server.java_path.is_empty() {
+        let path = PathBuf::from(&server.java_path);
+        return if path.is_file() {
+            Ok(path)
+        } else {
+            Err("The Java path set in Options does not exist".into())
+        };
+    }
+    let list = javas(core, false).await?;
+    if let Some(r) = java::pick(&list, server.java_major) {
+        if PathBuf::from(&r.path).is_file() {
+            return Ok(r.path.clone().into());
+        }
+    }
+    let label = format!("Downloading Java {}", server.java_major);
+    busy.step(&label);
+    let path = java::install(&core.http, &core.java_dir(), server.java_major, |d, t| {
+        busy.progress(&label, d, t)
+    })
+    .await?;
+    javas(core, true).await?;
+    Ok(path)
+}
+
+/// Runs a loader's installer in the server folder, showing its output in the console.
+pub async fn run_installer(
+    core: &Arc<Core>,
+    server: &Server,
+    java: &std::path::Path,
+    jar: &str,
+    args: &[String],
+) -> R<()> {
+    let mut cmd = tokio::process::Command::new(java);
+    cmd.arg("-jar")
+        .arg(jar)
+        .args(args)
+        .current_dir(&server.dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000);
+    let mut child = cmd.spawn().ctx("Could not start Java")?;
+    core.job.adopt(&child);
+    let run = core.live(&server.id, |l| l.run);
+    let out = child.stdout.take().ok_or("No output pipe")?;
+    let err = child.stderr.take().ok_or("No error pipe")?;
+    let readers = [
+        tokio::spawn(read_output(
+            core.clone(),
+            server.id.clone(),
+            run,
+            out,
+            false,
+        )),
+        tokio::spawn(read_output(core.clone(), server.id.clone(), run, err, true)),
+    ];
+    let status = timeout(Duration::from_secs(1200), child.wait())
+        .await
+        .ctx("The installer took longer than 20 minutes")?
+        .ctx("The installer could not be watched")?;
+    for r in readers {
+        let _ = timeout(Duration::from_secs(3), r).await;
+    }
+    if !status.success() {
+        return Err("The installer failed. Check the console.".into());
+    }
+    Ok(())
+}
+
+/// Turns on a password protected RCON listener on a port no other server uses.
+fn prepare_rcon(core: &Core, server: &Server) -> R<()> {
+    let current = props::read(&server.dir);
+    let taken: HashSet<u16> = core
+        .servers()
+        .iter()
+        .filter(|s| s.id != server.id)
+        .flat_map(|s| {
+            let p = props::read(&s.dir);
+            [
+                p.get("rcon.port").and_then(|v| v.parse().ok()),
+                Some(props::port(&s.dir)),
+            ]
+        })
+        .flatten()
+        .collect();
+    let game = props::port(&server.dir);
+    let usable = |p: u16| p != game && !taken.contains(&p) && port_free(p);
+    let port = current
+        .get("rcon.port")
+        .and_then(|v| v.parse().ok())
+        .filter(|p| usable(*p))
+        .or_else(|| (25575..26575).find(|p| usable(*p)))
+        .ok_or("No free port for RCON")?;
+    let password = current
+        .get("rcon.password")
+        .filter(|p| !p.is_empty())
+        .cloned()
+        .unwrap_or_else(|| random_secret(32));
+    let changes: BTreeMap<String, String> = [
+        ("enable-rcon", "true".to_string()),
+        ("rcon.port", port.to_string()),
+        ("rcon.password", password),
+        ("broadcast-rcon-to-ops", "false".to_string()),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v))
+    .collect();
+    props::update(&server.dir, &changes)
+}
+
+pub async fn start(core: &Arc<Core>, id: &str) -> R<()> {
+    let server = core.server(id)?;
+    if !server.installed {
+        return Err("This server has not finished installing".into());
+    }
+    let mut busy = Busy::begin(core, id, "Preparing to start")?;
+    // reserve the slot before the first await so a double click cannot launch twice
+    let run = core.live(id, |l| {
+        if l.status != Status::Stopped {
+            return Err("The server is already running".to_string());
+        }
+        l.status = Status::Starting;
+        l.run += 1;
+        l.stop_requested = false;
+        l.players.clear();
+        l.uuids.clear();
+        l.history.clear();
+        l.tps = None;
+        l.mspt = None;
+        l.no_tick_query = false;
+        l.started_at = None;
+        Ok(l.run)
+    })?;
+    core.changed();
+    let result = launch(core, &server, run, &mut busy).await;
+    if let Err(e) = &result {
+        core.live(id, |l| {
+            l.status = Status::Stopped;
+            l.error = Some(e.clone());
+        });
+        core.log(id, "err", e.clone());
+    }
+    drop(busy);
+    result
+}
+
+async fn launch(core: &Arc<Core>, server: &Server, run: u64, busy: &mut Busy) -> R<()> {
+    let id = server.id.as_str();
+    if !server.dir.is_dir() {
+        return Err(format!(
+            "The server folder is missing: {}",
+            server.dir.display()
+        ));
+    }
+    if !server.jar.starts_with('@') && !server.dir.join(&server.jar).is_file() {
+        return Err(format!("{} is missing from the server folder", server.jar));
+    }
+    if !props::eula_accepted(&server.dir) {
+        return Err("The Minecraft EULA has not been accepted for this server".into());
+    }
+    let port = props::port(&server.dir);
+    if !port_free(port) {
+        return Err(format!(
+            "Port {port} is already in use. Stop whatever is using it or change the port in Options."
+        ));
+    }
+    let java = resolve_java(core, server, busy).await?;
+    if server.monitoring {
+        prepare_rcon(core, server)?;
+    }
+
+    let args = launch_args(server);
+    core.log(
+        id,
+        "you",
+        format!("Starting {} {}", server.kind.label(), server.mc_version),
+    );
+    let mut cmd = tokio::process::Command::new(&java);
+    cmd.args(&args)
+        .current_dir(&server.dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000);
+    let mut child = cmd.spawn().ctx("Could not start Java")?;
+    core.job.adopt(&child);
+
+    let mut stdin = child.stdin.take().ok_or("No input pipe")?;
+    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+    tokio::spawn(async move {
+        while let Some(line) = rx.recv().await {
+            if stdin
+                .write_all(format!("{line}\n").as_bytes())
+                .await
+                .is_err()
+                || stdin.flush().await.is_err()
+            {
+                break;
+            }
+        }
+    });
+
+    let out = child.stdout.take().ok_or("No output pipe")?;
+    let err = child.stderr.take().ok_or("No error pipe")?;
+    let readers = [
+        tokio::spawn(read_output(core.clone(), id.to_string(), run, out, false)),
+        tokio::spawn(read_output(core.clone(), id.to_string(), run, err, true)),
+    ];
+
+    let kill = Arc::new(Notify::new());
+    core.live(id, |l| {
+        l.pid = child.id();
+        l.stdin = Some(tx);
+        l.kill = Some(kill.clone());
+    });
+
+    let (core, id) = (core.clone(), id.to_string());
+    tokio::spawn(async move {
+        let status = loop {
+            tokio::select! {
+                s = child.wait() => break s,
+                _ = kill.notified() => { let _ = child.start_kill(); }
+            }
+        };
+        for r in readers {
+            let _ = timeout(Duration::from_secs(3), r).await;
+        }
+        exited(&core, &id, run, status.ok().and_then(|s| s.code()));
+    });
+    Ok(())
+}
+
+fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
+    let auto_restart = core.server(id).is_ok_and(|s| s.auto_restart);
+    let outcome = core.live(id, |l| {
+        if l.run != run {
+            return None;
+        }
+        let during_startup = l.status == Status::Starting;
+        let failed = !l.stop_requested && (during_startup || code != Some(0));
+        l.status = Status::Stopped;
+        l.pid = None;
+        l.stdin = None;
+        l.kill = None;
+        l.started_at = None;
+        l.players.clear();
+        l.history.clear();
+        let mut restart = false;
+        if failed {
+            let code = code.map_or("unknown".into(), |c| c.to_string());
+            l.error = Some(if during_startup {
+                format!("The server exited while starting (exit code {code}). Check the console.")
+            } else {
+                format!("The server stopped unexpectedly (exit code {code}). Check the console.")
+            });
+            let now = now_ms();
+            l.crashes.retain(|t| now - t < 600_000);
+            // give up after three crashes in ten minutes instead of looping forever
+            if auto_restart && l.crashes.len() < 3 {
+                l.crashes.push(now);
+                restart = true;
+            }
+        }
+        Some((failed, restart, l.error.clone()))
+    });
+    let Some((failed, restart, error)) = outcome else {
+        return;
+    };
+    match (failed, error) {
+        (true, Some(e)) => core.log(id, "err", e),
+        _ => core.log(id, "you", "Server stopped"),
+    }
+    core.players_changed(id);
+    core.changed();
+    if restart {
+        core.log(id, "warn", "Restarting in 5 seconds");
+        let (core, id) = (core.clone(), id.to_string());
+        tauri::async_runtime::spawn(async move {
+            sleep(Duration::from_secs(5)).await;
+            let still_down = core.live(&id, |l| l.run == run && l.status == Status::Stopped);
+            if still_down {
+                let _ = start(&core, &id).await;
+            }
+        });
+    }
+}
+
+async fn read_output(
+    core: Arc<Core>,
+    id: String,
+    run: u64,
+    pipe: impl AsyncRead + Unpin,
+    stderr: bool,
+) {
+    let mut reader = BufReader::new(pipe);
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        match reader.read_until(b'\n', &mut buf).await {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        let line = parse::clean(&String::from_utf8_lossy(&buf));
+        // jline prints a bare prompt when it has no terminal
+        if line.trim().is_empty() || line.trim() == ">" {
+            continue;
+        }
+        let line = line.strip_prefix("> ").unwrap_or(&line).to_string();
+        // the monitor connects over RCON, its connection notices are noise
+        if line.contains("Thread RCON Client /127.0.0.1") {
+            continue;
+        }
+        if answer(&core, &id, &line) {
+            continue;
+        }
+        core.log(&id, parse::level(&line, stderr), line.clone());
+        if let Some(event) = parse::event(&line) {
+            handle(&core, &id, run, event);
+        }
+    }
+}
+
+/// Hands a log line to whoever asked for it, keeping it out of the console.
+fn answer(core: &Core, id: &str, line: &str) -> bool {
+    let (level, message) = parse::split(line);
+    // only real log messages count, and chat always starts with the speaker
+    if level.is_none() {
+        return false;
+    }
+    core.live(id, |l| {
+        let mut taken = false;
+        let mut i = 0;
+        while i < l.waiting.len() {
+            if message.starts_with(&l.waiting[i].0) {
+                let (_, to) = l.waiting.swap_remove(i);
+                taken |= to.send(message.to_string()).is_ok();
+            } else {
+                i += 1;
+            }
+        }
+        taken
+    })
+}
+
+/// Runs a command on the server console and waits for the reply that starts with `reply`.
+pub async fn query(core: &Core, id: &str, command: &str, reply: &str) -> R<String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    core.live(id, |l| {
+        l.waiting.retain(|(_, to)| !to.is_closed());
+        let sent = l
+            .stdin
+            .as_ref()
+            .is_some_and(|stdin| stdin.send(command.to_string()).is_ok());
+        if !sent {
+            return Err("The server is offline".to_string());
+        }
+        l.waiting.push((reply.to_string(), tx));
+        Ok(())
+    })?;
+    timeout(Duration::from_secs(4), rx)
+        .await
+        .ctx("the server did not answer")?
+        .ctx("the server did not answer")
+}
+
+fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
+    match event {
+        Event::Ready => {
+            let ready = core.live(id, |l| {
+                if l.run != run || l.status != Status::Starting {
+                    return false;
+                }
+                l.status = Status::Running;
+                l.started_at = Some(now_ms());
+                true
+            });
+            if ready {
+                core.changed();
+                if core.server(id).is_ok_and(|s| s.monitoring) {
+                    tauri::async_runtime::spawn(monitor(core.clone(), id.to_string(), run));
+                }
+            }
+        }
+        Event::Stopping => {
+            core.live(id, |l| {
+                if l.run == run && l.status != Status::Stopped {
+                    l.status = Status::Stopping;
+                    l.stop_requested = true;
+                }
+            });
+            core.changed();
+        }
+        Event::Join(name) => {
+            core.live(id, |l| {
+                let uuid = l.uuids.get(&name).cloned().unwrap_or_default();
+                l.players.insert(
+                    name.clone(),
+                    Player {
+                        name,
+                        uuid,
+                        joined_at: now_ms(),
+                        dimension: String::new(),
+                    },
+                );
+            });
+            core.players_changed(id);
+            core.changed();
+        }
+        Event::Leave(name) => {
+            core.live(id, |l| l.players.remove(&name));
+            core.players_changed(id);
+            core.changed();
+        }
+        Event::Uuid(name, uuid) => core.live(id, |l| {
+            l.uuids.insert(name, uuid);
+        }),
+    }
+}
+
+pub async fn rcon_for(core: &Core, id: &str) -> R<Rcon> {
+    let p = props::read(&core.server(id)?.dir);
+    if p.get("enable-rcon").map(String::as_str) != Some("true") {
+        return Err("RCON is off".into());
+    }
+    let port = p
+        .get("rcon.port")
+        .and_then(|v| v.parse().ok())
+        .ok_or("No RCON port")?;
+    Rcon::connect(port, p.get("rcon.password").map_or("", String::as_str)).await
+}
+
+/// Polls tick timing and player details while a server is running.
+async fn monitor(core: Arc<Core>, id: String, run: u64) {
+    let alive = || core.live(&id, |l| l.run == run && l.status == Status::Running);
+    let kind = core.server(&id).map(|s| s.kind).unwrap_or(Kind::Custom);
+    let mut rcon: Option<Rcon> = None;
+    let mut failures = 0;
+    let mut tick_query = true;
+    let mut round = 0u64;
+    sleep(Duration::from_millis(500)).await;
+    while alive() {
+        if rcon.is_none() {
+            match rcon_for(&core, &id).await {
+                Ok(r) => rcon = Some(r),
+                Err(e) => {
+                    failures += 1;
+                    if failures == 5 {
+                        core.log(&id, "warn", format!("Live monitoring is unavailable: {e}"));
+                    }
+                    sleep(Duration::from_secs(if failures < 5 { 2 } else { 20 })).await;
+                    continue;
+                }
+            }
+        }
+        let Some(conn) = rcon.as_mut() else { continue };
+        match poll(
+            &core,
+            &id,
+            run,
+            kind,
+            conn,
+            &mut tick_query,
+            round.is_multiple_of(2),
+        )
+        .await
+        {
+            Ok(()) => failures = 0,
+            Err(_) => rcon = None,
+        }
+        round += 1;
+        sleep(Duration::from_secs(2)).await;
+    }
+}
+
+async fn poll(
+    core: &Arc<Core>,
+    id: &str,
+    run: u64,
+    kind: Kind,
+    rcon: &mut Rcon,
+    tick_query: &mut bool,
+    players: bool,
+) -> R<()> {
+    let mut timing = None;
+    if *tick_query {
+        match parse::tick_query(&rcon.command("tick query").await?) {
+            Some((tps, mspt)) => timing = Some((Some(tps), Some(mspt))),
+            None => {
+                *tick_query = false;
+                core.live(id, |l| l.no_tick_query = true);
+                core.changed();
+            }
+        }
+    } else if matches!(kind, Kind::Paper | Kind::Purpur) {
+        timing = Some((parse::paper_tps(&rcon.command("tps").await?), None));
+    }
+    if let Some((tps, mspt)) = timing {
+        core.live(id, |l| {
+            l.tps = tps;
+            l.mspt = mspt;
+        });
+    }
+    if !players {
+        return Ok(());
+    }
+    let Some(names) = parse::player_list(&rcon.command("list").await?) else {
+        return Ok(());
+    };
+    let mut dims = HashMap::new();
+    for name in names.iter().take(40) {
+        // data get needs 1.13 or newer, older replies simply do not parse
+        let reply = rcon
+            .command(&format!("data get entity {name} Dimension"))
+            .await?;
+        if let Some(d) = parse::dimension(&reply) {
+            dims.insert(name.clone(), d);
+        }
+    }
+    let changed = core.live(id, |l| {
+        if l.run != run {
+            return false;
+        }
+        let before: Vec<(String, String)> = l
+            .players
+            .values()
+            .map(|p| (p.name.clone(), p.dimension.clone()))
+            .collect();
+        l.players.retain(|n, _| names.contains(n));
+        for name in &names {
+            let uuid = l.uuids.get(name).cloned().unwrap_or_default();
+            let p = l.players.entry(name.clone()).or_insert_with(|| Player {
+                name: name.clone(),
+                uuid,
+                joined_at: now_ms(),
+                dimension: String::new(),
+            });
+            if let Some(d) = dims.get(name) {
+                p.dimension = d.clone();
+            }
+        }
+        before
+            != l.players
+                .values()
+                .map(|p| (p.name.clone(), p.dimension.clone()))
+                .collect::<Vec<_>>()
+    });
+    if changed {
+        core.players_changed(id);
+        core.changed();
+    }
+    Ok(())
+}
+
+pub fn send(core: &Core, id: &str, command: &str) -> R<()> {
+    let command = command.trim().trim_start_matches('/');
+    if command.is_empty() {
+        return Ok(());
+    }
+    if command.contains(['\n', '\r']) {
+        return Err("A command must be a single line".into());
+    }
+    let sent = core.live(id, |l| {
+        l.stdin
+            .as_ref()
+            .is_some_and(|tx| tx.send(command.to_string()).is_ok())
+    });
+    if !sent {
+        return Err("The server is offline. Start it first.".into());
+    }
+    core.log(id, "you", format!("> {command}"));
+    Ok(())
+}
+
+pub fn stop(core: &Arc<Core>, id: &str) -> R<()> {
+    let (run, kill) = core.live(id, |l| match (l.status, &l.stdin) {
+        (Status::Stopped, _) => Err("The server is not running".to_string()),
+        (_, None) => Err("The server is still preparing, try again in a moment".to_string()),
+        (_, Some(tx)) => {
+            l.stop_requested = true;
+            l.status = Status::Stopping;
+            let _ = tx.send("stop".into());
+            Ok((l.run, l.kill.clone()))
+        }
+    })?;
+    core.log(id, "warn", "Stopping the server");
+    core.changed();
+    let (core, id) = (core.clone(), id.to_string());
+    tauri::async_runtime::spawn(async move {
+        sleep(STOP_GRACE).await;
+        if core.live(&id, |l| l.run == run && l.status != Status::Stopped) {
+            core.log(&id, "err", "The server did not stop in time and was killed");
+            if let Some(k) = kill {
+                k.notify_one();
+            }
+        }
+    });
+    Ok(())
+}
+
+pub fn kill(core: &Core, id: &str) -> R<()> {
+    let kill = core.live(id, |l| {
+        l.stop_requested = true;
+        l.kill.clone()
+    });
+    kill.ok_or("The server is not running")?.notify_one();
+    core.log(id, "err", "Force killing the server");
+    Ok(())
+}
+
+pub async fn wait_stopped(core: &Core, id: &str, limit: Duration) -> R<()> {
+    let end = Instant::now() + limit;
+    while core.live(id, |l| l.status != Status::Stopped) {
+        if Instant::now() > end {
+            return Err("The server took too long to stop".into());
+        }
+        sleep(Duration::from_millis(200)).await;
+    }
+    Ok(())
+}
+
+pub async fn restart(core: &Arc<Core>, id: &str) -> R<()> {
+    stop(core, id)?;
+    wait_stopped(core, id, STOP_GRACE + Duration::from_secs(10)).await?;
+    start(core, id).await
+}
+
+/// Lets backups, restores and installs finish, then stops every server.
+pub async fn shut_down(core: &Arc<Core>) {
+    let ids: Vec<String> = core.servers().into_iter().map(|s| s.id).collect();
+    let end = Instant::now() + Duration::from_secs(900);
+    while ids.iter().any(|id| core.live(id, |l| l.task.is_some())) && Instant::now() < end {
+        sleep(Duration::from_millis(300)).await;
+    }
+    stop_all(core).await;
+}
+
+async fn stop_all(core: &Arc<Core>) {
+    for id in core.running() {
+        if stop(core, &id).is_err() {
+            let _ = kill(core, &id);
+        }
+    }
+    for id in core.running() {
+        if wait_stopped(core, &id, STOP_GRACE + Duration::from_secs(5))
+            .await
+            .is_err()
+        {
+            let _ = kill(core, &id);
+        }
+    }
+}
+
+/// Samples memory and CPU of every running server twice a second.
+pub async fn sampler(core: Arc<Core>) {
+    let mut sys = System::new();
+    let cpus = std::thread::available_parallelism().map_or(1, |n| n.get()) as f32;
+    let mut tick = tokio::time::interval(Duration::from_millis(500));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tick.tick().await;
+        let targets: Vec<(String, u32)> = core
+            .running()
+            .into_iter()
+            .filter_map(|id| core.live(&id, |l| l.pid).map(|pid| (id, pid)))
+            .collect();
+        if targets.is_empty() {
+            continue;
+        }
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing().with_cpu().with_memory(),
+        );
+        let mut children: HashMap<Pid, Vec<Pid>> = HashMap::new();
+        for (pid, p) in sys.processes() {
+            if let Some(parent) = p.parent() {
+                children.entry(parent).or_default().push(*pid);
+            }
+        }
+        for (id, root) in targets {
+            let (mut mem, mut cpu) = (0u64, 0f32);
+            let mut queue = vec![Pid::from_u32(root)];
+            let mut seen = HashSet::new();
+            while let Some(pid) = queue.pop() {
+                if !seen.insert(pid) {
+                    continue;
+                }
+                if let Some(p) = sys.process(pid) {
+                    mem += p.memory();
+                    cpu += p.cpu_usage();
+                    queue.extend(children.get(&pid).into_iter().flatten());
+                }
+            }
+            let sample = core.live(&id, |l| {
+                let s = Sample {
+                    t: now_ms(),
+                    mem: mem as f32 / 1_048_576.0,
+                    cpu: (cpu / cpus).min(100.0),
+                    tps: l.tps,
+                    mspt: l.mspt,
+                    players: l.players.len() as u32,
+                };
+                l.history.push_back(s);
+                while l.history.len() > HISTORY_LIMIT {
+                    l.history.pop_front();
+                }
+                s
+            });
+            let _ = core
+                .app
+                .emit("metrics", serde_json::json!({ "id": id, "sample": sample }));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splits_quoted_args() {
+        assert_eq!(
+            split_args(r#"-XX:+UseG1GC  -Dname="two words" "#),
+            ["-XX:+UseG1GC", "-Dname=two words"]
+        );
+        assert!(split_args("  ").is_empty());
+    }
+}

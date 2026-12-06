@@ -1,0 +1,481 @@
+//! Zip backups, restore, retention and the automatic schedule.
+
+use crate::config::Server;
+use crate::core::{Busy, Core, Status};
+use crate::util::{new_id, now_ms, write_atomic, Ctx, R};
+use crate::{props, runtime};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::time::{sleep, Instant};
+use zip::write::SimpleFileOptions;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Backup {
+    pub id: String,
+    pub file: String,
+    pub name: String,
+    pub created: i64,
+    pub size: u64,
+    /// "full" or "world"
+    pub scope: String,
+    /// "manual", "auto" or "safety"
+    pub kind: String,
+}
+
+/// Downloadable or throwaway content that a backup leaves out.
+const SKIP: [&str; 6] = [
+    "logs",
+    "cache",
+    "libraries",
+    "versions",
+    ".adit-restore",
+    ".adit-old",
+];
+
+fn index(dir: &Path) -> PathBuf {
+    dir.join("index.json")
+}
+
+pub fn list_in(dir: &Path) -> R<Vec<Backup>> {
+    let mut list: Vec<Backup> = match std::fs::read(index(dir)) {
+        Ok(b) => serde_json::from_slice(&b).ctx("The backup index is damaged")?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
+        Err(e) => return Err(format!("Could not read backups: {e}")),
+    };
+    list.retain(|b| dir.join(&b.file).is_file());
+    list.sort_by_key(|b| std::cmp::Reverse(b.created));
+    Ok(list)
+}
+
+fn save(dir: &Path, list: &[Backup]) -> R<()> {
+    write_atomic(
+        &index(dir),
+        &serde_json::to_vec_pretty(list).ctx("Could not encode the backup index")?,
+    )
+}
+
+pub fn list(core: &Core, id: &str) -> R<Vec<Backup>> {
+    list_in(&core.backups_dir(id))
+}
+
+fn world_dirs(dir: &Path) -> Vec<String> {
+    let level = props::level_name(dir);
+    [
+        level.clone(),
+        format!("{level}_nether"),
+        format!("{level}_the_end"),
+    ]
+    .into_iter()
+    .filter(|n| dir.join(n).is_dir())
+    .collect()
+}
+
+pub fn has_content(server: &Server) -> bool {
+    !world_dirs(&server.dir).is_empty()
+}
+
+/// Zips the server folder, or only its worlds.
+pub fn pack(
+    server_dir: &Path,
+    out: &Path,
+    scope: &str,
+    mut progress: impl FnMut(u64, Option<u64>),
+) -> R<u64> {
+    let roots: Vec<PathBuf> = if scope == "world" {
+        let worlds = world_dirs(server_dir);
+        if worlds.is_empty() {
+            return Err("There is no world yet. Start the server once first.".into());
+        }
+        worlds.iter().map(|w| server_dir.join(w)).collect()
+    } else {
+        std::fs::read_dir(server_dir)
+            .ctx("Could not read the server folder")?
+            .flatten()
+            .filter(|e| !SKIP.iter().any(|s| e.file_name() == *s))
+            .map(|e| e.path())
+            .collect()
+    };
+    let mut files = Vec::new();
+    let mut total = 0;
+    for root in roots {
+        for entry in walkdir::WalkDir::new(root) {
+            let entry = entry.ctx("Could not read the server folder")?;
+            let name = entry.file_name().to_string_lossy();
+            // the running server keeps session.lock locked
+            if name == "session.lock" || name.ends_with(".adit-part") || name.ends_with(".adit-tmp")
+            {
+                continue;
+            }
+            if entry.file_type().is_symlink() {
+                continue;
+            }
+            let size = entry
+                .metadata()
+                .map_or(0, |m| if m.is_file() { m.len() } else { 0 });
+            total += size;
+            files.push(entry.into_path());
+        }
+    }
+    std::fs::create_dir_all(out.parent().ok_or("Bad backup path")?)
+        .ctx("Could not create the backup folder")?;
+    let part = out.with_extension("adit-part");
+    let result = (|| {
+        let file = std::fs::File::create(&part).ctx("Could not create the backup")?;
+        let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(file));
+        let opts = SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .large_file(true);
+        let mut done = 0;
+        for path in &files {
+            let rel = path
+                .strip_prefix(server_dir)
+                .ctx("Bad path")?
+                .to_string_lossy()
+                .replace('\\', "/");
+            if path.is_dir() {
+                zip.add_directory(rel, opts)
+                    .ctx("Could not write the backup")?;
+                continue;
+            }
+            let mut src = std::fs::File::open(path).ctx(&format!("Could not read {rel}"))?;
+            zip.start_file(rel.as_str(), opts)
+                .ctx("Could not write the backup")?;
+            done += std::io::copy(&mut src, &mut zip).ctx(&format!("Could not back up {rel}"))?;
+            progress(done.min(total), Some(total.max(1)));
+        }
+        zip.finish()
+            .ctx("Could not finish the backup")?
+            .into_inner()
+            .ctx("Could not finish the backup")?;
+        std::fs::rename(&part, out).ctx("Could not save the backup")?;
+        std::fs::metadata(out)
+            .map(|m| m.len())
+            .ctx("Could not read the backup")
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    result
+}
+
+/// Replaces each top level entry of the server folder with the one in the archive.
+pub fn unpack(archive: &Path, server_dir: &Path) -> R<()> {
+    let staging = server_dir.join(".adit-restore");
+    let old = server_dir.join(".adit-old");
+    let _ = std::fs::remove_dir_all(&staging);
+    let _ = std::fs::remove_dir_all(&old);
+    let file = std::fs::File::open(archive).ctx("Could not open the backup")?;
+    let extracted = zip::ZipArchive::new(file).and_then(|mut z| z.extract(&staging));
+    if let Err(e) = extracted {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(format!("The backup could not be unpacked: {e}"));
+    }
+    std::fs::create_dir_all(&old).ctx("Could not prepare the restore")?;
+    let mut swapped: Vec<std::ffi::OsString> = Vec::new();
+    let result = (|| -> R<()> {
+        for entry in std::fs::read_dir(&staging)
+            .ctx("Could not read the restore")?
+            .flatten()
+        {
+            let name = entry.file_name();
+            let target = server_dir.join(&name);
+            if target.exists() {
+                std::fs::rename(&target, old.join(&name))
+                    .ctx(&format!("{} is in use", name.to_string_lossy()))?;
+            }
+            swapped.push(name);
+            std::fs::rename(entry.path(), &target).ctx("Could not move restored files")?;
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        // put the previous files back so a failed restore changes nothing
+        for name in swapped {
+            let kept = old.join(&name);
+            if kept.exists() {
+                let target = server_dir.join(&name);
+                let _ = std::fs::rename(&target, staging.join(&name));
+                let _ = std::fs::rename(kept, target);
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&staging);
+    if result.is_ok() {
+        let _ = std::fs::remove_dir_all(&old);
+    }
+    result
+}
+
+/// Flushes the world and pauses saving so the files hold still while they are copied.
+async fn pause_saving(core: &Arc<Core>, id: &str) -> R<()> {
+    if let Ok(mut rcon) = runtime::rcon_for(core, id).await {
+        rcon.command("save-off").await?;
+        if rcon.command("save-all flush").await.is_ok() {
+            return Ok(());
+        }
+    }
+    let seen = core.live(id, |l| l.seq);
+    runtime::send(core, id, "save-off")?;
+    runtime::send(core, id, "save-all flush")?;
+    let end = Instant::now() + Duration::from_secs(120);
+    while !core.live(id, |l| {
+        l.console
+            .iter()
+            .any(|c| c.seq > seen && c.text.ends_with(": Saved the game"))
+    }) {
+        if Instant::now() > end {
+            return Err("The server did not confirm the world save".into());
+        }
+        sleep(Duration::from_millis(200)).await;
+    }
+    Ok(())
+}
+
+async fn resume_saving(core: &Arc<Core>, id: &str) {
+    if let Ok(mut rcon) = runtime::rcon_for(core, id).await {
+        if rcon.command("save-on").await.is_ok() {
+            return;
+        }
+    }
+    let _ = runtime::send(core, id, "save-on");
+}
+
+pub async fn create(core: &Arc<Core>, id: &str, name: &str, scope: &str, kind: &str) -> R<Backup> {
+    let server = core.server(id)?;
+    let scope = if scope == "world" { "world" } else { "full" };
+    let mut busy = Busy::begin(core, id, "Backing up")?;
+    let status = core.live(id, |l| l.status);
+    if matches!(status, Status::Starting | Status::Stopping) {
+        return Err("Wait for the server to finish starting or stopping".into());
+    }
+    let running = status == Status::Running;
+    let stamp = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S");
+    let bid = new_id();
+    let file = format!("{stamp}_{bid}.zip");
+    let dir = core.backups_dir(id);
+    if dir.starts_with(&server.dir) {
+        return Err("Backups cannot live inside the server folder".into());
+    }
+    if running {
+        busy.step("Saving the world");
+        if let Err(e) = pause_saving(core, id).await {
+            resume_saving(core, id).await;
+            return Err(e);
+        }
+    }
+    let (from, to, what) = (server.dir.clone(), dir.join(&file), scope.to_string());
+    let packed = tokio::task::spawn_blocking(move || {
+        let r = pack(&from, &to, &what, |d, t| busy.progress("Backing up", d, t));
+        (r, busy)
+    })
+    .await;
+    if running {
+        resume_saving(core, id).await;
+    }
+    let (size, _busy) = packed.ctx("Backup failed")?;
+    let size = size?;
+    let name = name.trim();
+    let backup = Backup {
+        id: bid,
+        file,
+        name: if name.is_empty() {
+            "Backup".into()
+        } else {
+            name.chars().take(80).collect()
+        },
+        created: now_ms(),
+        size,
+        scope: scope.into(),
+        kind: kind.into(),
+    };
+    let mut all = list_in(&dir)?;
+    all.insert(0, backup.clone());
+    let keep_auto = server.backups.keep.max(1) as usize;
+    prune(&dir, &mut all, "auto", keep_auto);
+    prune(&dir, &mut all, "safety", 3);
+    save(&dir, &all)?;
+    core.log(id, "you", format!("Backup \"{}\" created", backup.name));
+    Ok(backup)
+}
+
+/// Removes the oldest backups of one kind beyond `keep`. `list` is newest first.
+fn prune(dir: &Path, list: &mut Vec<Backup>, kind: &str, keep: usize) {
+    let mut seen = 0;
+    list.retain(|b| {
+        if b.kind != kind {
+            return true;
+        }
+        seen += 1;
+        if seen <= keep {
+            return true;
+        }
+        std::fs::remove_file(dir.join(&b.file)).is_err()
+    });
+}
+
+fn find(core: &Core, id: &str, bid: &str) -> R<(PathBuf, Backup)> {
+    let dir = core.backups_dir(id);
+    let backup = list_in(&dir)?
+        .into_iter()
+        .find(|b| b.id == bid)
+        .ok_or("That backup no longer exists")?;
+    Ok((dir, backup))
+}
+
+pub async fn restore(core: &Arc<Core>, id: &str, bid: &str) -> R<()> {
+    let server = core.server(id)?;
+    if core.live(id, |l| l.status != Status::Stopped) {
+        return Err("Stop the server before restoring".into());
+    }
+    let (dir, backup) = find(core, id, bid)?;
+    let archive = dir.join(&backup.file);
+    // pruning the safety copies must never remove the archive being restored
+    let held = dir.join(format!("{}.restoring", backup.id));
+    let _ = std::fs::remove_file(&held);
+    std::fs::hard_link(&archive, &held)
+        .or_else(|_| std::fs::copy(&archive, &held).map(|_| ()))
+        .ctx("Could not read the backup")?;
+    let result = async {
+        if backup.scope == "full" || has_content(&server) {
+            create(core, id, "Before restore", &backup.scope, "safety").await?;
+        }
+        let mut busy = Busy::begin(core, id, "Restoring")?;
+        busy.step("Restoring");
+        if core.live(id, |l| l.status != Status::Stopped) {
+            return Err("Stop the server before restoring".to_string());
+        }
+        let (from, to) = (held.clone(), server.dir.clone());
+        tokio::task::spawn_blocking(move || unpack(&from, &to))
+            .await
+            .ctx("Restore failed")??;
+        core.log(id, "you", format!("Restored \"{}\"", backup.name));
+        Ok(())
+    }
+    .await;
+    let _ = std::fs::remove_file(&held);
+    result
+}
+
+pub fn delete(core: &Core, id: &str, bid: &str) -> R<()> {
+    let (dir, backup) = find(core, id, bid)?;
+    std::fs::remove_file(dir.join(&backup.file)).ctx("Could not delete the backup")?;
+    let list = list_in(&dir)?;
+    save(&dir, &list)
+}
+
+pub fn path(core: &Core, id: &str, bid: &str) -> R<PathBuf> {
+    let (dir, backup) = find(core, id, bid)?;
+    Ok(dir.join(backup.file))
+}
+
+pub async fn scheduler(core: Arc<Core>) {
+    loop {
+        sleep(Duration::from_secs(30)).await;
+        for server in core.servers() {
+            let plan = &server.backups;
+            let due = plan.interval_hours > 0
+                && now_ms() - plan.last_auto >= plan.interval_hours as i64 * 3_600_000;
+            if !due || !server.installed || !has_content(&server) {
+                continue;
+            }
+            let ready = core.live(&server.id, |l| {
+                l.task.is_none() && matches!(l.status, Status::Running | Status::Stopped)
+            });
+            if !ready {
+                continue;
+            }
+            // recorded first so a failing backup retries next interval, not every 30 seconds
+            if core
+                .edit_server(&server.id, |s| s.backups.last_auto = now_ms())
+                .is_err()
+            {
+                continue;
+            }
+            if let Err(e) = create(&core, &server.id, "Automatic backup", &plan.scope, "auto").await
+            {
+                core.log(&server.id, "err", format!("Automatic backup failed: {e}"));
+                core.live(&server.id, |l| {
+                    l.error = Some(format!("Automatic backup failed: {e}"))
+                });
+                core.changed();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write(root: &Path, rel: &str, text: &str) {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+
+    #[test]
+    fn full_backup_round_trips() {
+        let d = tempfile::tempdir().unwrap();
+        let server = d.path().join("s");
+        write(&server, "world/level.dat", "v1");
+        write(&server, "world/session.lock", "x");
+        write(&server, "server.properties", "motd=one");
+        write(&server, "logs/latest.log", "log");
+        let zip = d.path().join("b.zip");
+        pack(&server, &zip, "full", |_, _| {}).unwrap();
+
+        write(&server, "world/level.dat", "v2");
+        write(&server, "world/new-chunk", "n");
+        write(&server, "server.properties", "motd=two");
+        write(&server, "logs/latest.log", "newer");
+        unpack(&zip, &server).unwrap();
+
+        let read = |r: &str| std::fs::read_to_string(server.join(r)).unwrap();
+        assert_eq!(read("world/level.dat"), "v1");
+        assert_eq!(read("server.properties"), "motd=one");
+        assert_eq!(read("logs/latest.log"), "newer");
+        assert!(!server.join("world/new-chunk").exists());
+        assert!(!server.join(".adit-old").exists());
+        assert!(!server.join(".adit-restore").exists());
+    }
+
+    #[test]
+    fn world_backup_only_holds_worlds() {
+        let d = tempfile::tempdir().unwrap();
+        let server = d.path().join("s");
+        write(&server, "server.properties", "level-name=home");
+        let zip = d.path().join("b.zip");
+        assert!(pack(&server, &zip, "world", |_, _| {}).is_err());
+        write(&server, "home/level.dat", "w");
+        write(&server, "plugins/a.jar", "p");
+        pack(&server, &zip, "world", |_, _| {}).unwrap();
+        let z = zip::ZipArchive::new(std::fs::File::open(&zip).unwrap()).unwrap();
+        assert!(z.file_names().all(|n| n.starts_with("home")));
+    }
+
+    #[test]
+    fn prune_keeps_newest_of_a_kind() {
+        let d = tempfile::tempdir().unwrap();
+        let mk = |n: i64, kind: &str| {
+            write(d.path(), &format!("{n}.zip"), "z");
+            Backup {
+                id: n.to_string(),
+                file: format!("{n}.zip"),
+                name: "b".into(),
+                created: n,
+                size: 1,
+                scope: "full".into(),
+                kind: kind.into(),
+            }
+        };
+        let mut list = vec![mk(4, "auto"), mk(3, "manual"), mk(2, "auto"), mk(1, "auto")];
+        prune(d.path(), &mut list, "auto", 2);
+        assert_eq!(
+            list.iter().map(|b| b.created).collect::<Vec<_>>(),
+            [4, 3, 2]
+        );
+        assert!(!d.path().join("1.zip").exists());
+    }
+}

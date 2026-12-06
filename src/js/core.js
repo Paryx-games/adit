@@ -1,0 +1,433 @@
+// Shared state, backend access and small UI building blocks.
+
+import { morph, openDialog, closeDialog, dismiss, enter, pulse, trigger, flashIcon } from "./motion.js";
+
+const tauri = window.__TAURI__;
+export const invoke = (cmd, args) => tauri.core.invoke(cmd, args);
+export const listen = (name, fn) => tauri.event.listen(name, (e) => fn(e.payload));
+export const dialog = tauri.dialog;
+export const openUrl = (url) => tauri.opener.openUrl(url).catch((e) => toast(String(e), true));
+export const appWindow = () => tauri.window.getCurrentWindow();
+
+export const EULA_URL = "https://aka.ms/MinecraftEULA";
+
+export const state = { servers: [], settings: {}, system: {} };
+export const server = (id) => state.servers.find((s) => s.id === id);
+
+/* ---------- escaped templates ---------- */
+
+class Safe {
+  constructor(s) { this.s = s; }
+  toString() { return this.s; }
+}
+const ENT = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+export const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ENT[c]);
+const part = (v) => {
+  if (v instanceof Safe) return v.s;
+  if (Array.isArray(v)) return v.map(part).join("");
+  if (v === null || v === undefined || v === false) return "";
+  return esc(v);
+};
+/** Every interpolated value is escaped unless it came from `html` itself. */
+export function html(strings, ...values) {
+  return new Safe(strings.reduce((out, s, i) => out + part(values[i - 1]) + s));
+}
+export const icon = (name, cls = "") => html`<svg class="i ${cls}"><use href="#${name}"/></svg>`;
+
+export function el(markup) {
+  const t = document.createElement("template");
+  t.innerHTML = String(markup).trim();
+  return t.content.firstElementChild;
+}
+export function render(node, markup) {
+  morph(node, markup);
+  paint(node);
+}
+
+/** Delegated clicks on elements carrying data-act. */
+export function actions(node, map) {
+  node.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-act]");
+    if (!t || !node.contains(t) || t.disabled) return;
+    const fn = map[t.dataset.act];
+    if (fn) {
+      e.preventDefault();
+      fn(t, e);
+    }
+  });
+}
+
+/* ---------- formatting ---------- */
+
+export function bytes(n) {
+  if (n < 1024) return `${n} B`;
+  const u = ["KB", "MB", "GB", "TB"];
+  let i = -1;
+  do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+  return `${n.toFixed(n < 10 ? 1 : 0)} ${u[i]}`;
+}
+export const gb = (mb) => +(mb / 1024).toFixed(1);
+export function when(ms) {
+  const d = new Date(ms);
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 864e5);
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  if (days === 0) return `Today, ${time}`;
+  if (days === 1) return `Yesterday, ${time}`;
+  return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}, ${time}`;
+}
+export function duration(since) {
+  const m = Math.floor((Date.now() - since) / 60000);
+  if (m < 60) return `${m}m`;
+  if (m < 1440) return `${Math.floor(m / 60)}h ${m % 60}m`;
+  return `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`;
+}
+export const STATUS = { stopped: "Offline", starting: "Starting", running: "Online", stopping: "Stopping" };
+
+export const store = {
+  get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
+};
+
+/* ---------- feedback ---------- */
+
+export function toast(message, isError = false) {
+  const box = document.getElementById("toasts");
+  const t = el(html`<div class="toast ${isError ? "err" : ""}">${message}</div>`);
+  const close = () => {
+    if (!t.isConnected || t.inert) return;
+    dismiss(t, [{ opacity: 1, translate: "0px 0px" }, { opacity: 0, translate: "24px 0px" }]);
+  };
+  t.onclick = close;
+  box.appendChild(t);
+  enter(t, { x: 24, y: 0 });
+  const open = [...box.children].filter((c) => !c.inert);
+  if (open.length > 4) open[0].remove();
+  if (!isError) pulse(t);
+  setTimeout(close, isError ? 8000 : 3500);
+}
+
+/** Runs a backend action, showing failures as a toast. Resolves to true on success. */
+export async function attempt(fn, success) {
+  const from = trigger().el;
+  try {
+    await fn();
+    if (success) { toast(success); pulse(from); }
+    return true;
+  } catch (e) {
+    toast(String(e?.message ?? e), true);
+    return false;
+  }
+}
+
+export async function copy(text) {
+  const from = trigger().el;
+  if (await attempt(() => navigator.clipboard.writeText(text), "Copied to clipboard")) flashIcon(from, "check");
+}
+
+/**
+ * Shows a dialog. `buttons` is a list of {label, cls, value}. Resolves with the
+ * chosen value (or what `value(dialog)` returns), null when dismissed.
+ */
+export function modal({ title, body = "", buttons, setup, locked = false }) {
+  return new Promise((resolve) => {
+    const prior = document.activeElement;
+    const node = el(html`<div class="modal-bg"><form class="modal" role="dialog" aria-modal="true" aria-label="${title}">
+      <h3>${title}</h3><div class="mbody">${body}</div>
+      <div class="foot">${buttons.map((b, i) => html`<button class="btn ${b.cls || ""}" type="${b.submit ? "submit" : "button"}" data-i="${i}">${b.label}</button>`)}</div>
+    </form></div>`);
+    let from = null;
+    const done = (v) => {
+      if (node.classList.contains("closing")) return;
+      closeDialog(node, node.firstElementChild, from);
+      document.removeEventListener("keydown", key, true);
+      prior?.focus?.();
+      resolve(v);
+    };
+    const choose = (i) => {
+      const b = buttons[i];
+      const v = typeof b.value === "function" ? b.value(node) : b.value;
+      if (v !== undefined) done(v);
+    };
+    const key = (e) => {
+      if (e.key === "Escape" && !locked && node === [...document.querySelectorAll(".modal-bg:not(.closing)")].at(-1)) {
+        e.stopPropagation();
+        done(null);
+      }
+    };
+    node.querySelector(".foot").onclick = (e) => {
+      const b = e.target.closest("button");
+      if (b && b.type !== "submit") choose(+b.dataset.i);
+    };
+    node.querySelector("form").onsubmit = (e) => {
+      e.preventDefault();
+      const i = buttons.findIndex((b) => b.submit);
+      if (i >= 0) choose(i);
+    };
+    node.addEventListener("pointerdown", (e) => { if (e.target === node && !locked) done(null); });
+    document.addEventListener("keydown", key, true);
+    document.body.appendChild(node);
+    paint(node);
+    from = openDialog(node, node.firstElementChild);
+    setup?.(node, done);
+    (node.querySelector("input:not([type=checkbox]), textarea, select") || node.querySelector(".foot button:last-child"))?.focus();
+  });
+}
+
+export async function confirm(title, text, label = "Confirm", danger = false) {
+  return !!(await modal({
+    title,
+    body: html`<p>${text}</p>`,
+    buttons: [{ label: "Cancel", value: false }, { label, cls: danger ? "danger" : "go", value: true, submit: true }],
+  }));
+}
+
+export function ask(title, label, value = "", ok = "OK") {
+  return modal({
+    title,
+    body: html`<label class="field"><span>${label}</span><input class="input" value="${value}" spellcheck="false"></label>`,
+    buttons: [
+      { label: "Cancel", value: null },
+      { label: ok, cls: "go", submit: true, value: (n) => n.querySelector("input").value.trim() },
+    ],
+  });
+}
+
+/** A popup list under `anchor`. Items are {label, run, danger}. */
+export function popup(anchor, items) {
+  document.querySelectorAll(".pop").forEach((m) => dismiss(m));
+  const menu = el(html`<div class="menu pop open" role="menu">${items.map((it, i) => html`<button role="menuitem" data-i="${i}" style="${it.danger ? "color:var(--red)" : ""}">${it.label}</button>`)}</div>`);
+  document.body.appendChild(menu);
+  const r = anchor.getBoundingClientRect();
+  const above = r.bottom + 4 + menu.offsetHeight > innerHeight;
+  const left = Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, r.right - menu.offsetWidth));
+  menu.style.top = (above ? Math.max(8, r.top - menu.offsetHeight - 4) : r.bottom + 4) + "px";
+  menu.style.left = left + "px";
+  // grows out of the button that opened it
+  menu.style.transformOrigin = `${r.left + r.width / 2 - left}px ${above ? "100%" : "0%"}`;
+  const close = (e) => {
+    if (e && e.type === "pointerdown" && menu.contains(e.target)) return;
+    if (e && e.type === "keydown" && e.key !== "Escape") return;
+    dismiss(menu, [{ opacity: 1, scale: 1 }, { opacity: 0, scale: 0.95 }]);
+    document.removeEventListener("pointerdown", close, true);
+    document.removeEventListener("keydown", close, true);
+    window.removeEventListener("hashchange", close);
+  };
+  menu.onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    close();
+    items[+b.dataset.i].run();
+  };
+  setTimeout(() => {
+    document.addEventListener("pointerdown", close, true);
+    document.addEventListener("keydown", close, true);
+    window.addEventListener("hashchange", close);
+  });
+}
+
+/* ---------- generated art ---------- */
+
+function rng(seed) {
+  let h = 0;
+  for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return () => (h = (h * 1664525 + 1013904223) >>> 0) / 4294967296;
+}
+const shades = (r, g, b) => [[r, g, b], [r - 14, g - 14, b - 10], [r + 14, g + 16, b + 10]];
+const PALETTES = {
+  grass: { top: shades(98, 168, 62), body: shades(134, 96, 67), depth: 4 },
+  sand: { top: shades(226, 212, 160), body: shades(218, 204, 152), depth: 0 },
+  nether: { top: shades(120, 44, 44), body: shades(110, 40, 42), depth: 0 },
+  stone: { top: shades(128, 128, 130), body: shades(118, 118, 121), depth: 0 },
+  snow: { top: shades(236, 242, 246), body: shades(134, 96, 67), depth: 4 },
+  end: { top: shades(220, 223, 160), body: shades(212, 216, 152), depth: 0 },
+  ocean: { top: shades(60, 110, 210), body: shades(42, 84, 176), depth: 5 },
+  wood: { top: shades(176, 140, 86), body: shades(112, 86, 52), depth: 3 },
+};
+export const ICONS = Object.keys(PALETTES);
+
+export function paint(root = document) {
+  root.querySelectorAll("canvas[data-icon]").forEach((c) => {
+    const p = PALETTES[c.dataset.icon] || PALETTES.grass;
+    const r = rng(c.dataset.icon);
+    c.width = c.height = 16;
+    const x = c.getContext("2d");
+    for (let j = 0; j < 16; j++)
+      for (let i = 0; i < 16; i++) {
+        const set = j < p.depth + (i % 3 === 0 ? 1 : 0) ? p.top : p.body;
+        x.fillStyle = `rgb(${set[Math.floor(r() * set.length)]})`;
+        x.fillRect(i, j, 1, 1);
+      }
+  });
+  root.querySelectorAll("canvas[data-head]").forEach(paintHead);
+}
+
+const skins = new Map();
+
+/** The face and hat layer of a skin, 8 pixels square. */
+function drawFace(c, img) {
+  const x = c.getContext("2d");
+  x.clearRect(0, 0, 8, 8);
+  x.drawImage(img, 8, 8, 8, 8, 0, 0, 8, 8);
+  x.drawImage(img, 40, 8, 8, 8, 0, 0, 8, 8);
+}
+
+function loadSkin(name) {
+  skins.set(name, null);
+  invoke("player_skin", { name }).then((url) => {
+    if (!url) return;
+    const img = new Image();
+    img.onload = () => {
+      skins.set(name, img);
+      document.querySelectorAll("canvas[data-head]").forEach((c) => c.dataset.head === name && drawFace(c, img));
+    };
+    img.src = url;
+  }).catch(() => setTimeout(() => skins.delete(name), 60000));
+}
+
+function paintHead(c) {
+  const name = c.dataset.head;
+  c.width = c.height = 8;
+  if (/^[A-Za-z0-9_]{1,16}$/.test(name) && !skins.has(name)) loadSkin(name);
+  if (skins.get(name)) return drawFace(c, skins.get(name));
+  placeholder(c);
+}
+
+/** Shown until the skin arrives, and for names without an account. */
+function placeholder(c) {
+  const x = c.getContext("2d");
+  x.fillStyle = "#b58d6e";
+  x.fillRect(0, 0, 8, 8);
+  x.fillStyle = "#3d2c1d";
+  x.fillRect(0, 0, 8, 2);
+  x.fillRect(0, 2, 1, 1);
+  x.fillRect(7, 2, 1, 1);
+  x.fillStyle = "#fff";
+  x.fillRect(1, 4, 2, 1);
+  x.fillRect(5, 4, 2, 1);
+  x.fillStyle = "#4a3a8c";
+  x.fillRect(2, 4, 1, 1);
+  x.fillRect(5, 4, 1, 1);
+  x.fillStyle = "#6a4030";
+  x.fillRect(3, 5, 2, 1);
+  x.fillRect(2, 6, 4, 1);
+}
+
+/* ---------- live feeds (console and metrics history) ---------- */
+
+const feeds = new Map();
+const CONSOLE_LIMIT = 3000;
+const HISTORY_LIMIT = 600;
+
+export async function feed(id) {
+  let f = feeds.get(id);
+  if (!f) {
+    f = { console: [], history: [], ready: null };
+    feeds.set(id, f);
+    f.ready = invoke("feed", { id }).then((got) => {
+      // events may have arrived while the request was in flight
+      const last = got.console.at(-1)?.seq ?? 0;
+      f.console = got.console.concat(f.console.filter((l) => l.seq > last));
+      const t = got.history.at(-1)?.t ?? 0;
+      f.history = got.history.concat(f.history.filter((s) => s.t > t));
+    }).catch((e) => { feeds.delete(id); throw e; });
+  }
+  await f.ready;
+  return f;
+}
+export const peek = (id) => feeds.get(id);
+export function pushLine(id, line) {
+  const f = feeds.get(id);
+  if (!f) return;
+  f.console.push(line);
+  if (f.console.length > CONSOLE_LIMIT) f.console.splice(0, f.console.length - CONSOLE_LIMIT);
+}
+export function pushSample(id, sample) {
+  const f = feeds.get(id);
+  if (!f) return;
+  f.history.push(sample);
+  if (f.history.length > HISTORY_LIMIT) f.history.shift();
+}
+export const dropFeed = (id) => feeds.delete(id);
+/** A stopped server has no history any more. */
+export function resetHistory() {
+  for (const s of state.servers) if (s.status === "stopped") { const f = feeds.get(s.id); if (f) f.history = []; }
+}
+
+/* ---------- server actions shared between pages ---------- */
+
+export async function acceptEula(s) {
+  const ok = await modal({
+    title: "Minecraft EULA",
+    body: html`<p>Mojang requires you to agree to the <a class="link" data-url="${EULA_URL}">Minecraft End User Licence Agreement</a> before <b>${s.name}</b> can run.</p>`,
+    setup: (n) => actionsForLinks(n),
+    buttons: [{ label: "Cancel", value: false }, { label: "I agree", cls: "go", value: true }],
+  });
+  return ok ? attempt(() => invoke("accept_eula", { id: s.id })) : false;
+}
+
+export function actionsForLinks(node) {
+  node.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-url]");
+    if (a) {
+      e.preventDefault();
+      openUrl(a.dataset.url);
+    }
+  });
+}
+
+export async function power(id, what) {
+  const s = server(id);
+  if (!s) return;
+  if (what === "start") {
+    if (!s.eula && !(await acceptEula(s))) return;
+    return attempt(() => invoke("start_server", { id }));
+  }
+  if (what === "kill") {
+    if (!(await confirm("Force kill server", "Unsaved world changes will be lost.", "Kill", true))) return;
+    return attempt(() => invoke("kill_server", { id }));
+  }
+  if (state.settings.confirmStop || s.players.length) {
+    const who = s.players.length ? `${s.players.length} player${s.players.length > 1 ? "s are" : " is"} online and will be disconnected.` : "The world will be saved first.";
+    if (!(await confirm(what === "stop" ? "Stop server" : "Restart server", who, what === "stop" ? "Stop" : "Restart"))) return;
+  }
+  return attempt(() => invoke(what === "stop" ? "stop_server" : "restart_server", { id }));
+}
+
+export function powerButtons(s, small = false) {
+  const sm = small ? "sm" : "";
+  const busy = !!s.task || !s.installed;
+  if (s.status === "stopped")
+    return html`<button class="btn go ${sm}" data-mk="start-${s.id}" data-act="start" data-id="${s.id}" ${busy ? "disabled" : ""} data-tip="Start server">${icon("play")}Start</button>`;
+  if (s.status === "running")
+    return html`<button class="btn ${sm}" data-mk="restart-${s.id}" data-act="restart" data-id="${s.id}" data-tip="Stops it, then starts it again">${icon("redo")}Restart</button>
+      <button class="btn stop ${sm}" data-mk="stop-${s.id}" data-act="stop" data-id="${s.id}" data-tip="Saves the world and shuts down">${icon("stop")}Stop</button>`;
+  return html`${s.status === "starting" ? html`<button class="btn stop ${sm}" data-mk="stop-${s.id}" data-act="stop" data-id="${s.id}">${icon("stop")}Stop</button>` : ""}
+    <button class="btn ${sm}" data-mk="kill-${s.id}" data-act="kill" data-id="${s.id}" data-tip="Ends the process without saving">Force kill</button>`;
+}
+export const powerActions = {
+  start: (t) => power(t.dataset.id, "start"),
+  stop: (t) => power(t.dataset.id, "stop"),
+  restart: (t) => power(t.dataset.id, "restart"),
+  kill: (t) => power(t.dataset.id, "kill"),
+};
+
+/** Progress, errors and install problems for one server. */
+export function banners(s) {
+  const out = [];
+  if (s.task) {
+    const p = s.task.progress;
+    out.push(html`<div class="banner info" data-mk="banner-task">${icon("download")}<div class="grow"><b>${s.task.label}${p != null ? ` ${Math.round(p * 100)}%` : ""}</b>
+      <div class="track ${p == null ? "indet" : ""}"><i style="width:${p != null ? p * 100 : 35}%"></i></div></div></div>`);
+  }
+  if (s.error)
+    out.push(html`<div class="banner error" data-mk="banner-error">${icon("alert")}<div class="grow selectable">${s.error}</div>
+      ${s.installed ? html`<button class="btn sm" data-act="dismiss" data-id="${s.id}">Dismiss</button>` : ""}</div>`);
+  if (!s.installed && !s.task)
+    out.push(html`<div class="banner" data-mk="banner-install">${icon("alert")}<div class="grow"><b>Not installed yet</b>The download did not finish.</div>
+      <button class="btn sm go" data-act="retry" data-id="${s.id}">Try again</button></div>`);
+  return out;
+}
+export const bannerActions = {
+  dismiss: (t) => attempt(() => invoke("dismiss_error", { id: t.dataset.id })),
+  retry: (t) => attempt(() => invoke("retry_install", { id: t.dataset.id })),
+};

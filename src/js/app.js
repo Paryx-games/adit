@@ -1,0 +1,269 @@
+// Window shell, routing and event wiring.
+
+import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, STATUS, paint } from "./core.js";
+import { THEMES, applyTheme, setTheme, onTheme } from "./theme.js";
+import { tooltips } from "./tooltips.js";
+import { motion, swapPage, reveal, dismiss } from "./motion.js";
+import { home } from "./pages/home.js";
+import { newPage } from "./pages/new.js";
+import { settingsPage } from "./pages/settings.js";
+import { overview } from "./pages/overview.js";
+import { consolePage } from "./pages/console.js";
+import { playersPage } from "./pages/players.js";
+import { contentPage } from "./pages/content.js";
+import { filesPage } from "./pages/files.js";
+import { backupsPage } from "./pages/backups.js";
+import { optionsPage } from "./pages/options.js";
+import { worldsPage } from "./pages/worlds.js";
+import { playerPage } from "./pages/player.js";
+
+const $ = (id) => document.getElementById(id);
+
+const TABS = [
+  ["overview", "Overview", "grid", overview],
+  ["console", "Console", "term", consolePage],
+  ["players", "Players", "users", playersPage],
+  ["content", "Content", "box", contentPage],
+  ["worlds", "Worlds", "globe", worldsPage],
+  ["files", "Files", "folder", filesPage],
+  ["backups", "Backups", "archive", backupsPage],
+  ["options", "Options", "gear", optionsPage],
+];
+
+/* ---------- routing ---------- */
+
+let route = null, page = null, currentHash = null, navigating = false;
+
+function parse(hash) {
+  const p = hash.replace(/^#\/?/, "").split("/");
+  if (p[0] === "new") return { name: "new" };
+  if (p[0] === "settings") return { name: "settings" };
+  if (p[0] === "server" && server(p[1])) {
+    const tab = TABS.some((t) => t[0] === p[2]) ? p[2] : "overview";
+    const player = tab === "players" && /^\.?[A-Za-z0-9_]{1,16}$/.test(p[3] || "") ? p[3] : "";
+    return { name: "server", id: p[1], tab, player };
+  }
+  return { name: "home" };
+}
+
+async function navigate() {
+  const hash = location.hash || "#/";
+  if (hash === currentHash || navigating) return;
+  navigating = true;
+  try {
+    const gone = route?.name === "server" && !server(route.id);
+    if (!gone && page?.canLeave && !(await page.canLeave())) {
+      history.replaceState(null, "", currentHash);
+      return;
+    }
+    currentHash = location.hash || "#/";
+    mount(parse(currentHash));
+  } finally {
+    navigating = false;
+  }
+  // the address may have moved on while a dialog was open
+  if ((location.hash || "#/") !== currentHash) navigate();
+}
+
+function mount(next) {
+  page?.destroy?.();
+  page = null;
+  route = next;
+  document.querySelectorAll(".pop").forEach((m) => dismiss(m));
+  const root = $("page");
+  // a fresh container drops every listener the previous page attached
+  const fresh = root.cloneNode(false);
+  swapPage(root, fresh, () => {
+    shell();
+    if (route.player) page = playerPage(fresh, route.id, route.player);
+    else if (route.name === "server") page = TABS.find((t) => t[0] === route.tab)[3](fresh, route.id);
+    else page = { home, new: newPage, settings: settingsPage }[route.name](fresh);
+    paint(fresh);
+  });
+}
+
+/* ---------- shell ---------- */
+
+const cache = {};
+function set(id, markup) {
+  const s = String(markup);
+  if (cache[id] !== s) render($(id), (cache[id] = s));
+}
+
+function shell() {
+  set("railServers", html`${state.servers.map((s) => html`<a class="item ${route?.id === s.id ? "on" : ""}" data-mk="${s.id}" href="#/server/${s.id}/overview" data-tip="${s.name}" data-sub="${STATUS[s.status]}" data-when="rail" data-pos="right"><canvas data-icon="${s.icon}"></canvas><span class="lbl">${s.name}</span><span class="dot" data-s="${s.status}"></span></a>`)}`);
+  document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === route?.name));
+  const s = route?.name === "server" ? server(route.id) : null;
+  document.body.classList.toggle("no-side", !s);
+  if (s) {
+    set("sideHead", html`<canvas data-icon="${s.icon}"></canvas><div><b>${s.name}</b><small>${s.kindLabel} ${s.mcVersion}</small></div>`);
+    set("sideNav", html`${TABS.map(([k, label, ic]) => html`<a class="item ${route.tab === k ? "on" : ""}" data-mk="${k}" href="#/server/${s.id}/${k}" data-tip="${label}" data-when="side" data-pos="right" ${route.tab === k ? html`aria-current="page"` : ""}>${icon(ic)}<span class="lbl">${label}</span></a>`)}`);
+    const tab = TABS.find((t) => t[0] === route.tab)[1];
+    set("crumb", html`<a href="#/">Servers</a>${icon("chev-r")}<a href="#/server/${s.id}/overview">${s.name}</a>${route.tab !== "overview" ? html`${icon("chev-r")}${route.player ? html`<a href="#/server/${s.id}/players">${tab}</a>${icon("chev-r")}${route.player}` : tab}` : ""}`);
+  } else {
+    set("crumb", html`${{ home: "Home", new: "New server", settings: "Settings" }[route?.name] || ""}`);
+  }
+}
+
+function layout() {
+  document.body.classList.toggle("rail-open", store.get("q-rail") === "open");
+  document.body.classList.toggle("side-collapsed", store.get("q-side") === "collapsed");
+  $("railTog").dataset.tip = document.body.classList.contains("rail-open") ? "Collapse sidebar" : "Expand sidebar";
+  $("sideTog").dataset.tip = document.body.classList.contains("side-collapsed") ? "Expand server menu" : "Collapse server menu";
+}
+
+function chrome() {
+  $("railTog").onclick = () => { store.set("q-rail", document.body.classList.contains("rail-open") ? "closed" : "open"); layout(); };
+  $("sideTog").onclick = () => { store.set("q-side", document.body.classList.contains("side-collapsed") ? "open" : "collapsed"); layout(); };
+  $("navBack").onclick = () => history.back();
+  $("navFwd").onclick = () => history.forward();
+  $("winMin").onclick = () => appWindow().minimize();
+  $("winMax").onclick = () => appWindow().toggleMaximize();
+  $("winClose").onclick = () => appWindow().close();
+
+  const menu = $("themeMenu"), button = $("themeBtn");
+  render(menu, html`<div class="hd">Color theme</div>${THEMES.map((t) => html`<button role="menuitemradio" data-id="${t.id}"><span class="sw">${t.sw.map((c) => html`<i style="background:${c}"></i>`)}</span>${t.label}${icon("check", "ck")}</button>`)}`);
+  onTheme((pref) => menu.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", b.dataset.id === pref)));
+  const closeTheme = () => { menu.classList.remove("open"); button.setAttribute("aria-expanded", false); };
+  button.onclick = () => button.setAttribute("aria-expanded", menu.classList.toggle("open"));
+  menu.onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    reveal(() => { setTheme(b.dataset.id); page?.theme?.(); });
+  };
+  document.addEventListener("click", (e) => { if (!menu.contains(e.target) && !button.contains(e.target)) closeTheme(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeTheme(); });
+  applyTheme();
+  search();
+}
+
+function search() {
+  const input = $("serverSearch"), menu = $("searchMenu");
+  let hits = [], sel = 0;
+  const close = () => menu.classList.remove("open");
+  const go = (s) => { close(); input.value = ""; input.blur(); location.hash = `#/server/${s.id}/overview`; };
+  function draw() {
+    const n = input.value.trim().toLowerCase();
+    hits = state.servers.filter((s) => `${s.name} ${s.kindLabel} ${s.mcVersion}`.toLowerCase().includes(n)).slice(0, 8);
+    sel = Math.min(sel, Math.max(0, hits.length - 1));
+    render(menu, hits.length
+      ? html`${hits.map((s, i) => html`<button type="button" data-mk="${s.id}" data-i="${i}" class="${i === sel ? "sel" : ""}"><canvas data-icon="${s.icon}"></canvas>${s.name}</button>`)}`
+      : html`<div class="hd">No servers found</div>`);
+    menu.classList.add("open");
+  }
+  input.addEventListener("focus", draw);
+  input.addEventListener("input", () => { sel = 0; draw(); });
+  input.addEventListener("blur", close);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + hits.length) % (hits.length || 1); draw(); }
+    else if (e.key === "Enter" && hits[sel]) go(hits[sel]);
+    else if (e.key === "Escape") input.blur();
+  });
+  menu.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const b = e.target.closest("button");
+    if (b) go(hits[+b.dataset.i]);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey && e.key.toLowerCase() === "k") { e.preventDefault(); input.focus(); }
+  });
+}
+
+/* ---------- backend events ---------- */
+
+const mine = (id) => route?.name !== "server" || route.id === id;
+
+function onState(snapshot) {
+  const before = new Set(state.servers.map((s) => s.id));
+  state.servers = snapshot.servers;
+  state.settings = snapshot.settings;
+  for (const s of state.servers) before.delete(s.id);
+  before.forEach(dropFeed);
+  resetHistory();
+  if (route?.name === "server" && !server(route.id)) {
+    location.hash = "#/";
+    currentHash = null;
+    navigate();
+    return;
+  }
+  shell();
+  page?.state?.();
+}
+
+async function events() {
+  await listen("state", onState);
+  await listen("console", ({ id, line }) => {
+    pushLine(id, line);
+    if (route?.id === id) page?.console?.(line);
+  });
+  await listen("metrics", ({ id, sample }) => {
+    pushSample(id, sample);
+    const s = server(id);
+    if (s) s.last = sample;
+    if (mine(id)) page?.metrics?.(sample);
+  });
+  await listen("players", ({ id, players }) => {
+    const s = server(id);
+    if (!s) return;
+    s.players = players;
+    if (mine(id)) page?.players?.();
+  });
+  await listen("task", ({ id, task }) => {
+    const s = server(id);
+    if (!s) return;
+    s.task = task;
+    if (mine(id)) page?.task?.();
+  });
+  let asking = false;
+  await listen("close-requested", async () => {
+    if (asking) return;
+    asking = true;
+    const running = state.servers.filter((s) => s.status !== "stopped").map((s) => s.name).join(", ");
+    const working = state.servers.filter((s) => s.task).map((s) => `${s.task.label} (${s.name})`).join(", ");
+    const ok = await modal({
+      title: running ? "Servers are still running" : "Still working",
+      body: html`${working ? html`<p>Adit waits for this to finish first: ${working}.</p>` : ""}${running ? html`<p>Stop ${running} and quit Adit? Worlds are saved first.</p>` : ""}`,
+      buttons: [{ label: "Minimize instead", value: "min" }, { label: "Cancel", value: null }, { label: running ? "Stop and quit" : "Finish and quit", cls: "go", value: "quit" }],
+    });
+    asking = false;
+    if (ok === "min") appWindow().minimize();
+    if (ok === "quit") {
+      modal({ title: "Shutting down", body: html`<p>Finishing up, saving worlds and stopping servers...</p>`, buttons: [], locked: true });
+      attempt(() => invoke("quit"));
+    }
+  });
+  await listen("tauri://drag-enter", () => page?.drop && document.body.classList.add("dropping"));
+  await listen("tauri://drag-leave", () => document.body.classList.remove("dropping"));
+  await listen("tauri://drag-drop", ({ paths }) => {
+    document.body.classList.remove("dropping");
+    if (paths?.length) page?.drop?.(paths);
+  });
+}
+
+/* ---------- boot ---------- */
+
+async function boot() {
+  tooltips();
+  motion();
+  chrome();
+  layout();
+  try {
+    await events();
+    const [snapshot, system] = await Promise.all([invoke("snapshot"), invoke("system_info")]);
+    state.system = system;
+    state.servers = snapshot.servers;
+    state.settings = snapshot.settings;
+    window.addEventListener("hashchange", navigate);
+    await navigate();
+  } catch (e) {
+    toast(`Adit could not start: ${e}`, true);
+  }
+}
+
+// the webview's own context menu and file drop navigation make no sense in an app
+document.addEventListener("contextmenu", (e) => { if (!e.target.closest("input, textarea, .term, .selectable")) e.preventDefault(); });
+window.addEventListener("keydown", (e) => {
+  if (e.key === "F5" || (e.ctrlKey && e.key.toLowerCase() === "r")) e.preventDefault();
+});
+
+boot();
