@@ -307,6 +307,17 @@ fn tunnels_of(
             }
         })
         .collect();
+    // the account list is steady while the agent's own report comes and goes, so where both describe a
+    // tunnel the account's view of which server it serves, and whether it is disabled, wins
+    for t in &mut all {
+        if let Some(l) = listed
+            .iter()
+            .find(|l| l.tunnel.id.eq_ignore_ascii_case(&t.id))
+        {
+            t.server_id = l.tunnel.server_id.clone().or(t.server_id.take());
+            t.disabled = l.tunnel.disabled;
+        }
+    }
     let known: Vec<String> = all.iter().map(|t| t.id.to_lowercase()).collect();
     all.extend(
         listed
@@ -1370,6 +1381,22 @@ mod tests {
         let sticky = HashMap::from([(id.clone(), "t2".to_string())]);
         let kept = tunnels_of(&core, None, &listed, &sticky);
         assert_eq!(kept.iter().find(|t| t.chosen).unwrap().host, "b.example");
+
+        // the agent reports t1 in a form that would not match the server on its own (an odd protocol
+        // name and a disabled flag), yet the account list says it serves the server, and that wins
+        let report = r#"{"agent_id":"a1","agent_type":"self-managed","account_status":"ready","pending":[],
+          "tunnels":[{"id":"t1","name":"n","port":{"from":1000,"to":1000},"proto":"other","local_ip":"10.0.0.9",
+          "local_port":25570,"assigned_domain":"a.example","custom_domain":null,"disabled":"ByUser"}]}"#;
+        let Outcome::Done(data): Outcome<RunData> =
+            parse_reply(&format!(r#"{{"status":"success","data":{report}}}"#)).unwrap()
+        else {
+            panic!("expected data")
+        };
+        let merged = tunnels_of(&core, Some(&data), &listed, &HashMap::new());
+        let t1 = merged.iter().find(|t| t.id == "t1").unwrap();
+        assert_eq!(t1.server_id.as_deref(), Some(id.as_str()));
+        assert!(!t1.disabled);
+        assert!(t1.chosen);
     }
 
     #[test]
