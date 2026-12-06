@@ -26,6 +26,16 @@ pub struct Check {
     pub matches: bool,
 }
 
+/// Who answers DNS for a domain, which decides what its owner has to do in their panel.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Provider {
+    /// `cloudflare`, `vercel` or `other`.
+    pub kind: String,
+    /// The part of the domain the DNS panel manages, such as `example.com`.
+    pub zone: String,
+}
+
 #[derive(Deserialize)]
 struct Answer {
     #[serde(default, rename = "Answer")]
@@ -103,8 +113,70 @@ pub async fn check(core: &Core, domain: &str, host: &str, port: u16) -> R<Check>
     })
 }
 
+fn provider_of(nameservers: &[String]) -> &'static str {
+    let any = |needle: &str| nameservers.iter().any(|n| n.contains(needle));
+    if any(".ns.cloudflare.com") {
+        "cloudflare"
+    } else if any("vercel-dns.com") {
+        "vercel"
+    } else {
+        "other"
+    }
+}
+
+/// Finds the zone a domain lives in by asking for name servers from the full name upwards.
+pub async fn provider(core: &Core, domain: &str) -> R<Provider> {
+    let domain = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    valid_domain(&domain)?;
+    let labels: Vec<&str> = domain.split('.').collect();
+    for start in 0..labels.len().saturating_sub(1) {
+        let zone = labels[start..].join(".");
+        let res = core
+            .http
+            .get("https://cloudflare-dns.com/dns-query")
+            .query(&[("name", zone.as_str()), ("type", "NS")])
+            .header("accept", "application/dns-json")
+            .timeout(std::time::Duration::from_secs(15))
+            .send()
+            .await
+            .and_then(|r| r.error_for_status())
+            .ctx("Could not look the domain up")?;
+        let answer: Answer = res
+            .json()
+            .await
+            .ctx("Unexpected answer from the DNS service")?;
+        let names: Vec<String> = answer
+            .answer
+            .into_iter()
+            .filter(|e| e.kind == 2)
+            .map(|e| e.data.trim_end_matches('.').to_ascii_lowercase())
+            .collect();
+        if !names.is_empty() {
+            return Ok(Provider {
+                kind: provider_of(&names).into(),
+                zone,
+            });
+        }
+    }
+    Ok(Provider {
+        kind: "other".into(),
+        zone: String::new(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn name_servers_tell_providers_apart() {
+        let v = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            super::provider_of(&v(&["bob.ns.cloudflare.com"])),
+            "cloudflare"
+        );
+        assert_eq!(super::provider_of(&v(&["ns1.vercel-dns.com"])), "vercel");
+        assert_eq!(super::provider_of(&v(&["ns1.godaddy.com"])), "other");
+    }
+
     use super::*;
 
     #[test]

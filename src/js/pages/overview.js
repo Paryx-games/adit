@@ -29,7 +29,7 @@ export function overview(root, id) {
 
   function hero() {
     const s = server(id);
-    render(q(".hero"), html`<canvas data-icon="${s.icon}"></canvas>
+    render(q(".hero"), html`<canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas>
       <div class="info"><h1>${s.name}</h1><div class="chips">
         <span class="chip status" data-swap data-s="${s.status}">${STATUS[s.status]}</span>
         <span class="chip">${icon("box")}${s.kindLabel} ${s.mcVersion}</span>
@@ -69,7 +69,7 @@ export function overview(root, id) {
     const rows = [["This computer", `localhost:${s.port}`]];
     if (state.system.lanIp) rows.push(["Your network", `${state.system.lanIp}:${s.port}`]);
     if (s.publicAddress) rows.push(["Public", s.publicAddress]);
-    render(q(".ov-connect"), html`<h2>Connect</h2>${rows.map(([label, address]) => html`<div class="copy-label">${label}</div><div class="copy"><code>${address}</code><button class="btn icon" data-act="copy" data-text="${address}" aria-label="Copy ${label} address" data-tip="Copy address">${icon("copy")}</button></div>`)}<div style="height:10px"></div>`);
+    render(q(".ov-connect"), html`<h2>Connect</h2>${rows.map(([label, address]) => html`<div class="copy-label">${label}</div><div class="copy"><code title="${address}">${address}</code><button class="btn icon" data-act="copy" data-text="${address}" aria-label="Copy ${label} address" data-tip="Copy address">${icon("copy")}</button></div>`)}<div style="height:10px"></div>`);
   }
   async function backups() {
     let list = [];

@@ -529,6 +529,7 @@ pub fn start(core: &Arc<Core>) -> R<()> {
         rt.running = true;
         rt.error.clear();
     }
+    end_stale_agents(core);
     let mut cmd = Command::new(exe(core));
     cmd.arg("--secret-path")
         .arg(secret_file(core))
@@ -617,8 +618,42 @@ pub fn unlink(core: &Core) -> R<()> {
     rt.claim = None;
     rt.error.clear();
     drop(rt);
+    // an address that came from playit means nothing once the account is unlinked
+    for server in core.servers() {
+        if is_playit_address(&server.public_address) {
+            let _ = core.edit_server(&server.id, |s| s.public_address.clear());
+        }
+    }
     core.events.emit("playit", ());
     Ok(())
+}
+
+fn is_playit_address(address: &str) -> bool {
+    let host = address.split(':').next().unwrap_or("").to_ascii_lowercase();
+    [".ply.gg", ".playit.gg", ".joinmc.link", ".playit.plus"]
+        .iter()
+        .any(|suffix| host.ends_with(suffix))
+}
+
+/// Ends agents left over from an earlier run. Two of them sharing one key keep knocking each other off.
+fn end_stale_agents(core: &Core) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let path = exe(core).display().to_string().replace('\'', "''");
+        let script = format!(
+            "Get-CimInstance Win32_Process -Filter \"Name='playitd.exe'\" | Where-Object {{ $_.ExecutablePath -eq '{path}' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}"
+        );
+        let _ = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .creation_flags(0x0800_0000)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+    #[cfg(not(windows))]
+    let _ = core;
 }
 
 /// Called when the service starts and ends.

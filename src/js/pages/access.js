@@ -9,10 +9,17 @@ const CLAIM = {
   expired: "The link expired. Start again.",
 };
 
-// the record is created under the domain's zone, so most DNS panels want the name without it
-const zoneName = (domain) => ["_minecraft", "_tcp", ...domain.split(".").slice(0, -2)].join(".");
+// DNS panels want the name without the zone it is created in, so only the labels in front of it are shown
+const recordName = (domain, zone) => {
+  const own = zone && domain.endsWith(`.${zone}`) ? domain.slice(0, -zone.length - 1).split(".") : zone === domain ? [] : domain.split(".").slice(0, -2);
+  return ["_minecraft", "_tcp", ...own].join(".");
+};
+const TIPS = {
+  cloudflare: "Cloudflare: keep the proxy off (a grey cloud, not orange) on anything this record points to.",
+};
+const addrRow = (label, value) => html`<div class="addr"><span class="al">${label}</span><code class="selectable" title="${value}">${value}</code><button class="btn icon sm" data-act="copy" data-text="${value}" aria-label="Copy ${label}" data-tip="Copy">${icon("copy")}</button></div>`;
 
-const copyRow = (label, value, hint = "") => html`<tr><th scope="row">${label}</th><td><code class="selectable">${value}</code>${hint ? html`<small class="muted"> ${hint}</small>` : ""}</td>
+const copyRow = (label, value) => html`<tr><th scope="row">${label}</th><td><code class="selectable">${value}</code></td>
   <td><button class="btn icon sm" data-act="copy" data-text="${value}" aria-label="Copy ${label}" data-tip="Copy">${icon("copy")}</button></td></tr>`;
 
 const STEPS = ["Choose", "Set up", "Domain", "Done"];
@@ -20,6 +27,9 @@ const STEPS = ["Choose", "Set up", "Domain", "Done"];
 export function accessPage(root, id) {
   const key = `adit.access.${id}`;
   let alive = true, st = null, busy = false, step = 0, way = "";
+  // the playit address as last seen, kept for a minute so a flicker in what playit reports does not show
+  let known = null, wantTunnel = false, startedAgent = false, attempts = 0, shownError = "", provider = null;
+  const waitFor = document.createElement("div");
   const initial = server(id);
   // a server that already has something set up opens on its settings, the rest on the guide
   let mode = localStorage.getItem(key) || (initial?.upnp.enabled || initial?.public.domain || initial?.publicAddress ? "config" : "wizard");
@@ -41,7 +51,27 @@ export function accessPage(root, id) {
   actionsForLinks(page);
   const q = (s) => page.querySelector(s);
   const current = () => server(id);
-  const tunnel = () => st?.tunnels.find((t) => t.serverId === chosen && !t.disabled);
+  const tunnel = () => {
+    const live = st?.linked ? st.tunnels.find((t) => t.serverId === chosen && !t.disabled) : null;
+    if (live) known = { t: live, at: Date.now() };
+    else if (!st?.linked) known = null;
+    return live || (known && Date.now() - known.at < 60000 ? known.t : undefined);
+  };
+
+  /* a full window message while the tunnel is being made, which can take a minute */
+  function waiting(on) {
+    waitFor.className = "fullwait";
+    waitFor.hidden = !on;
+    if (!waitFor.isConnected) document.body.appendChild(waitFor);
+    if (on && !waitFor.dataset.on) {
+      waitFor.dataset.on = "1";
+      waitFor.setAttribute("role", "status");
+      render(waitFor, html`<i class="spinner big" aria-hidden="true"></i><b>Creating your tunnel</b><small>Playit is handing out an address. This can take a minute.</small><button class="btn" data-act="hideWait">Keep working meanwhile</button>`);
+    }
+    if (!on) delete waitFor.dataset.on;
+  }
+  waitFor.addEventListener("click", (e) => { if (e.target.closest('[data-act="hideWait"]')) { waitFor.hidden = true; hidden = true; } });
+  let hidden = false;
 
   function stale() {
     const s = current();
@@ -59,11 +89,11 @@ export function accessPage(root, id) {
     if (!s || !box) return;
     if (simple()) return forwardSimple(box, s);
     render(box, html`
-      <div class="setting"><div><b>Open the port on my router automatically</b><small>Uses UPnP when the server starts and closes the port when it stops. Many routers keep UPnP switched off, and then the port has to be forwarded by hand.</small></div>
-        <label class="switch"><input type="checkbox" data-act="upnp" aria-label="Open the port on my router automatically" ${s.upnp.enabled ? "checked" : ""}><i></i></label></div>
-      <div class="row" style="margin-top:10px"><button class="btn" data-act="check">${icon("pulse")}Check connection</button><button class="btn" data-act="checkNet">${icon("globe")}Test from the internet</button></div>
+      <div class="setting"><div><b>Open the port automatically</b><small>Uses UPnP while the server runs. Many routers keep it off.</small></div>
+        <label class="switch"><input type="checkbox" data-act="upnp" aria-label="Open the port automatically" ${s.upnp.enabled ? "checked" : ""}><i></i></label></div>
+      <div class="row" style="margin-top:12px"><button class="btn" data-act="check">${icon("pulse")}Check connection</button><button class="btn" data-act="checkNet">${icon("globe")}Test from the internet</button></div>
       <ul class="findings nw-find" aria-live="polite"></ul>
-      <details class="guide"><summary>How to forward the port by hand</summary>${handGuide(s)}</details>`);
+      <details class="guide"><summary>Forward the port by hand</summary>${handGuide(s)}</details>`);
   }
 
   const handGuide = (s) => html`<ol>
@@ -73,14 +103,14 @@ export function accessPage(root, id) {
       <li>If Windows asks, allow Java through the firewall.</li>
       <li>Start the server and use <b>Test from the internet</b>. Friends join with your public address and the port.</li>
     </ol>
-    <p class="muted">Do not forward the RCON port (25575 and up). Adit uses it only on this PC.</p>`;
+    <p class="muted">Never forward the RCON port (25575 and up).</p>`;
 
   function forwardSimple(box, s) {
-    render(box, html`<div class="row"><span class="muted grow">Free and fast. Try the automatic way first.</span>${toggle()}</div>
+    render(box, html`<div class="row"><span class="grow"></span>${toggle()}</div>
       <ol class="ps-list">
-        ${stepRow("a", "Open the port automatically", "Uses UPnP while the server runs. Many routers keep it off, and then use step b.", html`<label class="switch"><input type="checkbox" data-act="upnp" aria-label="Open the port on my router automatically" ${s.upnp.enabled ? "checked" : ""}><i></i></label>`, s.upnp.enabled)}
-        ${stepRow("b", "Or forward it by hand", `TCP port ${s.port} to this PC. Only needed if step a does not work.`, "", false, false, html`<details class="guide"><summary>Show how</summary>${handGuide(s)}</details>`)}
-        ${stepRow("c", "Test it", "Checks the server, your router and your internet connection.", html`<button class="btn sm" data-act="check">${icon("pulse")}Check</button><button class="btn sm" data-act="checkNet">${icon("globe")}From the internet</button>`)}
+        ${stepRow("a", "Open the port automatically", "Uses UPnP while the server runs. Many routers keep it off.", html`<label class="switch"><input type="checkbox" data-act="upnp" aria-label="Open the port on my router automatically" ${s.upnp.enabled ? "checked" : ""}><i></i></label>`, s.upnp.enabled)}
+        ${stepRow("b", "Or forward it by hand", `TCP port ${s.port} to this PC. Only if a does not work.`, "", false, false, html`<details class="guide"><summary>Show how</summary>${handGuide(s)}</details>`)}
+        ${stepRow("c", "Test it", "Checks the server and your router.", html`<button class="btn sm" data-act="check">${icon("pulse")}Check</button><button class="btn sm" data-act="checkNet">${icon("globe")}From the internet</button>`)}
       </ol>
       <ul class="findings nw-find" aria-live="polite"></ul>`);
   }
@@ -104,22 +134,22 @@ export function accessPage(root, id) {
     if (!st) return render(box, html`<p class="muted">Loading...</p>`);
     const s = current();
     const t = tunnel();
-    const others = st.tunnels.filter((x) => x !== t);
+    const others = st.tunnels.filter((x) => x.serverId !== chosen);
     const head = st.running ? html`<span class="chip status" data-s="running">Running</span>` : html`<span class="chip status" data-s="stopped">Stopped</span>`;
     if (simple()) return playitSimple(box, s, t);
     let main;
     if (st.installing) {
       main = html`<p role="status">${st.installing}...</p>`;
     } else if (!st.installed) {
-      main = html`<p class="muted">Adit downloads the official playit agent from playit's GitHub releases and checks it against the checksum GitHub publishes before it is used. It runs in the background without a window, only while you want it to.</p>
+      main = html`<p class="muted">Adit downloads the official agent and checks it against the checksum GitHub publishes.</p>
         <div class="row"><button class="btn go" data-act="install">${icon("download")}Download the playit agent</button></div>`;
     } else if (!st.linked && st.claimUrl) {
-      main = html`<p>Open this link, sign in or create a free playit account, and approve Adit:</p>
-        <div class="copy"><code class="selectable">${st.claimUrl}</code><button class="btn icon" data-act="copy" data-text="${st.claimUrl}" aria-label="Copy link" data-tip="Copy link">${icon("copy")}</button></div>
+      main = html`<p>Open this link and approve Adit with your playit account:</p>
+        <div class="copy" style="margin-top:8px"><code class="selectable">${st.claimUrl}</code><button class="btn icon" data-act="copy" data-text="${st.claimUrl}" aria-label="Copy link" data-tip="Copy link">${icon("copy")}</button></div>
         <div class="row" style="margin-top:10px"><button class="btn go" data-act="openClaim" data-url="${st.claimUrl}">${icon("external")}Open in browser</button><button class="btn" data-act="cancelClaim">Cancel</button></div>
         <p class="muted" role="status" style="margin-top:10px">${CLAIM[st.claimState] || ""}</p>`;
     } else if (!st.linked) {
-      main = html`<p class="muted">Link a free playit account so Adit can start the agent and create tunnels for you. Adit never sees your playit password, only a key for this agent, kept in the playit folder of Adit's data folder.</p>
+      main = html`<p class="muted">Link a free playit account. Adit never sees your password, only a key for this agent.</p>
         <div class="row"><button class="btn go" data-act="claim">${icon("globe")}Link my playit account</button></div>
         ${st.claimState === "rejected" || st.claimState === "expired" ? html`<p class="muted" role="status">${CLAIM[st.claimState]}</p>` : ""}`;
     } else {
@@ -128,22 +158,21 @@ export function accessPage(root, id) {
           <div class="row">${head}${st.running ? html`<button class="btn sm" data-act="stop">Stop</button>` : html`<button class="btn sm go" data-act="start">Start</button>`}</div></div>
         <div class="setting"><div><b>Start with the service</b><small>Starts the agent whenever the Adit service starts.</small></div>
           <label class="switch"><input type="checkbox" data-act="auto" aria-label="Start the playit agent with the service" ${state.settings.playitAutostart ? "checked" : ""}><i></i></label></div>
-        ${s ? (t ? html`<div class="setting"><div><b>${s.name}</b><small>Players can join at:</small>
-            <div class="copy" style="margin-top:6px"><code class="selectable">${t.host}:${t.port}</code><button class="btn icon" data-act="copy" data-text="${t.host}:${t.port}" aria-label="Copy address" data-tip="Copy address">${icon("copy")}</button></div></div>
+        ${s ? (t ? html`<div class="setting"><div><b>${s.name}</b><small>Players join at</small>
+            <div class="copy" style="margin-top:8px"><code class="selectable">${t.host}:${t.port}</code><button class="btn icon" data-act="copy" data-text="${t.host}:${t.port}" aria-label="Copy address" data-tip="Copy address">${icon("copy")}</button></div></div>
             <button class="btn sm" data-act="useAddress" data-text="${t.host}:${t.port}" ${s.publicAddress === `${t.host}:${t.port}` ? "disabled" : ""}>Show on Overview</button></div>`
           : html`<div class="setting"><div><b>${s.name}</b><small>${st.running ? (st.pending ? "Waiting for playit to hand out an address..." : `No tunnel for port ${s.port} yet.`) : "Start the agent to create a tunnel."}</small></div>
             <button class="btn sm go" data-act="tunnel" ${st.running && !busy ? "" : "disabled"}>${icon("plus")}Create tunnel</button></div>`) : ""}
         ${others.length ? html`<p class="muted" style="margin-top:8px">Other tunnels on this account: ${others.map((x) => `${x.name || x.host}:${x.port}`).join(", ")}</p>` : ""}
         <div class="row" style="margin-top:10px"><button class="btn sm" data-act="refresh" ${st.running ? "" : "disabled"}>${icon("redo")}Refresh</button><button class="btn sm danger" data-act="unlink">Unlink account</button></div>`;
     }
-    render(box, html`<div class="row" style="margin-bottom:12px"><span class="muted grow">Free, and works behind any router. A third party carries your traffic, so it adds a little delay.</span>${st.installed ? html`<span class="muted">${st.version}</span>` : ""}${toggle()}</div>
+    render(box, html`<div class="row" style="margin-bottom:12px"><span class="muted grow">Free, and works behind any router. It adds a little delay.</span>${st.installed ? html`<span class="muted">${st.version}</span>` : ""}${toggle()}</div>
       ${main}
-      ${st.error ? html`<p class="finding bad" role="alert"><span class="lvl">${icon("alert")}Problem</span><span class="selectable">${st.error}</span></p>` : ""}
       ${st.log.length ? html`<details class="guide"><summary>Agent log</summary><pre class="mono selectable" style="white-space:pre-wrap;margin:8px 0 0">${st.log.join("\n")}</pre></details>` : ""}
-      <details class="guide"><summary>Prefer to set it up yourself?</summary><ol>
-        <li>Create a free account at <a class="link" data-url="https://playit.gg">playit.gg</a> and install the playit program from its download page.</li>
-        <li>In the playit dashboard add a tunnel of type <b>Minecraft Java</b> and point it at <code>127.0.0.1</code>, port <code>${s ? s.port : 25565}</code>.</li>
-        <li>Friends join with the address playit shows. The server has to be running.</li>
+      <details class="guide"><summary>Set it up yourself</summary><ol>
+        <li>Make a free account at <a class="link" data-url="https://playit.gg">playit.gg</a> and install its program.</li>
+        <li>Add a <b>Minecraft Java</b> tunnel to <code>127.0.0.1</code>, port <code>${s ? s.port : 25565}</code>.</li>
+        <li>Friends join with the address playit shows.</li>
       </ol></details>`);
   }
 
@@ -151,19 +180,18 @@ export function accessPage(root, id) {
     const done = [st.installed, st.linked, !!t];
     const now = done.findIndex((d) => !d);
     const claiming = !st.linked && st.claimUrl;
-    const waiting = !t && (busy || st.pending > 0);
-    render(box, html`<div class="row"><span class="muted grow">Free, and works behind any router. Three short steps.</span>${toggle()}</div>
+    const waitingNow = !t && (busy || st.pending > 0);
+    render(box, html`<div class="row"><span class="grow"></span>${toggle()}</div>
       <ol class="ps-list">
-        ${stepRow("a", "Download the playit agent", st.installed ? `Installed (${st.version}).` : "Adit downloads the official agent and checks it against the checksum GitHub publishes.",
+        ${stepRow("a", "Download the playit agent", st.installed ? `Installed (${st.version}).` : "The official agent, checked against GitHub's checksum.",
           st.installing ? html`<span role="status" class="muted">${st.installing}...</span>` : st.installed ? "" : html`<button class="btn sm go" data-act="install">${icon("download")}Download</button>`, done[0], now === 0)}
-        ${stepRow("b", "Link your playit account", st.linked ? "Linked." : "Approve Adit in your browser with a free playit account. Adit never sees your password.",
+        ${stepRow("b", "Link your playit account", st.linked ? "Linked." : "Approve Adit in your browser. It never sees your password.",
           st.linked ? "" : claiming ? html`<button class="btn sm" data-act="cancelClaim">Cancel</button>` : html`<button class="btn sm go" data-act="claim" ${st.installed ? "" : "disabled"}>${icon("globe")}Link account</button>`, done[1], now === 1,
           claiming ? html`<div class="copy" style="padding:8px 0 0"><code class="selectable">${st.claimUrl}</code><button class="btn icon" data-act="copy" data-text="${st.claimUrl}" aria-label="Copy link" data-tip="Copy link">${icon("copy")}</button><button class="btn sm go" data-act="openClaim" data-url="${st.claimUrl}">${icon("external")}Open</button></div><small role="status">${CLAIM[st.claimState] || ""}</small>` : (st.claimState === "rejected" || st.claimState === "expired") ? html`<small role="status">${CLAIM[st.claimState]}</small>` : "")}
-        ${stepRow("c", s ? `Create a tunnel for ${s.name}` : "Create a tunnel", t ? "Players can join at the address below." : waiting ? "Waiting for playit to hand out an address. This can take a minute." : "Starts the agent if needed, then asks playit for an address.",
-          t ? html`<button class="btn sm" data-act="useAddress" data-text="${t.host}:${t.port}" ${s.publicAddress === `${t.host}:${t.port}` ? "disabled" : ""}>Show on Overview</button>` : waiting ? html`<i class="spinner" role="status" aria-label="Waiting"></i>` : html`<button class="btn sm go" data-act="tunnel" ${st.linked ? "" : "disabled"}>${icon("plus")}Create</button>`, done[2], now === 2,
+        ${stepRow("c", s ? `Create a tunnel for ${s.name}` : "Create a tunnel", t ? "Players can join at this address." : waitingNow ? "Waiting for playit to hand out an address." : "Done for you once the agent is ready.",
+          t ? html`<button class="btn sm" data-act="useAddress" data-text="${t.host}:${t.port}" ${s.publicAddress === `${t.host}:${t.port}` ? "disabled" : ""}>Show on Overview</button>` : waitingNow ? html`<i class="spinner" role="status" aria-label="Waiting"></i>` : html`<button class="btn sm go" data-act="tunnel" ${st.linked ? "" : "disabled"}>${icon("plus")}Create now</button>`, done[2], now === 2,
           t ? html`<div class="copy" style="padding:8px 0 0"><code class="selectable">${t.host}:${t.port}</code><button class="btn icon" data-act="copy" data-text="${t.host}:${t.port}" aria-label="Copy address" data-tip="Copy address">${icon("copy")}</button></div>` : "")}
-      </ol>
-      ${st.error ? html`<p class="finding bad" role="alert"><span class="lvl">${icon("alert")}Problem</span><span class="selectable">${st.error}</span></p>` : ""}`);
+      </ol>`);
   }
 
   async function loadPlayit() {
@@ -174,10 +202,49 @@ export function accessPage(root, id) {
       toast(String(e), true);
     }
     if (!alive) return;
+    // a problem is said once, as a notification, rather than left sitting in the page
+    if (st?.error && st.error !== shownError) toast(st.error, true);
+    shownError = st?.error || "";
     playit();
     stale();
     suggest();
     if (mode === "wizard" && step === 1 && way === "playit") q(".wz-nav .go")?.toggleAttribute("disabled", !tunnel());
+    automate();
+  }
+
+  /** Once the agent is downloaded and linked, starts it and asks for the tunnel without another click. */
+  function automate() {
+    const t = tunnel();
+    const making = busy || (!t && st?.pending > 0 && wantTunnel);
+    waiting(!!making && !hidden);
+    if (t) hidden = false;
+    if (!wantTunnel || !st?.installed || !st.linked || t || busy) return;
+    if (!st.running) {
+      if (!startedAgent) {
+        startedAgent = true;
+        invoke("playit_start", { id: chosen }).catch(() => {});
+      }
+      return;
+    }
+    if (st.pending === 0 && attempts < 3) {
+      attempts += 1;
+      // the agent needs a moment to register before playit will take a tunnel for it
+      setTimeout(() => alive && createTunnel(), 2500);
+    }
+  }
+
+  async function createTunnel() {
+    if (busy || tunnel()) return;
+    busy = true;
+    playit();
+    waiting(true);
+    try {
+      await invoke("playit_tunnel", { id: chosen });
+    } catch (e) {
+      toast(String(e), true);
+    }
+    busy = false;
+    loadPlayit();
   }
 
   /* ---------- cloudflare ---------- */
@@ -185,13 +252,12 @@ export function accessPage(root, id) {
   function cloudflare() {
     const box = q(".nw-cloudflare");
     if (box) render(box, html`
-    <p class="muted">A Cloudflare Tunnel (<code>cloudflared</code>) leaves nothing open on your router and hides your home address. The catch is that every player has to install and run <code>cloudflared</code> on their own PC to reach it, because a normal Minecraft client cannot connect to the tunnel's address alone. That is not worth it for most servers, so use port forwarding or playit.gg unless you have a small group who are happy to do it.</p>
-    <p style="margin-top:8px"><b>Setup, for you and each player:</b></p><ol class="guide" style="margin-top:4px;padding-left:20px">
-      <li>Add your domain to <a class="link" data-url="https://dash.cloudflare.com">Cloudflare</a> and install <a class="link" data-url="https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/">cloudflared</a> on this PC.</li>
-      <li>In Zero Trust, create a tunnel and add a public hostname such as <code>mc.example.com</code> with the service <code>tcp://localhost:25565</code> (use your server's port).</li>
-      <li>Each player runs <code>cloudflared access tcp --hostname mc.example.com --url localhost:25565</code>, then joins <code>localhost:25565</code> in Minecraft.</li>
-    </ol>
-    <p class="muted" style="margin-top:8px">If you want a plain address everyone can use without extra software, use port forwarding or playit.gg and give it your own domain below. Cloudflare is a good place to host that domain's DNS.</p>`);
+    <p class="muted">Hides your home address, but every player has to run <code>cloudflared</code> on their own PC to connect, so it is rarely worth it. Prefer port forwarding or playit.gg.</p>
+    <ol class="guide" style="margin-top:8px;padding-left:20px">
+      <li>Add your domain to <a class="link" data-url="https://dash.cloudflare.com">Cloudflare</a> and install <a class="link" data-url="https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/">cloudflared</a> here.</li>
+      <li>In Zero Trust, make a tunnel with a public hostname such as <code>mc.example.com</code> and the service <code>tcp://localhost:${current()?.port || 25565}</code>.</li>
+      <li>Each player runs <code>cloudflared access tcp --hostname mc.example.com --url localhost:${current()?.port || 25565}</code> and joins <code>localhost:${current()?.port || 25565}</code>.</li>
+    </ol>`);
   }
 
   /* ---------- custom domain ---------- */
@@ -202,7 +268,7 @@ export function accessPage(root, id) {
     if (!s || !box) return;
     const p = s.public;
     render(box, html`
-      <p class="muted">Players can type a name you own, like <code>mc.example.com</code>, with no port. It works through an <b>SRV record</b> at your DNS provider that points to your tunnel's address. Tunnel addresses can change, and when playit's does, Adit tells you to update the record.</p>
+      <p class="muted">Players type a name you own, with no port, through an SRV record that points at your address.</p>
       <div class="form" style="margin-top:12px">
         <label class="field wide"><span>Domain players will type</span><input class="input" name="domain" value="${p.domain}" placeholder="mc.example.com" spellcheck="false" autocomplete="off"></label>
         <label class="field"><span>Points to (host)</span><input class="input" name="host" value="${p.targetHost}" placeholder="your-playit-host.playit.gg" spellcheck="false" autocomplete="off"></label>
@@ -225,15 +291,16 @@ export function accessPage(root, id) {
     if (!box) return;
     const { domain: d, host, port } = fields();
     if (!d || !d.includes(".")) return render(box, html``);
+    const zone = provider?.domain === d ? provider.zone : "";
     render(box, html`<table class="tbl srv" style="margin-top:12px"><tbody>
       ${copyRow("Type", "SRV")}
-      ${copyRow("Name", zoneName(d), `or ${`_minecraft._tcp.${d}`} in full`)}
+      ${copyRow("Name", recordName(d, zone))}
       ${copyRow("Priority", "0")}
       ${copyRow("Weight", "5")}
       ${copyRow("Port", port ? String(port) : "(the tunnel's port)")}
       ${copyRow("Target", host || "(the tunnel's host)")}
     </tbody></table>
-    <p class="muted" style="margin-top:6px">Leave TTL on automatic. If your domain ends in something like <code>.co.uk</code>, the name your DNS panel wants has one more label removed. Do not put the target behind Cloudflare's orange cloud proxy.</p>`);
+    ${provider?.domain === d && TIPS[provider.kind] ? html`<p class="muted" style="margin-top:8px">${TIPS[provider.kind]}</p>` : ""}`);
   }
 
   function suggest() {
@@ -283,8 +350,9 @@ export function accessPage(root, id) {
       const host = s.publicAddress || "your public address";
       if (await confirm("Test from the internet", `A public service (api.mcsrvstat.us) will try to connect to ${host}:${s.port}. That sends it the address and port. The server has to be running.`, "Test")) check(true);
     },
-    install: () => playitCall("playit_install"),
+    install: () => { wantTunnel = true; playitCall("playit_install"); },
     claim: async () => {
+      wantTunnel = true;
       let url = "";
       await attempt(async () => { url = await invoke("playit_claim"); });
       if (url) openUrl(url);
@@ -300,22 +368,19 @@ export function accessPage(root, id) {
     stop: () => playitCall("playit_stop", "Agent stopped"),
     refresh: () => playitCall("playit_refresh"),
     tunnel: async () => {
-      busy = true;
-      playit();
-      await attempt(async () => {
-        if (!st?.running) {
-          await invoke("playit_start", { id: chosen });
-          // the agent needs a moment to register before playit will take a tunnel for it
-          await new Promise((done) => setTimeout(done, 3000));
-        }
-        await invoke("playit_tunnel", { id: chosen });
-      });
-      busy = false;
-      loadPlayit();
+      wantTunnel = true;
+      attempts = 0;
+      if (!st?.running) {
+        await invoke("playit_start", { id: chosen }).catch((e) => toast(String(e), true));
+        await new Promise((done) => setTimeout(done, 3000));
+      }
+      createTunnel();
     },
     unlink: async () => {
       if (!(await confirm("Unlink playit", "The agent stops and Adit forgets its key. Your tunnels stay on your playit account, and you can link it again later.", "Unlink", true))) return;
-      playitCall("playit_unlink", "Account unlinked");
+      known = null;
+      wantTunnel = false;
+      await playitCall("playit_unlink", "Account unlinked");
     },
     useAddress: async (t) => {
       await attempt(() => invoke("update_server", { id: chosen, patch: { publicAddress: t.dataset.text } }), "Shown on the Overview");
@@ -337,19 +402,27 @@ export function accessPage(root, id) {
     checkRecord: async () => {
       const f = fields();
       if (!f.domain || !f.host || !f.port) return toast("Fill in the domain, host and port first", true);
-      if (!(await confirm("Check the record", `A public DNS service (Cloudflare, 1.1.1.1) will be asked for the SRV record of ${f.domain}. That sends it the domain name.`, "Check"))) return;
+      if (!(await confirm("Check the record", `Cloudflare's public DNS (1.1.1.1) will be asked about ${f.domain}, which sends it the name.`, "Check"))) return;
       const list = q(".nw-dns");
-      render(list, html`<li class="muted">Looking up the record...</li>`);
       try {
-        const r = await invoke("srv_check", { domain: f.domain, host: f.host, port: f.port });
-        render(list, html`<li class="finding ${r.matches ? "ok" : "warn"}"><span class="lvl">${icon(r.matches ? "check" : "alert")}${r.matches ? "OK" : "Check"}</span><span>${r.matches ? "The record leads to this address." : r.records.length ? "A record exists but it does not lead to this address yet." : "No SRV record was found yet. New records can take a few minutes to appear."}</span></li>
-          ${r.records.map((x) => html`<li class="finding info"><span class="lvl">${icon("pulse")}Found</span><span class="selectable">${r.name}: ${x.priority} ${x.weight} ${x.port} ${x.target}</span></li>`)}`);
+        const [r, who] = await Promise.all([invoke("srv_check", { domain: f.domain, host: f.host, port: f.port }), invoke("dns_provider", { domain: f.domain })]);
+        provider = { ...who, domain: f.domain };
+        record();
+        if (r.matches) toast("The record leads to this address");
+        else toast(r.records.length ? "A record exists but it does not lead to this address yet" : "No SRV record found yet. New records can take a few minutes to appear", true);
+        render(list, html`${r.records.map((x) => html`<li class="finding info"><span class="lvl">${icon("pulse")}Found</span><span class="selectable">${r.name}: ${x.priority} ${x.weight} ${x.port} ${x.target}</span></li>`)}`);
         if (r.matches && current()?.public.stale) { await saveDomain(); stale(); domain(); }
       } catch (e) {
-        render(list, html`<li class="finding bad"><span class="lvl">${icon("alert")}Problem</span><span>${String(e)}</span></li>`);
+        toast(String(e), true);
       }
     },
-    way: (t) => { way = t.dataset.way; step = way === "lan" ? 3 : 1; view(); },
+    way: (t) => {
+      way = t.dataset.way;
+      step = way === "lan" ? 3 : 1;
+      if (way === "playit") wantTunnel = true;
+      view();
+      automate();
+    },
     back: () => { step = way === "lan" && step === 3 ? 0 : step - 1; view(); },
     next: () => { if (step === 3) return switchTo("config"); step += 1; view(); },
     settings: (t) => {
@@ -357,11 +430,7 @@ export function accessPage(root, id) {
       if (t.dataset.to === "domain") q(".nw-domain")?.scrollIntoView({ block: "center" });
     },
     guide: () => { step = 0; way = ""; switchTo("wizard"); },
-    notSure: async () => {
-      const list = q(".nw-find");
-      render(list, html`<li class="muted">Checking...</li>`);
-      await check(false);
-    },
+    notSure: () => check(false),
   });
 
   function switchTo(next) {
@@ -381,13 +450,12 @@ export function accessPage(root, id) {
     if (step === 0) {
       return html`${steps}<section class="card"><h2>How should friends join ${s.name}?</h2><div class="body">
         <div class="wz-opts">
-          ${choice("forward", "I can forward a port on my router", "Free, fast and nothing extra to run. The easiest way if you can sign in to your router.", "Easiest")}
-          ${choice("playit", "I cannot, or would rather not, touch my router", "Use playit.gg, a free tunnel. Adit sets it up for you. Works on carrier-grade NAT, shared and rented networks.", "Recommended if you cannot forward")}
-          ${choice("lan", "Only people on my home network", "Nothing to set up. Friends on the same Wi-Fi or wired network join with this PC's address.")}
+          ${choice("forward", "Forward a port on my router", "Free and fast. Easiest if you can sign in to your router.", "Easiest")}
+          ${choice("playit", "I cannot use my router", "playit.gg, a free tunnel that Adit sets up for you. Works on shared networks.", "Recommended if you cannot forward")}
+          ${choice("lan", "Only my home network", "Nothing to set up.")}
         </div>
         <div class="row" style="margin-top:12px"><button class="btn" data-act="notSure">${icon("pulse")}Not sure? Check my connection</button></div>
         <ul class="findings nw-find" aria-live="polite"></ul>
-        <p class="muted" style="margin-top:8px">If the check says your internet provider shares one address between customers (carrier-grade NAT), port forwarding cannot work and playit.gg is the way to go.</p>
       </div></section>`;
     }
     if (step === 1 && way === "forward") return html`${steps}<section class="card"><h2>Port forwarding</h2><div class="body nw-forward"></div></section>${nav(true)}`;
@@ -400,19 +468,15 @@ export function accessPage(root, id) {
     if (way === "forward") lines.push(["From the internet", `${s.publicAddress || "your public IP address"}${s.publicAddress?.includes(":") ? "" : `:${s.port}`}`]);
     if (way === "playit") lines.push(["From the internet", t ? `${t.host}:${t.port}` : "create the tunnel in the previous step"]);
     if (s.public.domain) lines.push(["Your domain", s.public.domain]);
+    lines.unshift(["On this PC", `localhost:${s.port}`]);
     return html`${steps}<section class="card"><h2>You are set</h2><div class="body">
-      <p class="muted">Friends can join ${s.name} at the address below once the server is running.</p>
-      <table class="tbl srv" style="margin-top:10px"><tbody>${lines.map(([label, value]) => copyRow(label, value))}</tbody></table>
-      ${way === "forward" ? html`<p class="muted" style="margin-top:8px">Not sure the port is open? Use <b>Test from the internet</b> in the settings.</p>` : ""}
+      <p class="muted">Friends join ${s.name} here once it is running.</p>
+      <div class="addrs">${lines.map(([label, value]) => addrRow(label, value))}</div>
     </div></section>${nav(true, "Finish")}`;
   }
 
   function configMarkup() {
     return html`
-    <section class="card"><h2>Which way should I use?</h2><div class="body nw-choose">
-      <div class="setting"><div><b>Port forwarding <span class="chip">${icon("check")}Easiest</span></b><small>Free, fast and nothing extra to run. You tell your router to pass the game port to this PC. Start here if you can sign in to your router.</small></div></div>
-      <div class="setting"><div><b>playit.gg <span class="chip">${icon("check")}No router needed</span></b><small>Free tunnel run by a third party. Use it when you cannot port forward, for example on carrier-grade NAT, shared or rented networks, or a router you cannot open. Adit can set it up for you below.</small></div></div>
-    </div></section>
     <section class="card"><h2>Port forwarding</h2><div class="body nw-forward"></div></section>
     <section class="card"><h2>playit.gg</h2><div class="body nw-playit"></div></section>
     <section class="card"><h2>Your own domain</h2><div class="body nw-domain"></div></section>
@@ -435,7 +499,7 @@ export function accessPage(root, id) {
 
   function note() {
     const s = current();
-    q(".nw-sub").textContent = s ? `Let friends outside your home network join ${s.name} (port ${s.port}).${s.status === "stopped" ? " It is stopped, so some checks need it running." : ""}` : "";
+    q(".nw-sub").textContent = s ? `${s.name}, port ${s.port}` : "";
   }
 
   view();
@@ -452,6 +516,6 @@ export function accessPage(root, id) {
       }
     },
     playit: loadPlayit,
-    destroy() { alive = false; },
+    destroy() { alive = false; waitFor.remove(); },
   };
 }

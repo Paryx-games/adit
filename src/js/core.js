@@ -292,18 +292,139 @@ const PALETTES = {
 };
 export const ICONS = Object.keys(PALETTES);
 
+/* ---------- pictures chosen for a server: a file, or the server's own icon ---------- */
+
+const custom = new Map();
+
+function drawPicture(c, bitmap) {
+  c.width = c.height = 64;
+  const x = c.getContext("2d");
+  const side = Math.min(bitmap.width, bitmap.height);
+  x.clearRect(0, 0, 64, 64);
+  x.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 64, 64);
+}
+
+async function decodePicture(url) {
+  const frames = [];
+  if (url.startsWith("data:image/gif") && "ImageDecoder" in window) {
+    try {
+      const decoder = new ImageDecoder({ data: await (await fetch(url)).arrayBuffer(), type: "image/gif" });
+      await decoder.tracks.ready;
+      for (let i = 0; i < decoder.tracks.selectedTrack.frameCount; i++) {
+        const { image } = await decoder.decode({ frameIndex: i });
+        frames.push({ bitmap: await createImageBitmap(image), delay: Math.max(40, (image.duration || 100000) / 1000) });
+        image.close();
+      }
+      if (frames.length) return frames;
+    } catch {
+      // falls back to the first frame below
+    }
+  }
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  return [{ bitmap: await createImageBitmap(img), delay: 0 }];
+}
+
+function canvasesOf(key) {
+  const [sid, icon] = key.split(":");
+  return [...document.querySelectorAll("canvas[data-sid]")].filter((c) => c.dataset.sid === sid && c.dataset.icon === icon && c.isConnected);
+}
+
+function animate(key, entry) {
+  if (entry.frames.length < 2 || entry.timer) return;
+  const step = () => {
+    const live = canvasesOf(key);
+    if (!live.length) { entry.timer = 0; return; }
+    entry.at = (entry.at + 1) % entry.frames.length;
+    live.forEach((c) => drawPicture(c, entry.frames[entry.at].bitmap));
+    entry.timer = setTimeout(step, entry.frames[entry.at].delay);
+  };
+  entry.timer = setTimeout(step, entry.frames[entry.at].delay);
+}
+
+function paintCustom(c) {
+  const key = `${c.dataset.sid}:${c.dataset.icon}`;
+  let entry = custom.get(key);
+  if (!entry) {
+    entry = { frames: null, at: 0, timer: 0 };
+    custom.set(key, entry);
+    invoke("server_icon", { id: c.dataset.sid })
+      .then((url) => (url ? decodePicture(url) : null))
+      .then((frames) => {
+        entry.frames = frames || [];
+        canvasesOf(key).forEach((x) => (entry.frames.length ? drawPicture(x, entry.frames[0].bitmap) : paintBuiltin(x, "grass")));
+        animate(key, entry);
+      })
+      .catch(() => { entry.frames = []; canvasesOf(key).forEach((x) => paintBuiltin(x, "grass")); });
+  }
+  if (!entry.frames?.length) return paintBuiltin(c, "grass");
+  drawPicture(c, entry.frames[entry.at].bitmap);
+  animate(key, entry);
+}
+
+/** Forgets what was loaded for a server, after its picture changed. */
+export function refreshIcon(sid) {
+  for (const [key, entry] of custom) if (key.startsWith(`${sid}:`)) { clearTimeout(entry.timer); custom.delete(key); }
+  paint();
+}
+
+/** Asks for a picture and returns it as a data URL of a PNG, or of the GIF itself. Null when cancelled. */
+export function pickPicture() {
+  return new Promise((resolve) => {
+    const input = Object.assign(document.createElement("input"), { type: "file", accept: "image/*,.ico,.tga,.tif,.tiff,.qoi,.pnm,.ppm,.dds,.hdr" });
+    const url = (blob) => new Promise((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result); r.onerror = fail; r.readAsDataURL(blob); });
+    input.onchange = async () => {
+      const file = input.files[0];
+      if (!file) return resolve(null);
+      if (file.size > 4 * 1024 * 1024) { toast("Pick a picture under 4 MB", true); return resolve(null); }
+      try {
+        if (file.type === "image/gif") return resolve({ data: await url(file), name: file.name });
+        // anything the window can draw is squared up here, the rest is converted by the service
+        const bitmap = await createImageBitmap(file);
+        const scaled = document.createElement("canvas");
+        scaled.width = scaled.height = 128;
+        const side = Math.min(bitmap.width, bitmap.height);
+        scaled.getContext("2d").drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 128, 128);
+        resolve({ data: scaled.toDataURL("image/png"), name: file.name });
+      } catch {
+        try {
+          resolve({ data: "data:image/png;base64," + (await invoke("icon_convert", { data: await url(file) })), name: file.name });
+        } catch (e) {
+          toast(String(e?.message ?? e), true);
+          resolve(null);
+        }
+      }
+    };
+    input.oncancel = () => resolve(null);
+    input.click();
+  });
+}
+
+/** The row of icons to choose from. Picking `file` or `server` is handled by the page. */
+export function iconPicker(selected, { sid = "", server = true, fileName = "" } = {}) {
+  return html`<div class="iconpick">${ICONS.map((i) => html`<button type="button" data-act="icon" data-icon-name="${i}" aria-pressed="${i === selected}" aria-label="${i}"><canvas data-icon="${i}"></canvas></button>`)}
+    <button type="button" class="wide-pick" data-act="icon" data-icon-name="file" aria-pressed="${selected === "file"}">${sid && selected === "file" ? html`<canvas data-icon="file" data-sid="${sid}"></canvas>` : icon("upload")}<span>Local file${fileName ? html`<small>${fileName}</small>` : ""}</span></button>
+    ${server ? html`<button type="button" class="wide-pick" data-act="icon" data-icon-name="server" aria-pressed="${selected === "server"}">${sid && selected === "server" ? html`<canvas data-icon="server" data-sid="${sid}"></canvas>` : icon("box")}<span>Minecraft server icon</span></button>` : ""}</div>`;
+}
+
+function paintBuiltin(c, name) {
+  const p = PALETTES[name] || PALETTES.grass;
+  const r = rng(name);
+  c.width = c.height = 16;
+  const x = c.getContext("2d");
+  for (let j = 0; j < 16; j++)
+    for (let i = 0; i < 16; i++) {
+      const set = j < p.depth + (i % 3 === 0 ? 1 : 0) ? p.top : p.body;
+      x.fillStyle = `rgb(${set[Math.floor(r() * set.length)]})`;
+      x.fillRect(i, j, 1, 1);
+    }
+}
+
 export function paint(root = document) {
   root.querySelectorAll("canvas[data-icon]").forEach((c) => {
-    const p = PALETTES[c.dataset.icon] || PALETTES.grass;
-    const r = rng(c.dataset.icon);
-    c.width = c.height = 16;
-    const x = c.getContext("2d");
-    for (let j = 0; j < 16; j++)
-      for (let i = 0; i < 16; i++) {
-        const set = j < p.depth + (i % 3 === 0 ? 1 : 0) ? p.top : p.body;
-        x.fillStyle = `rgb(${set[Math.floor(r() * set.length)]})`;
-        x.fillRect(i, j, 1, 1);
-      }
+    if ((c.dataset.icon === "file" || c.dataset.icon === "server") && c.dataset.sid) return paintCustom(c);
+    return paintBuiltin(c, c.dataset.icon);
   });
   root.querySelectorAll("canvas[data-head]").forEach(paintHead);
 }

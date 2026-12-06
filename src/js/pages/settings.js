@@ -2,22 +2,41 @@ import { html, icon, el, render, actions, state, invoke, attempt, confirm, dialo
 import { THEMES, themePref, setTheme } from "../theme.js";
 import { reveal } from "../motion.js";
 
+const SECTIONS = [["appearance", "Appearance", "palette"], ["servers", "Servers", "grid"], ["service", "Background service", "gear"], ["updates", "Updates and about", "download"], ["integrations", "Integrations", "box"]];
+let lastSection = "appearance";
+
 export function settingsPage(root) {
   let javas = null, alive = true, installing = 0, keyed = null, saving = false, checking = false;
   const page = el(html`<div style="display:contents">
     <div class="head"><div class="grow"><h1 class="title">Settings</h1></div></div>
-    <section class="card"><h2>Appearance</h2><div class="body themes"></div></section>
-    <section class="card"><h2>Servers</h2><div class="body form st-form"></div></section>
-    <section class="card"><h2>Background service</h2><div class="body form st-svc"></div></section>
-    <section class="card"><h2>Logs</h2><div class="body form st-logs"></div></section>
-    <section class="card"><h2>Updates</h2><div class="body st-upd"></div></section>
-    <section class="card"><h2>CurseForge</h2><div class="body form st-cf"></div></section>
-    <section class="card"><h2>Java runtimes <button class="btn sm" data-act="rescan">${icon("redo")}Rescan</button></h2><ul class="rows st-java"></ul>
-      <div class="body row st-get" style="padding-top:0"></div></section>
-    <section class="card"><h2>About</h2><div class="body"><div class="setting"><div><b>Adit ${state.system.version}</b><small class="selectable">${state.system.dataDir}</small></div><button class="btn sm" data-act="data">${icon("folder")}Open data folder</button></div></div></section>
+    <div class="set-layout">
+      <nav class="set-nav" aria-label="Settings sections"></nav>
+      <div class="set-pages">
+        <div class="set-sec" data-sec="appearance"><section class="card"><h2>Appearance</h2><div class="body themes"></div></section></div>
+        <div class="set-sec" data-sec="servers" hidden>
+          <section class="card"><h2>Servers</h2><div class="body form st-form"></div></section>
+          <section class="card"><h2>Java runtimes <button class="btn sm" data-act="rescan">${icon("redo")}Rescan</button></h2><ul class="rows st-java"></ul>
+            <div class="body row st-get" style="padding-top:0"></div></section>
+        </div>
+        <div class="set-sec" data-sec="service" hidden>
+          <section class="card"><h2>Background service</h2><div class="body form st-svc"></div></section>
+          <section class="card"><h2>Logs</h2><div class="body form st-logs"></div></section>
+        </div>
+        <div class="set-sec" data-sec="updates" hidden>
+          <section class="card"><h2>Updates</h2><div class="body st-upd"></div></section>
+          <section class="card"><h2>About</h2><div class="body"><div class="setting"><div><b>Adit ${state.system.version}</b><small class="selectable">${state.system.dataDir}</small></div><button class="btn sm" data-act="data">${icon("folder")}Open data folder</button></div></div></section>
+        </div>
+        <div class="set-sec" data-sec="integrations" hidden><section class="card"><h2>CurseForge</h2><div class="body form st-cf"></div></section></div>
+      </div>
+    </div>
   </div>`);
   root.appendChild(page);
   const q = (s) => page.querySelector(s);
+
+  function sections() {
+    render(q(".set-nav"), html`${SECTIONS.map(([k, label, ic]) => html`<button class="set-link ${k === lastSection ? "on" : ""}" data-act="sec" data-sec="${k}" ${k === lastSection ? html`aria-current="page"` : ""}>${icon(ic)}<span class="lbl">${label}</span></button>`)}`);
+    page.querySelectorAll(".set-sec").forEach((x) => { x.hidden = x.dataset.sec !== lastSection; });
+  }
 
   function themes() {
     render(q(".themes"), html`${THEMES.map((t) => html`<button class="pick" data-act="theme" data-id="${t.id}" aria-pressed="${t.id === themePref()}"><span class="sw">${t.sw.map((c) => html`<i style="background:${c}"></i>`)}</span><b>${t.label}</b></button>`)}`);
@@ -56,17 +75,17 @@ export function settingsPage(root) {
   function service() {
     const s = state.settings, y = state.system;
     render(q(".st-svc"), html`
-      <p class="wide muted selectable">Adit has two parts. The service runs your servers, schedules and backups in the background. This window only shows and controls it.${y.pid ? html` The service is running as process ${y.pid}, since ${duration(y.startedAt)} ago.` : ""}</p>
-      ${toggle("keepRunning", "Keep servers running when the window closes", "Closing the window leaves servers, schedules and backups running. Turn this off to stop everything when the last window closes.", s.keepRunning, s.startAtLogin)}
-      ${toggle("startAtLogin", "Start the service when I sign in to Windows", "Starts it without a window, so servers set to start with the service and scheduled tasks run without you opening Adit.", s.startAtLogin)}
-      ${toggle("restoreAfterCrash", "Start servers again if Adit stopped unexpectedly", "If the service is killed or the PC loses power, servers that were running start again next time it runs.", s.restoreAfterCrash)}`);
+      ${y.pid ? html`<p class="wide muted selectable">The service has been running for ${duration(y.startedAt)} (process ${y.pid}).</p>` : ""}
+      ${toggle("keepRunning", "Keep servers running when the window closes", "Servers, schedules and backups carry on after you close the window.", s.keepRunning, s.startAtLogin)}
+      ${toggle("startAtLogin", "Start the service when I sign in to Windows", "Starts without a window, so schedules and auto-start servers run.", s.startAtLogin)}
+      ${toggle("restoreAfterCrash", "Start servers again if Adit stopped unexpectedly", "After a crash or power loss, servers that were running start again.", s.restoreAfterCrash)}`);
   }
   function logs() {
     const s = state.settings;
     render(q(".st-logs"), html`
-      <label class="field"><span>Start a new console log at (MB)</span><input class="input" type="number" name="logFileMb" min="0" max="1024" value="${s.logFileMb}"><small>Adit keeps its own copy of every console. 0 never starts a new file.</small></label>
+      <label class="field"><span>Start a new console log at (MB)</span><input class="input" type="number" name="logFileMb" min="0" max="1024" value="${s.logFileMb}"></label>
       <label class="field"><span>Console logs kept per server</span><input class="input" type="number" name="logFiles" min="1" max="100" value="${s.logFiles}"></label>
-      <label class="field wide"><span>Limit for a server's own logs folder (MB)</span><input class="input" type="number" name="serverLogMb" min="0" max="100000" value="${s.serverLogMb}"><small>The oldest files in each server's logs folder are deleted when it grows past this. 0 never deletes anything.</small></label>`);
+      <label class="field wide"><span>Limit for a server's own logs folder (MB)</span><input class="input" type="number" name="serverLogMb" min="0" max="100000" value="${s.serverLogMb}"><small>0 means no limit.</small></label>`);
   }
   function updates() {
     const u = state.update;
@@ -116,6 +135,7 @@ export function settingsPage(root) {
   page.addEventListener("change", (e) => { if (e.target.name && e.target.name !== "cfkey") save(); });
   page.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.name === "cfkey" && e.target.value.trim()) setKey(e.target.value, "CurseForge key saved"); });
   actions(page, {
+    sec: (t) => { lastSection = t.dataset.sec; sections(); },
     theme: (t) => reveal(() => { setTheme(t.dataset.id); themes(); }),
     browse: async () => {
       const path = await dialog.open({ directory: true });
@@ -148,6 +168,7 @@ export function settingsPage(root) {
       await attempt(() => invoke("update_install", { version: u.latest }));
     },
   });
+  sections();
   themes();
   form();
   service();

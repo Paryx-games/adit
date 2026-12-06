@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, state, invoke, attempt, dialog, toast, gb, ICONS, EULA_URL, actionsForLinks } from "../core.js";
+import { html, icon, el, render, actions, state, invoke, attempt, dialog, toast, gb, iconPicker, pickPicture, EULA_URL, actionsForLinks } from "../core.js";
 import { enterBlocks } from "../motion.js";
 import { typeOptions, generation } from "../worldgen.js";
 
@@ -29,7 +29,6 @@ const PRESETS = [
   ["busy", "Busy community", "More memory and tuned Java flags.", { memory: 8192, slots: 60, icon: "ocean", jvmArgs: TUNED, properties: { "view-distance": "8", "simulation-distance": "6" } }],
 ];
 
-const iconPicker = (selected) => html`<div class="iconpick">${ICONS.map((i) => html`<button type="button" data-act="icon" data-icon-name="${i}" aria-pressed="${i === selected}" aria-label="${i}"><canvas data-icon="${i}"></canvas></button>`)}</div>`;
 
 const memoryField = (value) => {
   const max = state.system.memoryMb || 16384;
@@ -39,7 +38,7 @@ const memoryField = (value) => {
 const eulaField = html`<label class="check wide"><input type="checkbox" name="eula"><span><b>I agree to the Minecraft EULA</b><small>Required by Mojang to run a server. <a class="link" data-url="${EULA_URL}">Read it</a></small></span></label>`;
 
 export function newPage(root, route = {}) {
-  let mode = route.mode === "import" ? "import" : "create", preset = "survival", extra = BASE, kind = "paper", picked = "grass", versions = [], versionError = "", run = 0, found = null, folder = "", alive = true;
+  let mode = route.mode === "import" ? "import" : "create", preset = "survival", extra = BASE, kind = "paper", picked = "grass", pickedFile = null, versions = [], versionError = "", run = 0, found = null, folder = "", alive = true;
   const page = el(html`<div style="display:contents">
     <div class="head"><div class="grow"><h1 class="title">New server</h1><p>Create one from scratch or bring in a server folder you already have.</p></div></div>
     <div class="row"><div class="seg"><button data-act="mode" data-k="create" aria-pressed="true">Create</button><button data-act="mode" data-k="import" aria-pressed="false">Import existing</button></div></div>
@@ -49,7 +48,7 @@ export function newPage(root, route = {}) {
       <section class="card"><h2>Server</h2><div class="body form">
         <label class="field"><span>Name</span><input class="input" name="name" maxlength="40" placeholder="survival-smp" required></label>
         <div class="field"><span>Minecraft version</span><select class="input" name="version" aria-label="Minecraft version"></select><label class="check"><input type="checkbox" name="snapshots"><small>Show snapshots and pre-releases</small></label></div>
-        <div class="field wide"><span>Icon</span>${iconPicker(picked)}</div>
+        <div class="field wide"><span>Icon</span>${iconPicker(picked, { server: false })}</div>
         ${memoryField(Math.min(state.settings.defaultMemoryMb || 4096, state.system.memoryMb || 4096))}
         <label class="field"><span>Port</span><input class="input" name="port" type="number" min="1024" max="65535" value="25565" required></label>
         <label class="field"><span>Player slots</span><input class="input" name="slots" type="number" min="1" max="1000" value="20" required></label>
@@ -124,7 +123,7 @@ export function newPage(root, route = {}) {
     const button = f.querySelector('[type="submit"]');
     button.disabled = true;
     const request = {
-      name: f.elements.name.value, kind, mcVersion: f.version.value, memoryMb: +f.memory.value, port: +f.port.value, icon: picked,
+      name: f.elements.name.value, kind, mcVersion: f.version.value, memoryMb: +f.memory.value, port: +f.port.value, icon: picked === "file" ? "grass" : picked,
       motd: f.motd.value, maxPlayers: +f.slots.value, onlineMode: f.online.checked, gamemode: f.gamemode.value,
       difficulty: f.difficulty.value, seed: f.seed.value, levelType: generation(f.level.value, f.version.value).levelType, acceptEula: true,
       jvmArgs: extra.jvmArgs,
@@ -137,6 +136,7 @@ export function newPage(root, route = {}) {
     };
     await attempt(async () => {
       const id = await invoke("create_server", { request });
+      if (picked === "file" && pickedFile) await invoke("server_icon_set", { id, data: pickedFile.data });
       location.hash = `#/server/${id}/overview`;
     });
     button.disabled = false;
@@ -174,11 +174,12 @@ export function newPage(root, route = {}) {
     const f = importForm;
     const request = {
       path: folder, name: f.elements.name.value, jar: f.jar.value, kind: f.kind.value, mcVersion: f.version.value,
-      memoryMb: +f.memory.value, icon: picked, acceptEula: !!f.eula?.checked,
+      memoryMb: +f.memory.value, icon: picked === "file" ? "grass" : picked, acceptEula: !!f.eula?.checked,
       sync: { pushOnStop: f.pushOnStop.checked, pullOnStart: f.pullOnStart.checked },
     };
     await attempt(async () => {
       const id = await invoke("import_server", { request });
+      if (picked === "file" && pickedFile) await invoke("server_icon_set", { id, data: pickedFile.data });
       location.hash = `#/server/${id}/overview`;
     });
   };
@@ -225,8 +226,17 @@ export function newPage(root, route = {}) {
       pressed("kind", kind);
       loadVersions();
     },
-    icon: (t) => {
-      picked = t.dataset.iconName;
+    icon: async (t) => {
+      const choice = t.dataset.iconName;
+      if (choice === "file") {
+        const file = await pickPicture();
+        if (!file) return;
+        pickedFile = file;
+        t.querySelector("span").replaceChildren("Local file", Object.assign(document.createElement("small"), { textContent: file.name }));
+      } else if (choice === "server" && !(await invoke("folder_icon", { path: folder }))) {
+        return toast("That folder has no server-icon.png", true);
+      }
+      picked = choice;
       t.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b === t));
     },
     browse: async () => {

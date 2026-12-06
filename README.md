@@ -142,7 +142,7 @@ Report suspicious behaviour or security concerns through [SECURITY.md](SECURITY.
 3. **Add content** - In **Content**, browse Modrinth or CurseForge, or add files and folders you already have.
 4. **Protect it** - Turn on crash recovery, schedules and scheduled backups in the server's **Options**.
 5. **Let friends join** - Open the server's **Public access** tab. A short setup guide picks port forwarding or playit.gg for you, and "Skip to settings" goes straight to the options.
-6. **Settings** - Themes, default memory, Java runtimes, the background service, log limits and updates.
+6. **Settings** - Pages for themes, default memory, Java runtimes, the background service, log limits and updates.
 
 | Tab | What it does |
 |-----|--------------|

@@ -3,7 +3,7 @@
 import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint } from "./core.js";
 import { THEMES, applyTheme, setTheme, onTheme } from "./theme.js";
 import { tooltips } from "./tooltips.js";
-import { motion, swapPage, reveal, dismiss, enter, still } from "./motion.js";
+import { motion, swapPage, reveal, dismiss, play, OUT, still } from "./motion.js";
 import { home } from "./pages/home.js";
 import { newPage } from "./pages/new.js";
 import { settingsPage } from "./pages/settings.js";
@@ -88,10 +88,8 @@ function mount(next) {
     else page = { home, new: newPage, settings: settingsPage }[route.name](fresh, route);
     paint(fresh);
   });
-  if (switching && !still()) {
-    enter(fresh, { y: 10 });
-    for (const id of ["sideHead", "sideNav"]) enter($(id), { x: -8, y: 0 });
-  }
+  // it slides in from slightly below but never starts invisible, so there is no empty frame
+  if (switching && !still()) play(fresh, [{ opacity: 0.6, translate: "0 8px" }, { opacity: 1, translate: "0 0" }], { duration: 180, easing: OUT });
   // a page change has to be noticed without sight: say it, retitle the window and move focus to it
   const s = route.name === "server" ? server(route.id) : null;
   const where = s ? `${s.name}, ${TABS.find((t) => t[0] === route.tab)[1]}` : LABELS[route.name];
@@ -112,12 +110,12 @@ function set(id, markup) {
 }
 
 function shell() {
-  set("railServers", html`${state.servers.map((s) => html`<a class="item ${route?.id === s.id ? "on" : ""} ${s.public?.stale ? "alert" : ""}" data-mk="${s.id}" href="#/server/${s.id}/overview" data-tip="${s.name}" data-sub="${STATUS[s.status]}" data-when="rail" data-pos="right"><canvas data-icon="${s.icon}"></canvas><span class="lbl">${s.name}</span><span class="dot" data-s="${s.status}" role="img" aria-label="${STATUS[s.status]}"></span></a>`)}`);
+  set("railServers", html`${state.servers.map((s) => html`<a class="item ${route?.id === s.id ? "on" : ""} ${s.public?.stale ? "alert" : ""}" data-mk="${s.id}" href="#/server/${s.id}/overview" data-tip="${s.name}" data-sub="${STATUS[s.status]}" data-when="rail" data-pos="right"><canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas><span class="lbl">${s.name}</span><span class="dot" data-s="${s.status}" role="img" aria-label="${STATUS[s.status]}"></span></a>`)}`);
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === route?.name));
   const s = route?.name === "server" ? server(route.id) : null;
   document.body.classList.toggle("no-side", !s);
   if (s) {
-    set("sideHead", html`<canvas data-icon="${s.icon}"></canvas><div><b>${s.name}</b><small>${s.kindLabel} ${s.mcVersion}</small></div>`);
+    set("sideHead", html`<canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas><div><b>${s.name}</b><small>${s.kindLabel} ${s.mcVersion}</small></div>`);
     set("sideNav", html`${TABS.map(([k, label, ic]) => html`<a class="item ${route.tab === k ? "on" : ""} ${k === "access" && s.public?.stale ? "alert" : ""}" data-mk="${k}" href="#/server/${s.id}/${k}" data-tip="${label}" data-when="side" data-pos="right" ${route.tab === k ? html`aria-current="page"` : ""}>${icon(ic)}<span class="lbl">${label}</span>${k === "access" && s.public?.stale ? html`<span class="sr-only"> (the address changed)</span>` : ""}</a>`)}`);
     const tab = TABS.find((t) => t[0] === route.tab)[1];
     set("crumb", html`<a href="#/">Servers</a>${icon("chev-r")}<a href="#/server/${s.id}/overview">${s.name}</a>${route.tab !== "overview" ? html`${icon("chev-r")}${route.player ? html`<a href="#/server/${s.id}/players">${tab}</a>${icon("chev-r")}${route.player}` : tab}` : ""}`);
@@ -169,7 +167,7 @@ function search() {
     hits = state.servers.filter((s) => `${s.name} ${s.kindLabel} ${s.mcVersion}`.toLowerCase().includes(n)).slice(0, 8);
     sel = Math.min(sel, Math.max(0, hits.length - 1));
     render(menu, hits.length
-      ? html`${hits.map((s, i) => html`<button type="button" data-mk="${s.id}" data-i="${i}" class="${i === sel ? "sel" : ""}"><canvas data-icon="${s.icon}"></canvas>${s.name}</button>`)}`
+      ? html`${hits.map((s, i) => html`<button type="button" data-mk="${s.id}" data-i="${i}" class="${i === sel ? "sel" : ""}"><canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas>${s.name}</button>`)}`
       : html`<div class="hd">No servers found</div>`);
     menu.classList.add("open");
   }

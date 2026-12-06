@@ -25,6 +25,14 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
   deletes. Import is also reachable from the upload button on the Your servers page.
 - The Minecraft version of an imported folder is detected from more places: the jar, the folders a
   server downloads, `logs/latest.log` and the world's `level.dat`. The interface says where it came from.
+- Server icons can come from a local file (PNG, JPEG, GIF including animated, WebP, BMP, ICO, TIFF and
+  more) or from the icon the Minecraft server itself uses (`server-icon.png`).
+- Once the playit agent is installed and linked, Adit starts it and creates the tunnel by itself, with a
+  full window progress message while playit hands out the address.
+- The SRV record card detects the domain's DNS provider when you check the record, and shows a tip that
+  fits it (for example keeping the proxy off on Cloudflare).
+- The last step of the Public access guide lists `localhost:<port>` for joining from the same PC.
+- Settings is split into pages (Appearance, Servers, Background service, Updates and about, Integrations).
 - Keyboard and screen reader improvements: skip link, focus and announcements on page changes, a
   focus trap in dialogs, labelled status indicators and progress bars, and an alert role on errors.
 
@@ -59,6 +67,13 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
 
 ### Fixed
 
+- Unlinking playit now clears the playit address that the Overview still showed, and stale agents left by
+  an earlier run are ended before a new one starts.
+- Switching servers no longer flashes black, and the playit tunnel no longer flickers between "create a
+  tunnel" and its address.
+- Public addresses on the Overview stay on one line, and problems on the Public access page appear as
+  notifications instead of inline messages.
+- The default window is larger.
 - The playit agent now gets a named pipe path, so it starts on Windows.
 - A new playit tunnel no longer reports failure while playit is still handing out its address. Adit keeps
   looking every couple of seconds and does not create it twice.

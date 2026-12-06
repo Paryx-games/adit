@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, modal, dialog, toast, gb, ICONS, banners, bannerActions, powerActions } from "../core.js";
+import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, modal, dialog, toast, gb, iconPicker, pickPicture, refreshIcon, banners, bannerActions, powerActions } from "../core.js";
 
 // settings shown with friendly controls; anything else is in the full list below
 const FIELDS = [
@@ -59,7 +59,7 @@ export function optionsPage(root, id) {
       <section class="card"><h2>General</h2><div class="body form">
         <label class="field"><span>Name</span><input class="input" data-key="name" value="${s.name}" maxlength="40"></label>
         <label class="field"><span>Public address</span><input class="input" data-key="publicAddress" value="${s.publicAddress}" placeholder="play.example.net"><small>Shown on the overview for sharing. Port forwarding is set up on your router.</small></label>
-        <div class="field wide"><span>Icon</span><div class="iconpick">${ICONS.map((i) => html`<button data-act="icon" data-icon-name="${i}" aria-pressed="${i === s.icon}" aria-label="${i}"><canvas data-icon="${i}"></canvas></button>`)}</div></div>
+        <div class="field wide"><span>Icon</span>${iconPicker(s.icon, { sid: id })}</div>
         <div class="wide">
           ${[["autoStart", "Start with the service", "Starts this server whenever the Adit service starts, which is when you sign in if that is switched on in Settings."], ["monitoring", "Live monitoring", "TPS and player locations over RCON, protected by a random password. Applies on the next start."]].map(([k, l, h]) => html`<div class="setting"><div><b>${l}</b><small>${h}</small></div><label class="switch"><input type="checkbox" data-key="${k}" aria-label="${l}" ${s[k] ? "checked" : ""}><i></i></label></div>`)}
         </div></div></section>
@@ -291,9 +291,20 @@ export function optionsPage(root, id) {
   actions(page, {
     ...bannerActions,
     kill: powerActions.kill,
-    icon: (t) => {
-      page.querySelectorAll(".iconpick button").forEach((b) => b.setAttribute("aria-pressed", b === t));
+    icon: async (t) => {
       const v = t.dataset.iconName;
+      if (v === "file") {
+        const file = await pickPicture();
+        if (!file) return;
+        if (!(await attempt(() => invoke("server_icon_set", { id, data: file.data }), "Icon changed"))) return;
+        refreshIcon(id);
+        delete changedServer.icon;
+        bar();
+        page.querySelectorAll(".iconpick button").forEach((b) => b.setAttribute("aria-pressed", b === t));
+        return;
+      }
+      if (v === "server" && !(await invoke("folder_icon", { path: server(id).dir }))) return toast("This server has no server-icon.png yet. Start it once, or add one in Files.", true);
+      page.querySelectorAll(".iconpick button").forEach((b) => b.setAttribute("aria-pressed", b === t));
       v === server(id).icon ? delete changedServer.icon : (changedServer.icon = v);
       bar();
     },

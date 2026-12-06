@@ -20,6 +20,7 @@ mod detect;
 mod discover;
 mod download;
 mod files;
+mod icons;
 mod inspect;
 mod java;
 mod job;

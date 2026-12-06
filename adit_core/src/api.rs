@@ -4,8 +4,8 @@ use crate::config::{Kind, Settings};
 use crate::core::{Core, Line, Sample};
 use crate::util::{Ctx, R};
 use crate::{
-    assets, autostart, backups, content, curseforge, discover, files, inspect, java, manage, net,
-    players, playit, props, providers, runtime, skins, srv, sync, update, worlds,
+    assets, autostart, backups, content, curseforge, discover, files, icons, inspect, java, manage,
+    net, players, playit, props, providers, runtime, skins, srv, sync, update, worlds,
 };
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
@@ -195,6 +195,13 @@ pub async fn call(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
         "playit_unlink" => playit::unlink(core).and_then(|()| done()),
         "playit_refresh" => out(playit::refresh_now(core).await),
         "playit_tunnel" => out(playit::create_tunnel(core, &id()?).await),
+        "folder_icon" => out(Ok(icons::read_folder(std::path::Path::new(
+            &a.get::<String>("path")?,
+        )))),
+        "server_icon" => out(icons::read(core, &id()?)),
+        "server_icon_set" => out(icons::set_file(core, &id()?, &a.get::<String>("data")?)),
+        "icon_convert" => out(icons::convert(&a.get::<String>("data")?)),
+        "dns_provider" => out(srv::provider(core, &a.get::<String>("domain")?).await),
         "srv_check" => {
             let (domain, host, port) = (
                 a.get::<String>("domain")?,
