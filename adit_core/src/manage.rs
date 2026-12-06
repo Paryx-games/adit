@@ -1,14 +1,12 @@
 //! Creating, importing, updating and removing servers.
 
-use crate::config::{BackupPlan, Kind, Recovery, Schedule, Server, Upnp};
+use crate::config::{BackupPlan, Kind, Origin, Recovery, Schedule, Server, SyncPlan, Upnp};
 use crate::core::{Busy, Core, Status};
 use crate::download::{self};
 use crate::util::{new_id, now_ms, valid_file_name, Ctx, R};
-use crate::{props, providers, runtime};
-use regex::Regex;
+use crate::{detect, props, providers, runtime, sync};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -176,6 +174,7 @@ pub async fn create(core: &Arc<Core>, req: NewServer) -> R<String> {
         schedules: Vec::new(),
         monitoring: true,
         imported: false,
+        origin: None,
         installed: false,
         created_at: now_ms(),
         backups: BackupPlan::default(),
@@ -191,6 +190,10 @@ pub async fn create(core: &Arc<Core>, req: NewServer) -> R<String> {
 /// Downloads the server software in the background. Safe to call again after a failure.
 pub fn spawn_install(core: &Arc<Core>, id: &str) -> R<()> {
     let server = core.server(id)?;
+    // an imported server has nothing to download, only files left to copy
+    if server.origin.is_some() && !server.installed {
+        return spawn_copy(core, id, props::eula_accepted(&server.dir));
+    }
     let busy = Busy::begin(core, id, "Installing")?;
     let core = core.clone();
     tokio::spawn(async move {
@@ -280,25 +283,10 @@ pub struct Found {
     pub jar: String,
     pub kind: Kind,
     pub mc_version: String,
+    /// Where the version was read from, or empty when it could not be worked out.
+    pub mc_version_source: String,
     pub port: u16,
     pub eula: bool,
-}
-
-/// The game version an official server jar records about itself.
-fn jar_version(jar: &Path) -> Option<String> {
-    let file = std::fs::File::open(jar).ok()?;
-    let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
-    let mut text = Vec::new();
-    zip.by_name("version.json")
-        .ok()?
-        .take(65_536)
-        .read_to_end(&mut text)
-        .ok()?;
-    let info: serde_json::Value = serde_json::from_slice(&text).ok()?;
-    info["id"]
-        .as_str()
-        .filter(|v| v.len() <= 40)
-        .map(str::to_string)
 }
 
 /// Guesses what an existing server folder contains.
@@ -369,23 +357,7 @@ pub fn inspect(dir: &Path) -> R<Found> {
     } else {
         Kind::Custom
     };
-    let version_re =
-        Regex::new(r"(?:^|[^\d.])(1\.\d{1,2}(?:\.\d{1,2})?|2[6-9]\.\d(?:\.\d{1,2})?)(?:[^\d]|$)")
-            .ctx("Bad pattern")?;
-    let history = std::fs::read_to_string(dir.join("version_history.json")).unwrap_or_default();
-    let history = history.split("MC: ").nth(1).unwrap_or("");
-    // NeoForge folders are named after the loader version, which encodes the game version
-    let neo = jar
-        .strip_prefix("@libraries/net/neoforged/neoforge/")
-        .and_then(|rest| rest.split('/').next())
-        .and_then(providers::neoforge_mc);
-    let mc_version = neo.unwrap_or_else(|| {
-        [history, jar.as_str()]
-            .iter()
-            .find_map(|s| version_re.captures(s).map(|c| c[1].to_string()))
-            .or_else(|| jar_version(&dir.join(JAR)))
-            .unwrap_or_default()
-    });
+    let detected = detect::detect(dir, &jar);
     Ok(Found {
         name: dir.file_name().map_or("server".into(), |n| {
             n.to_string_lossy().chars().take(40).collect()
@@ -393,7 +365,11 @@ pub fn inspect(dir: &Path) -> R<Found> {
         jars,
         jar,
         kind,
-        mc_version,
+        mc_version: detected
+            .as_ref()
+            .map(|d| d.version.clone())
+            .unwrap_or_default(),
+        mc_version_source: detected.map(|d| d.source).unwrap_or_default(),
         port: props::port(dir),
         eula: props::eula_accepted(dir),
     })
@@ -410,20 +386,34 @@ pub struct Import {
     pub memory_mb: u32,
     pub icon: String,
     pub accept_eula: bool,
+    #[serde(default)]
+    pub sync: SyncPlan,
 }
 
+/// Copies an existing server folder into Adit's own server folder and manages the copy, so the
+/// original is never touched unless a sync is asked for.
 pub async fn import(core: &Arc<Core>, req: Import) -> R<String> {
-    let dir = PathBuf::from(&req.path);
-    let found = inspect(&dir)?;
+    let source = PathBuf::from(&req.path);
+    let found = inspect(&source)?;
     if !found.jars.contains(&req.jar) {
         return Err("Pick a jar from the folder".into());
     }
-    let real = dir.canonicalize().ctx("Could not resolve folder")?;
-    if core
-        .servers()
-        .iter()
-        .any(|s| s.dir.canonicalize().is_ok_and(|d| d == real))
-    {
+    let real = source.canonicalize().ctx("Could not resolve folder")?;
+    let root = core.servers_dir();
+    std::fs::create_dir_all(&root).ctx("Could not create the servers folder")?;
+    let root_real = root
+        .canonicalize()
+        .ctx("Could not resolve the servers folder")?;
+    // copying a folder into itself would never finish
+    if real.starts_with(&root_real) || root_real.starts_with(&real) {
+        return Err("Pick a folder outside Adit's own servers folder".into());
+    }
+    if core.servers().iter().any(|s| {
+        s.dir.canonicalize().is_ok_and(|d| d == real)
+            || s.origin
+                .as_ref()
+                .is_some_and(|o| o.path.canonicalize().is_ok_and(|p| p == real))
+    }) {
         return Err("That folder is already in the panel".into());
     }
     let version = req.mc_version.trim().to_string();
@@ -434,9 +424,11 @@ pub async fn import(core: &Arc<Core>, req: Import) -> R<String> {
             .await
             .unwrap_or(21)
     };
+    let name = check_name(&req.name)?;
+    let dir = folder_for(&root, &name);
     let server = Server {
         id: new_id(),
-        name: check_name(&req.name)?,
+        name,
         kind: req.kind,
         mc_version: if version.is_empty() {
             "unknown".into()
@@ -444,7 +436,7 @@ pub async fn import(core: &Arc<Core>, req: Import) -> R<String> {
             version
         },
         build: String::new(),
-        dir: dir.clone(),
+        dir,
         jar: req.jar,
         java_major,
         java_path: String::new(),
@@ -459,19 +451,59 @@ pub async fn import(core: &Arc<Core>, req: Import) -> R<String> {
         schedules: Vec::new(),
         monitoring: true,
         imported: true,
-        installed: true,
+        origin: Some(Origin {
+            path: source,
+            sync: req.sync,
+            ..Origin::default()
+        }),
+        installed: false,
         created_at: now_ms(),
         backups: BackupPlan::default(),
     };
-    if req.accept_eula {
-        props::write_eula(&dir)?;
-    }
     let id = server.id.clone();
     core.edit(|s| {
         s.servers.push(server);
         Ok(())
     })?;
+    spawn_copy(core, &id, req.accept_eula)?;
     Ok(id)
+}
+
+/// Copies the original folder in the background. Safe to call again after a failure, which only
+/// copies what is still missing.
+fn spawn_copy(core: &Arc<Core>, id: &str, accept_eula: bool) -> R<()> {
+    let server = core.server(id)?;
+    let origin = server
+        .origin
+        .clone()
+        .ok_or("This server was not imported")?;
+    let busy = Busy::begin(core, id, "Copying server files")?;
+    let core = core.clone();
+    tokio::spawn(async move {
+        let id = server.id.clone();
+        core.log(&id, "you", format!("Copying {}", origin.path.display()));
+        let done = sync::copy_in(origin.path, server.dir.clone(), busy).await;
+        let result = done.and_then(|report| {
+            if accept_eula {
+                props::write_eula(&server.dir)?;
+            }
+            core.edit_server(&id, |s| s.installed = true)?;
+            Ok(report)
+        });
+        match result {
+            Ok(report) => core.log(
+                &id,
+                "you",
+                format!("Copied {} files. Ready to start", report.copied),
+            ),
+            Err(e) => {
+                core.live(&id, |l| l.error = Some(e.clone()));
+                core.log(&id, "err", format!("Copy failed: {e}"));
+            }
+        }
+        core.changed();
+    });
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -492,6 +524,7 @@ pub struct Patch {
     pub monitoring: Option<bool>,
     pub jar: Option<String>,
     pub backups: Option<BackupPlan>,
+    pub sync: Option<SyncPlan>,
 }
 
 pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
@@ -570,6 +603,11 @@ pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
         }
         if let Some(v) = p.jar {
             s.jar = v;
+        }
+        if let Some(v) = p.sync {
+            if let Some(origin) = s.origin.as_mut() {
+                origin.sync = v;
+            }
         }
         if let Some(mut v) = p.backups {
             v.keep = v.keep.clamp(1, 100);

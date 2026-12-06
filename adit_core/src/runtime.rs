@@ -208,6 +208,8 @@ pub async fn start(core: &Arc<Core>, id: &str) -> R<()> {
         return Err("This server has not finished installing".into());
     }
     let mut busy = Busy::begin(core, id, "Preparing to start")?;
+    // a start that cannot proceed is still a fine moment to pick up edits made in the original folder
+    crate::sync::pull_before_start(core, id, &mut busy).await;
     // reserve the slot before the first await so a double click cannot launch twice
     let run = core.live(id, |l| {
         if l.status != Status::Stopped {
@@ -369,6 +371,9 @@ fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
     match (failed, error) {
         (true, Some(e)) => core.log(id, "err", e),
         _ => core.log(id, "you", "Server stopped"),
+    }
+    if !failed {
+        crate::sync::push_after_stop(core, id);
     }
     core.players_changed(id);
     core.changed();

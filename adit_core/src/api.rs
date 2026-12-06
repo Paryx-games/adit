@@ -5,7 +5,7 @@ use crate::core::{Core, Line, Sample};
 use crate::util::{Ctx, R};
 use crate::{
     assets, autostart, backups, content, curseforge, discover, files, inspect, java, manage, net,
-    players, props, providers, runtime, skins, update, worlds,
+    players, props, providers, runtime, skins, sync, update, worlds,
 };
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
@@ -180,6 +180,7 @@ pub async fn call(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
             out(blocking(move || manage::inspect(Path::new(&path))).await)
         }
         "import_server" => out(manage::import(core, a.get("request")?).await),
+        "sync_now" => out(sync::run(core, &id()?, a.get("direction")?).await),
         "update_server" => manage::update(core, &id()?, a.get("patch")?).and_then(|()| done()),
         "change_version" => manage::change_version(core, &id()?, &a.get::<String>("version")?)
             .await

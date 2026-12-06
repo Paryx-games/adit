@@ -33,6 +33,39 @@ impl Kind {
     }
 }
 
+/// When Adit copies files between an imported server and the folder it came from.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SyncPlan {
+    /// Copy changes back to the original folder after the server stops cleanly.
+    pub push_on_stop: bool,
+    /// Copy changes from the original folder just before the server starts.
+    pub pull_on_start: bool,
+}
+
+/// Where an imported server was copied from. Adit never changes this folder unless a sync is asked for.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Origin {
+    pub path: PathBuf,
+    pub sync: SyncPlan,
+    /// Milliseconds since the epoch of the last finished sync, or 0.
+    pub last_sync: i64,
+    /// What the last sync did, or why it failed.
+    pub last_result: String,
+}
+
+impl Default for Origin {
+    fn default() -> Self {
+        Self {
+            path: PathBuf::new(),
+            sync: SyncPlan::default(),
+            last_sync: 0,
+            last_result: String::new(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct BackupPlan {
@@ -234,6 +267,9 @@ pub struct Server {
     pub monitoring: bool,
     #[serde(default)]
     pub imported: bool,
+    /// The folder an imported server was copied from. Absent for servers made by Adit.
+    #[serde(default)]
+    pub origin: Option<Origin>,
     /// False while the first download is running or after it failed.
     #[serde(default = "yes")]
     pub installed: bool,
