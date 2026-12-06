@@ -24,7 +24,7 @@ const AIKAR = "-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200
 
 export function optionsPage(root, id) {
   let props = {}, javas = [], versions = null, alive = true;
-  const changedProps = {}, changedServer = {}, changedRec = {}, changedUpnp = {};
+  const changedProps = {}, changedServer = {}, changedRec = {}, changedUpnp = {}, changedSync = {};
   const s0 = server(id);
   const page = el(html`<div style="display:contents">
     <div class="ob-banners" style="display:contents"></div>
@@ -34,7 +34,7 @@ export function optionsPage(root, id) {
   </div>`);
   root.appendChild(page);
   const q = (s) => page.querySelector(s);
-  const dirty = () => Object.keys(changedProps).length + Object.keys(changedServer).length + Object.keys(changedRec).length + Object.keys(changedUpnp).length > 0;
+  const dirty = () => Object.keys(changedProps).length + Object.keys(changedServer).length + Object.keys(changedRec).length + Object.keys(changedUpnp).length + Object.keys(changedSync).length > 0;
 
   function bar() {
     q(".savebar").hidden = !dirty();
@@ -63,6 +63,14 @@ export function optionsPage(root, id) {
         <div class="wide">
           ${[["autoStart", "Start with the service", "Starts this server whenever the Adit service starts, which is when you sign in if that is switched on in Settings."], ["monitoring", "Live monitoring", "TPS and player locations over RCON, protected by a random password. Applies on the next start."]].map(([k, l, h]) => html`<div class="setting"><div><b>${l}</b><small>${h}</small></div><label class="switch"><input type="checkbox" data-key="${k}" aria-label="${l}" ${s[k] ? "checked" : ""}><i></i></label></div>`)}
         </div></div></section>
+
+      ${s.origin ? html`<section class="card"><h2>Original folder <span class="chip">${icon("folder")}Imported from this PC</span></h2><div class="body form">
+        <p class="muted wide">Adit runs its own copy of this server. The folder it was imported from, <b class="mono">${s.origin.path}</b>, is left alone unless you sync. A sync only adds or replaces newer files and never deletes anything.</p>
+        <div class="setting wide"><div><b>Copy changes back after the server stops</b><small>Runs after a clean stop, not after a crash, so a damaged world is not copied over the original.</small></div><label class="switch"><input type="checkbox" data-sync="pushOnStop" aria-label="Copy changes back after the server stops" ${s.origin.sync.pushOnStop ? "checked" : ""}><i></i></label></div>
+        <div class="setting wide"><div><b>Pick up changes before the server starts</b><small>Copies files that are newer in the original folder, for example after editing it by hand. Stop anything running there first.</small></div><label class="switch"><input type="checkbox" data-sync="pullOnStart" aria-label="Pick up changes before the server starts" ${s.origin.sync.pullOnStart ? "checked" : ""}><i></i></label></div>
+        <div class="row wide"><button class="btn" data-act="syncPull" ${s.status !== "stopped" || s.task ? "disabled" : ""}>${icon("download")}Update from original</button><button class="btn" data-act="syncPush" ${s.status !== "stopped" || s.task ? "disabled" : ""}>${icon("upload")}Copy to original</button></div>
+        <p class="muted wide" role="status">${s.origin.lastResult ? html`${s.origin.lastResult}${s.origin.lastSync ? html` · ${new Date(s.origin.lastSync).toLocaleString()}` : ""}` : "Not synced yet."}</p>
+      </div></section>` : ""}
 
       <section class="card"><h2>Crash recovery</h2><div class="body form">
         <div class="setting wide"><div><b>Restart after a crash</b><small>Starts the server again when it stops without being asked to. Stopping it yourself never restarts it.</small></div><label class="switch"><input type="checkbox" data-rec="enabled" aria-label="Restart after a crash" ${s.recovery.enabled ? "checked" : ""}><i></i></label></div>
@@ -110,7 +118,7 @@ export function optionsPage(root, id) {
 
       <section class="card danger-zone"><h2>Danger zone</h2><div class="body">
         <div class="setting"><div><b>Force kill</b><small>Ends a frozen server without saving.</small></div><button class="btn sm stop" data-act="kill" data-id="${id}" ${s.status === "stopped" ? "disabled" : ""}>Force kill</button></div>
-        <div class="setting"><div><b>Remove server</b><small>${s.imported ? "Takes it out of Adit. You choose whether the files stay." : "Deletes this server. Files go to the Recycle Bin."}</small></div><button class="btn sm danger" data-act="delete" ${s.status !== "stopped" ? "disabled" : ""}>${icon("trash")}Remove</button></div>
+        <div class="setting"><div><b>Remove server</b><small>${s.origin ? "Removes this server from Adit. The original folder it was imported from is never touched." : s.imported ? "Takes it out of Adit. You choose whether the files stay." : "Deletes this server. Files go to the Recycle Bin."}</small></div><button class="btn sm danger" data-act="delete" ${s.status !== "stopped" ? "disabled" : ""}>${icon("trash")}Remove</button></div>
       </div></section>`);
     loadVersions();
     schedules();
@@ -252,6 +260,9 @@ export function optionsPage(root, id) {
       const target = t.dataset.rec ? changedRec : changedUpnp;
       const v = t.type === "checkbox" ? t.checked : +t.value;
       v === server(id)[group][key] ? delete target[key] : (target[key] = v);
+    } else if (t.dataset.sync) {
+      const key = t.dataset.sync;
+      t.checked === server(id).origin.sync[key] ? delete changedSync[key] : (changedSync[key] = t.checked);
     } else if (t.dataset.sched) {
       const list = (server(id).schedules || []).map((x) => (x.id === t.dataset.sched ? { ...x, enabled: t.checked } : x));
       saveSchedules(list);
@@ -277,6 +288,7 @@ export function optionsPage(root, id) {
     for (const k in changedServer) delete changedServer[k];
     for (const k in changedRec) delete changedRec[k];
     for (const k in changedUpnp) delete changedUpnp[k];
+    for (const k in changedSync) delete changedSync[k];
     body();
     bar();
   }
@@ -286,6 +298,7 @@ export function optionsPage(root, id) {
       const patch = { ...changedServer };
       if (Object.keys(changedRec).length) patch.recovery = { ...server(id).recovery, ...changedRec };
       if (Object.keys(changedUpnp).length) patch.upnp = { ...server(id).upnp, ...changedUpnp };
+      if (Object.keys(changedSync).length) patch.sync = { ...server(id).origin.sync, ...changedSync };
       if (Object.keys(patch).length) await invoke("update_server", { id, patch });
       if (Object.keys(changedProps).length) await invoke("set_properties", { id, changes: changedProps });
     }, "Saved");
@@ -321,6 +334,16 @@ export function optionsPage(root, id) {
       t.textContent = box.hidden ? "Show" : "Hide";
       if (!box.hidden) allProps();
     },
+    syncPull: async () => {
+      if (!(await confirm("Update from the original folder", "Files that are newer in the original folder replace Adit's copy. Nothing is deleted.", "Update"))) return;
+      await attempt(() => invoke("sync_now", { id, direction: "pull" }), "Updated from the original folder");
+      if (!dirty()) body();
+    },
+    syncPush: async () => {
+      if (!(await confirm("Copy to the original folder", "Files that are newer in Adit's copy replace the ones in the original folder. Nothing is deleted. Stop anything running from that folder first.", "Copy"))) return;
+      await attempt(() => invoke("sync_now", { id, direction: "push" }), "Copied to the original folder");
+      if (!dirty()) body();
+    },
     reset: load,
     save,
     addSchedule: () => editSchedule(null),
@@ -349,7 +372,7 @@ export function optionsPage(root, id) {
       const choice = await modal({
         title: `Remove ${s.name}`,
         body: html`<p>Type the server name to confirm.</p><input class="input" name="n" autocomplete="off" aria-label="Server name">
-          <label class="check" style="margin-top:12px"><input type="checkbox" name="files" ${s.imported ? "" : "checked"}><span><b>Also delete files and backups</b><small>They are moved to the Recycle Bin.</small></span></label>`,
+          <label class="check" style="margin-top:12px"><input type="checkbox" name="files" ${s.imported && !s.origin ? "" : "checked"}><span><b>Also delete files and backups</b><small>${s.origin ? "Adit's copy goes to the Recycle Bin. The original folder stays." : "They are moved to the Recycle Bin."}</small></span></label>`,
         buttons: [{ label: "Cancel", value: null }, { label: "Remove", cls: "danger", submit: true, value: (n) => {
           if (n.querySelector("[name=n]").value.trim() !== s.name) { toast("The name does not match", true); return undefined; }
           return { deleteFiles: n.querySelector("[name=files]").checked };
@@ -360,6 +383,7 @@ export function optionsPage(root, id) {
       for (const k in changedServer) delete changedServer[k];
       for (const k in changedRec) delete changedRec[k];
       for (const k in changedUpnp) delete changedUpnp[k];
+      for (const k in changedSync) delete changedSync[k];
       if (await attempt(() => invoke("delete_server", { id, deleteFiles: choice.deleteFiles }), "Server removed")) location.hash = "#/";
     },
   });

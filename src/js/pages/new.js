@@ -38,10 +38,10 @@ const memoryField = (value) => {
 
 const eulaField = html`<label class="check wide"><input type="checkbox" name="eula"><span><b>I agree to the Minecraft EULA</b><small>Required by Mojang to run a server. <a class="link" data-url="${EULA_URL}">Read it</a></small></span></label>`;
 
-export function newPage(root) {
-  let mode = "create", preset = "survival", extra = BASE, kind = "paper", picked = "grass", versions = [], versionError = "", run = 0, found = null, folder = "", alive = true;
+export function newPage(root, route = {}) {
+  let mode = route.mode === "import" ? "import" : "create", preset = "survival", extra = BASE, kind = "paper", picked = "grass", versions = [], versionError = "", run = 0, found = null, folder = "", alive = true;
   const page = el(html`<div style="display:contents">
-    <div class="head"><div class="grow"><h1 class="title">New server</h1><p>Create one from scratch or add a folder you already have.</p></div></div>
+    <div class="head"><div class="grow"><h1 class="title">New server</h1><p>Create one from scratch or bring in a server folder you already have.</p></div></div>
     <div class="row"><div class="seg"><button data-act="mode" data-k="create" aria-pressed="true">Create</button><button data-act="mode" data-k="import" aria-pressed="false">Import existing</button></div></div>
     <form class="nw-create" style="display:contents" autocomplete="off">
       <section class="card"><h2>Preset <small>Fills in the settings below. Change anything afterwards.</small></h2><div class="body"><div class="picks">${PRESETS.map(([k, l, d]) => html`<button type="button" class="pick" data-act="preset" data-k="${k}" aria-pressed="${k === preset}"><b>${l}</b><small>${d}</small></button>`)}</div></div></section>
@@ -69,7 +69,7 @@ export function newPage(root) {
     </form>
     <div class="nw-import" style="display:none">
       <section class="card"><h2>Server folder</h2><div class="body"><div class="row"><input class="input grow nw-path" placeholder="Folder containing the server jar" aria-label="Server folder" spellcheck="false" style="width:auto"><button class="btn" data-act="browse">${icon("folder")}Browse</button><button class="btn" data-act="scan">Scan</button></div>
-      <p class="muted" style="margin-top:10px">Files stay where they are. Stop the server if something else is running it.</p></div></section>
+      <p class="muted" style="margin-top:10px">Adit copies this folder into its own servers folder and runs the copy, so the original stays exactly as it is. Stop the server first if something else is running it, so the copy is complete.</p></div></section>
       <form class="nw-form" style="display:contents" autocomplete="off"></form>
     </div>
   </div>`);
@@ -149,12 +149,17 @@ export function newPage(root) {
       <label class="field"><span>Name</span><input class="input" name="name" maxlength="40" value="${found.name}" required></label>
       <label class="field"><span>Server jar</span><select class="input" name="jar">${found.jars.map((j) => html`<option ${j === found.jar ? "selected" : ""}>${j}</option>`)}</select></label>
       <label class="field"><span>Software</span><select class="input" name="kind">${IMPORT_TYPES.map(([k, l]) => html`<option value="${k}" ${k === found.kind ? "selected" : ""}>${l}</option>`)}</select></label>
-      <label class="field"><span>Minecraft version</span><input class="input" name="version" value="${found.mcVersion}" placeholder="1.21.4"><small>Picks the right Java and filters Modrinth.</small></label>
+      <label class="field"><span>Minecraft version</span><input class="input" name="version" value="${found.mcVersion}" placeholder="1.21.4"><small>${found.mcVersion ? `Detected from ${found.mcVersionSource}. Picks the right Java and filters Modrinth.` : "Could not be worked out from the folder. Enter it so Adit picks the right Java."}</small></label>
       <div class="field wide"><span>Icon</span>${iconPicker(picked)}</div>
       ${memoryField(Math.min(state.settings.defaultMemoryMb || 4096, state.system.memoryMb || 4096))}
       ${found.eula ? "" : eulaField}
     </div></section>
-    <div class="row" style="justify-content:flex-end"><button class="btn go" type="submit">${icon("plus")}Add server</button></div>`);
+    <section class="card"><h2>Keep the original in step <span class="chip">${icon("folder")}Imported from this PC</span></h2><div class="body">
+      <p class="muted" style="margin-bottom:10px">Optional. You can change these later in the server's options, or sync by hand. A sync only adds or replaces newer files and never deletes anything.</p>
+      <label class="check"><input type="checkbox" name="pushOnStop"><span><b>Copy changes back after the server stops</b><small>Only after a clean stop, never after a crash.</small></span></label>
+      <label class="check"><input type="checkbox" name="pullOnStart"><span><b>Pick up changes before the server starts</b><small>Copies files that are newer in the original folder.</small></span></label>
+    </div></section>
+    <div class="row" style="justify-content:flex-end"><button class="btn go" type="submit">${icon("download")}Copy and add server</button></div>`);
   }
   async function scan() {
     folder = q(".nw-path").value.trim();
@@ -170,6 +175,7 @@ export function newPage(root) {
     const request = {
       path: folder, name: f.elements.name.value, jar: f.jar.value, kind: f.kind.value, mcVersion: f.version.value,
       memoryMb: +f.memory.value, icon: picked, acceptEula: !!f.eula?.checked,
+      sync: { pushOnStop: f.pushOnStop.checked, pullOnStart: f.pullOnStart.checked },
     };
     await attempt(async () => {
       const id = await invoke("import_server", { request });
@@ -202,15 +208,18 @@ export function newPage(root) {
     } else drawWorlds();
   }
 
+  function setMode(next, animate) {
+    mode = next;
+    page.querySelectorAll('[data-act="mode"]').forEach((b) => b.setAttribute("aria-pressed", b.dataset.k === mode));
+    create.style.display = mode === "create" ? "contents" : "none";
+    q(".nw-import").style.display = mode === "import" ? "contents" : "none";
+    if (animate) enterBlocks(mode === "create" ? create : q(".nw-import"));
+  }
+  setMode(mode, false);
+
   actions(page, {
     preset: (t) => applyPreset(t.dataset.k),
-    mode: (t) => {
-      mode = t.dataset.k;
-      page.querySelectorAll(".seg button").forEach((b) => b.setAttribute("aria-pressed", b === t));
-      create.style.display = mode === "create" ? "contents" : "none";
-      q(".nw-import").style.display = mode === "import" ? "contents" : "none";
-      enterBlocks(mode === "create" ? create : q(".nw-import"));
-    },
+    mode: (t) => setMode(t.dataset.k, true),
     kind: (t) => {
       kind = t.dataset.k;
       pressed("kind", kind);

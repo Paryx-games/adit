@@ -3,7 +3,8 @@ import { html, icon, el, render, actions, state, gb, STATUS, powerButtons, power
 export function home(root) {
   const page = el(html`<div style="display:contents">
     <div class="head"><div class="grow"><h1 class="title">Your servers</h1><p class="hm-sub"></p></div>
-      <a class="btn go" href="#/new" style="text-decoration:none">${icon("plus")}New server</a></div>
+      <div class="row"><a class="btn icon" href="#/new/import" style="text-decoration:none" aria-label="Import server" data-tip="Import server" data-sub="Copy a server folder from this PC into Adit">${icon("upload")}</a>
+      <a class="btn go" href="#/new" style="text-decoration:none">${icon("plus")}New server</a></div></div>
     <section class="stats hm-stats"></section>
     <div class="hm-list"></div>
   </div>`);
@@ -32,11 +33,11 @@ export function home(root) {
     const markup = String(state.servers.length
       ? html`<div class="grid">${state.servers.map((s) => html`<article class="card scard" data-mk="${s.id}">
           <a href="#/server/${s.id}/overview"><canvas data-icon="${s.icon}"></canvas><div><b>${s.name}</b><span class="muted">${s.kindLabel} ${s.mcVersion} · port ${s.port}</span></div></a>
-          <div class="chips" style="margin:0"><span class="chip status" data-swap data-s="${s.status}">${STATUS[s.status]}</span><span class="chip">${icon("users")}${s.players.length} / ${s.maxPlayers}</span>
+          <div class="chips" style="margin:0"><span class="chip status" data-swap data-s="${s.status}">${STATUS[s.status]}</span>${s.origin ? html`<span class="chip" data-tip="Imported from this PC" data-sub="${s.origin.path}">${icon("folder")}Imported</span>` : ""}<span class="chip">${icon("users")}${s.players.length} / ${s.maxPlayers}</span>
           ${s.task ? html`<span class="chip">${s.task.label}${s.task.progress != null ? ` ${Math.round(s.task.progress * 100)}%` : ""}</span>` : ""}${s.error ? html`<span class="chip" style="color:var(--red)" data-tip="${s.error}">${icon("alert")}Problem</span>` : ""}</div>
           <div class="actions">${!s.installed && !s.task ? html`<button class="btn sm go" data-act="retry" data-id="${s.id}">Retry install</button>` : powerButtons(s, true)}</div>
         </article>`)}</div>`
-      : html`<section class="card hero-empty"><canvas data-icon="grass"></canvas><h1 class="title">Create your first server</h1><p class="muted">Adit downloads the server software and Java for you, or manages a folder you already have.</p><a class="btn go" href="#/new" style="text-decoration:none">${icon("plus")}New server</a></section>`);
+      : html`<section class="card hero-empty"><canvas data-icon="grass"></canvas><h1 class="title">Create your first server</h1><p class="muted">Adit downloads the server software and Java for you, or copies a folder you already have.</p><div class="row" style="justify-content:center"><a class="btn go" href="#/new" style="text-decoration:none">${icon("plus")}New server</a><a class="btn" href="#/new/import" style="text-decoration:none">${icon("upload")}Import server</a></div></section>`);
     if (markup !== last) render(q(".hm-list"), (last = markup));
   }
 

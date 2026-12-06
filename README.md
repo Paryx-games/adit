@@ -44,7 +44,7 @@ The release build writes `target/release/adit.exe` and an installer in
 | Tab      | Features |
 |----------|----------|
 | Home     | All servers with status, totals, quick start and stop |
-| New      | Create Paper, Vanilla, Fabric, Purpur, NeoForge, Forge or Quilt servers from presets, or import an existing folder |
+| New      | Create Paper, Vanilla, Fabric, Purpur, NeoForge, Forge or Quilt servers from presets, or import an existing folder (copied into Adit, with optional sync back to the original) |
 | Overview | Live players, TPS, memory, CPU, console, performance chart, addresses, backups |
 | Console  | Full log, filtering, command history, Tab completion |
 | Players  | Online players, whitelist, operators, bans; works while the server is offline too |
@@ -128,6 +128,10 @@ automated checks, not with a screen reader on every page, so please report anyth
 - **CurseForge needs your own API key** from [console.curseforge.com](https://console.curseforge.com/),
   pasted into Settings. It is stored in plain text in `panel.json` and sent only to CurseForge. Authors
   who forbid third party downloads are respected: Adit links to the page instead.
+- **Imported servers are copies.** Importing copies the folder into Adit's servers folder and runs the
+  copy, marked "Imported from this PC". The original is never changed unless you sync, which only adds
+  or replaces newer files and never deletes. Sync from the server's Options, or turn on copying back
+  after a clean stop and picking up changes before a start. Large worlds take a while to copy.
 - **Upload folder** reads jar and zip metadata to sort mods, plugins and datapacks, and also offers
   worlds and a `config` folder. Existing files are kept unless you choose to replace settings.
 - **Playing over the internet** needs the game port reachable from outside: switch on UPnP in Options

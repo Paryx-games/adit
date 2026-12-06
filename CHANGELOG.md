@@ -19,6 +19,12 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
 - Log rotation for Adit's console logs and a size cap for each server's `logs` folder.
 - Optional start at Windows sign-in, without a window.
 - Update check and one-click install, verified against the checksum published with each release.
+- Importing a server now copies the folder into Adit's servers folder, so the original is left alone. An
+  imported server is marked as imported from this PC, and can be synced with its original folder by
+  hand, after a clean stop, or before a start. A sync only adds or replaces newer files and never
+  deletes. Import is also reachable from the upload button on the Your servers page.
+- The Minecraft version of an imported folder is detected from more places: the jar, the folders a
+  server downloads, `logs/latest.log` and the world's `level.dat`. The interface says where it came from.
 - Keyboard and screen reader improvements: skip link, focus and announcements on page changes, a
   focus trap in dialogs, labelled status indicators and progress bars, and an alert role on errors.
 

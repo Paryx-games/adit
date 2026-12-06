@@ -36,7 +36,7 @@ let route = null, page = null, currentHash = null, navigating = false;
 
 function parse(hash) {
   const p = hash.replace(/^#\/?/, "").split("/");
-  if (p[0] === "new") return { name: "new" };
+  if (p[0] === "new") return { name: "new", mode: p[1] === "import" ? "import" : "create" };
   if (p[0] === "settings") return { name: "settings" };
   if (p[0] === "server" && server(p[1])) {
     const tab = TABS.some((t) => t[0] === p[2]) ? p[2] : "overview";
@@ -80,7 +80,7 @@ function mount(next) {
     shell();
     if (route.player) page = playerPage(fresh, route.id, route.player);
     else if (route.name === "server") page = TABS.find((t) => t[0] === route.tab)[3](fresh, route.id);
-    else page = { home, new: newPage, settings: settingsPage }[route.name](fresh);
+    else page = { home, new: newPage, settings: settingsPage }[route.name](fresh, route);
     paint(fresh);
   });
   // a page change has to be noticed without sight: say it, retitle the window and move focus to it

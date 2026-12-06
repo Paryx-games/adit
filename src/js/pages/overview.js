@@ -34,6 +34,7 @@ export function overview(root, id) {
         <span class="chip status" data-swap data-s="${s.status}">${STATUS[s.status]}</span>
         <span class="chip">${icon("box")}${s.kindLabel} ${s.mcVersion}</span>
         <span class="chip">Java ${s.javaMajor}</span>
+        ${s.origin ? html`<span class="chip" data-tip="Imported from this PC" data-sub="${s.origin.path}">${icon("folder")}Imported</span>` : ""}
         <span class="chip" data-tip="Uptime" data-sub="Time since the last start">${icon("clock")}<span class="up">${s.startedAt ? duration(s.startedAt) : "Offline"}</span></span>
       </div></div>
       <div class="actions">${powerButtons(s)}</div>`);
