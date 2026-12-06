@@ -188,11 +188,18 @@ impl Client {
 /// Starts the service as a hidden background process that outlives this one.
 pub fn spawn_service(exe: &Path) -> R<()> {
     let mut cmd = std::process::Command::new(exe);
-    cmd.arg("--service")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    #[cfg(windows)]
+    cmd.arg("--service").stdin(std::process::Stdio::null());
+    // a development build keeps the terminal it was started from, so the service's logging shows there
+    if !cfg!(debug_assertions) {
+        cmd.stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+    }
+    #[cfg(all(windows, debug_assertions))]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0000_0200);
+    }
+    #[cfg(all(windows, not(debug_assertions)))]
     {
         use std::os::windows::process::CommandExt;
         const DETACHED: u32 = 0x0000_0008;
