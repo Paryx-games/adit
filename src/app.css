@@ -360,7 +360,7 @@ fieldset.field > legend { font-weight: 600; color: var(--contrast); font-size: 1
 .addr code { font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--contrast); }
 
 /* a full window message while something slow happens */
-.fullwait { position: fixed; inset: 48px 0 0 0; z-index: 70; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; background: color-mix(in srgb, var(--s1, #000) 92%, transparent); backdrop-filter: blur(4px); }
+.fullwait { position: fixed; top: 48px; left: 0; right: 0; bottom: 0; z-index: 60; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; background: var(--s1); }
 .fullwait[hidden] { display: none; }
 .fullwait b { font-size: 18px; color: var(--contrast); }
 .fullwait small { color: var(--muted); max-width: 340px; }
@@ -377,8 +377,50 @@ fieldset.field > legend { font-weight: 600; color: var(--contrast); font-size: 1
 .set-sec[hidden] { display: none; }
 @media (max-width: 760px) { .set-layout { grid-template-columns: 1fr; } .set-nav { position: static; grid-auto-flow: column; overflow-x: auto; } }
 
-.iconpick .wide-pick { display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; margin-left: 6px; border-radius: 12px; background: var(--s3); color: var(--contrast); font: inherit; font-weight: 600; cursor: pointer; }
-.iconpick .wide-pick .i { width: 34px; height: 34px; padding: 8px; border-radius: 8px; background: var(--s5); box-sizing: border-box; }
-.iconpick .wide-pick small { display: block; color: var(--muted); font-weight: 400; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.iconpick .wide-pick + .wide-pick { margin-left: 0; }
 canvas[data-icon="file"], canvas[data-icon="server"] { image-rendering: auto; }
+
+/* a card that is only a heading still has room below it, and a button after text is not touching it */
+.card > h2:last-child { padding-bottom: 16px; }
+.body p + .row, .body p + .btn { margin-top: 12px; }
+.card > h2 .btn { margin: -4px 0; }
+.iconpick .sep { width: 1px; height: 26px; background: var(--s5); margin: 0 8px; }
+.iconpick .blank { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; background: var(--s5); color: var(--muted); }
+.iconpick button:hover .blank { color: var(--contrast); }
+.iconpick .blank .i { width: 18px; height: 18px; }
+
+/* message of the day editor */
+.motd { display: grid; gap: 8px; }
+.motd-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px; border-radius: var(--r); background: var(--s2); border: 1px solid var(--s4); }
+.motd-bar .sw { width: 22px; height: 22px; padding: 0; border-radius: 6px; border: 1px solid var(--s5); cursor: pointer; }
+.motd-bar .sw:hover { transform: scale(1.12); }
+.motd-bar .sep { width: 1px; height: 20px; background: var(--s5); margin: 0 4px; }
+.motd-bar .fmt { min-width: 28px; height: 28px; padding: 0 6px; border-radius: 6px; background: transparent; border: 0; color: var(--contrast); font-weight: 700; cursor: pointer; display: grid; place-items: center; }
+.motd-bar .fmt:hover { background: var(--s4); }
+.motd-bar .fmt .i { width: 15px; height: 15px; }
+.motd-bar .f-o { font-style: italic; } .motd-bar .f-n { text-decoration: underline; } .motd-bar .f-m { text-decoration: line-through; }
+.motd textarea { resize: vertical; min-height: 60px; }
+.motd-view { min-height: 54px; padding: 8px 12px; border-radius: var(--r); background: #2b2b2b; border: 2px solid #1a1a1a; font: 16px/1.3 var(--mono, ui-monospace, monospace); color: #aaa; white-space: pre-wrap; overflow-wrap: anywhere; }
+.motd-view .muted { color: #777; }
+.mo-list { display: grid; gap: 12px; }
+.mo-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; }
+
+/* file browser and code editor */
+.th { background: none; border: 0; padding: 0; font: inherit; color: inherit; font-weight: inherit; cursor: pointer; text-align: left; }
+.th:hover { color: var(--contrast); }
+.fv-code { height: calc(100vh - 250px); min-height: 320px; border: 1px solid var(--s4); border-radius: var(--r); overflow: hidden; background: var(--s1); }
+.fv-code .nothing { padding: 24px; }
+.fv-status { font-size: 12px; padding: 0 4px; }
+.fv-edit .btn[aria-pressed="true"] { background: color-mix(in srgb, var(--brand) 18%, var(--s4)); color: var(--brand); }
+.obf { animation: obf 0.12s steps(1) infinite; }
+@keyframes obf { 50% { opacity: 0.55; } }
+
+/* consistency: every button in a page header is the same size, and cards in a row line up */
+.head .btn { height: 40px; padding: 0 16px; font-size: 14px; border-radius: 12px; }
+.head .btn.icon, .head .btn.sm.icon { width: 40px; padding: 0; }
+.head .btn.sm .i { width: 18px; height: 18px; }
+.head .chip.status { height: 40px; padding: 0 14px; }
+.grid { align-items: stretch; }
+.scard { grid-template-rows: auto 1fr auto; align-content: start; }
+.scard .chips { align-self: start; }
+.scard > a { align-self: start; }
+.iconpick .blank img { width: 34px; height: 34px; border-radius: 8px; object-fit: cover; }

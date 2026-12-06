@@ -403,9 +403,9 @@ export function pickPicture() {
 
 /** The row of icons to choose from. Picking `file` or `server` is handled by the page. */
 export function iconPicker(selected, { sid = "", server = true, fileName = "" } = {}) {
+  const extra = (name, label, glyph) => html`<button type="button" data-act="icon" data-icon-name="${name}" aria-pressed="${selected === name}" aria-label="${label}" data-tip="${label}">${sid && selected === name ? html`<canvas data-icon="${name}" data-sid="${sid}"></canvas>` : html`<span class="blank">${icon(glyph)}</span>`}</button>`;
   return html`<div class="iconpick">${ICONS.map((i) => html`<button type="button" data-act="icon" data-icon-name="${i}" aria-pressed="${i === selected}" aria-label="${i}"><canvas data-icon="${i}"></canvas></button>`)}
-    <button type="button" class="wide-pick" data-act="icon" data-icon-name="file" aria-pressed="${selected === "file"}">${sid && selected === "file" ? html`<canvas data-icon="file" data-sid="${sid}"></canvas>` : icon("upload")}<span>Local file${fileName ? html`<small>${fileName}</small>` : ""}</span></button>
-    ${server ? html`<button type="button" class="wide-pick" data-act="icon" data-icon-name="server" aria-pressed="${selected === "server"}">${sid && selected === "server" ? html`<canvas data-icon="server" data-sid="${sid}"></canvas>` : icon("box")}<span>Minecraft server icon</span></button>` : ""}</div>`;
+    <i class="sep" aria-hidden="true"></i>${extra("file", fileName ? `Local file: ${fileName}` : "Local file", "upload")}${server ? extra("server", "Minecraft server icon (server-icon.png)", "box") : ""}</div>`;
 }
 
 function paintBuiltin(c, name) {

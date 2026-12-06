@@ -232,7 +232,8 @@ export function newPage(root, route = {}) {
         const file = await pickPicture();
         if (!file) return;
         pickedFile = file;
-        t.querySelector("span").replaceChildren("Local file", Object.assign(document.createElement("small"), { textContent: file.name }));
+        t.dataset.tip = `Local file: ${file.name}`;
+        t.querySelector(".blank")?.replaceChildren(Object.assign(new Image(), { src: file.data, width: 34, height: 34, alt: "" }));
       } else if (choice === "server" && !(await invoke("folder_icon", { path: folder }))) {
         return toast("That folder has no server-icon.png", true);
       }

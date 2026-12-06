@@ -32,6 +32,12 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
 - The SRV record card detects the domain's DNS provider when you check the record, and shows a tip that
   fits it (for example keeping the proxy off on Cloudflare).
 - The last step of the Public access guide lists `localhost:<port>` for joining from the same PC.
+- The Files page uses the Monaco editor (the editor from VS Code): syntax colouring, find, word wrap, and
+  checking and formatting for JSON, CSS and HTML. It also has a filter, sortable columns, a right-click
+  menu, and a dismissable note in the mods and plugins folders that points to the Content page.
+- A message of the day editor with a formatting toolbar and live preview, and an option to rotate several
+  messages on a schedule. Minecraft only reads the message at start, so Adit writes the right one before
+  each start.
 - Settings is split into pages (Appearance, Servers, Background service, Updates and about, Integrations).
 - Keyboard and screen reader improvements: skip link, focus and announcements on page changes, a
   focus trap in dialogs, labelled status indicators and progress bars, and an alert role on errors.
@@ -67,6 +73,10 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
 
 ### Fixed
 
+- The playit tunnel address is now read from the account's tunnel list as well as the agent, so a tunnel
+  that was created no longer shows as missing.
+- The tunnel progress message covers only the page, not the sidebars.
+- Buttons in page headers share one size, and server cards line up.
 - Unlinking playit now clears the playit address that the Overview still showed, and stale agents left by
   an earlier run are ended before a new one starts.
 - Switching servers no longer flashes black, and the playit tunnel no longer flickers between "create a
