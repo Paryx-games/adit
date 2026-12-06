@@ -45,6 +45,10 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
 - Notifications sit bottom right as a stack with the newest in front, a dismiss button, and pause while
   the pointer is over them.
 - Non-essential animations were removed, except the circular theme change and menus, whose rows now ease in one after another, and tooltips now look like Modrinth's.
+- The Public access guide shows short a, b, c steps for port forwarding and playit.gg, with Expand for
+  the full view. Page headers have one consistent height.
+- Notifications keep one width, and clicking one copies its text.
+- Switching from one server to another is animated.
 - Progress banners use the theme's green (red on failure) instead of a blue card with a green bar.
 - "Check for updates" sits on the same row as the Installed and Browse tabs.
 - The Network card moved out of a server's Options to its Public access tab.
@@ -52,6 +56,13 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
 - The content security policy is stricter (no objects, frames, base URIs or form posts).
 - "Start with Adit" is now "Start with the service", and the old per-server auto restart option is
   replaced by crash recovery.
+
+### Fixed
+
+- The playit agent now gets a named pipe path, so it starts on Windows.
+- A new playit tunnel no longer reports failure while playit is still handing out its address. Adit keeps
+  looking every couple of seconds and does not create it twice.
+- Opening a link in the browser (such as the playit approval page) was refused by the app's permissions.
 
 ## v0.1.0
 

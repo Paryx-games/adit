@@ -3,7 +3,7 @@
 import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint } from "./core.js";
 import { THEMES, applyTheme, setTheme, onTheme } from "./theme.js";
 import { tooltips } from "./tooltips.js";
-import { motion, swapPage, reveal, dismiss } from "./motion.js";
+import { motion, swapPage, reveal, dismiss, enter, still } from "./motion.js";
 import { home } from "./pages/home.js";
 import { newPage } from "./pages/new.js";
 import { settingsPage } from "./pages/settings.js";
@@ -74,6 +74,8 @@ let firstMount = true;
 function mount(next) {
   page?.destroy?.();
   page = null;
+  // going from one server to another is a change of place, so it is shown
+  const switching = route?.name === "server" && next.name === "server" && route.id !== next.id;
   route = next;
   document.querySelectorAll(".pop").forEach((m) => dismiss(m));
   const root = $("page");
@@ -86,6 +88,10 @@ function mount(next) {
     else page = { home, new: newPage, settings: settingsPage }[route.name](fresh, route);
     paint(fresh);
   });
+  if (switching && !still()) {
+    enter(fresh, { y: 10 });
+    for (const id of ["sideHead", "sideNav"]) enter($(id), { x: -8, y: 0 });
+  }
   // a page change has to be noticed without sight: say it, retitle the window and move focus to it
   const s = route.name === "server" ? server(route.id) : null;
   const where = s ? `${s.name}, ${TABS.find((t) => t[0] === route.tab)[1]}` : LABELS[route.name];

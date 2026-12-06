@@ -111,6 +111,17 @@ export function toast(message, isError = false) {
     setTimeout(restack, 220);
   };
   t.querySelector(".x").onclick = close;
+  // a click anywhere else copies the message, which is how an error gets pasted into a report
+  t.dataset.tip = "Click to copy";
+  t.onclick = async (e) => {
+    if (e.target.closest(".x")) return;
+    try {
+      await navigator.clipboard.writeText(t.querySelector(".msg").textContent);
+      flashIcon(t, "check");
+    } catch {
+      // no clipboard access, nothing else to do
+    }
+  };
   box.appendChild(t);
   enter(t, { x: 24, y: 0 });
   const open = [...box.children].filter((c) => !c.inert);

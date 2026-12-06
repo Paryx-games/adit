@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, actionsForLinks, server, state, invoke, attempt, confirm, copy, toast } from "../core.js";
+import { html, icon, el, render, actions, actionsForLinks, server, state, invoke, attempt, confirm, copy, toast, openUrl } from "../core.js";
 
 const LEVEL = { ok: ["OK", "check"], info: ["Note", "pulse"], warn: ["Check", "alert"], bad: ["Problem", "alert"] };
 const CLAIM = {
@@ -24,6 +24,14 @@ export function accessPage(root, id) {
   // a server that already has something set up opens on its settings, the rest on the guide
   let mode = localStorage.getItem(key) || (initial?.upnp.enabled || initial?.public.domain || initial?.publicAddress ? "config" : "wizard");
   const chosen = id;
+  // the guide shows short steps, and Expand opens everything
+  let expanded = localStorage.getItem("adit.access.expanded") === "1";
+  const simple = () => mode === "wizard" && !expanded;
+  const toggle = () => mode === "wizard" ? html`<button class="btn sm" data-act="expand" aria-expanded="${expanded}">${icon(expanded ? "chev-d" : "chev-r")}${expanded ? "Fewer details" : "Expand"}</button>` : "";
+
+  const stepRow = (letter, title, text, action = "", done = false, on = false, extra = "") => html`<li class="ps ${done ? "done" : on ? "on" : ""}">
+    <span class="pn" aria-hidden="true">${done ? icon("check") : letter}</span>
+    <div class="grow"><b><span class="sr-only">Step ${letter}: </span>${title}</b><small>${text}</small>${extra}</div><div class="pa">${action}</div></li>`;
   const page = el(html`<div style="display:contents">
     <div class="head"><div class="grow"><h1 class="title">Public access</h1><p class="nw-sub"></p></div><div class="nw-mode"></div></div>
     <div class="nw-stale" style="display:contents"></div>
@@ -49,21 +57,32 @@ export function accessPage(root, id) {
     const s = current();
     const box = q(".nw-forward");
     if (!s || !box) return;
+    if (simple()) return forwardSimple(box, s);
     render(box, html`
       <div class="setting"><div><b>Open the port on my router automatically</b><small>Uses UPnP when the server starts and closes the port when it stops. Many routers keep UPnP switched off, and then the port has to be forwarded by hand.</small></div>
         <label class="switch"><input type="checkbox" data-act="upnp" aria-label="Open the port on my router automatically" ${s.upnp.enabled ? "checked" : ""}><i></i></label></div>
       <div class="row" style="margin-top:10px"><button class="btn" data-act="check">${icon("pulse")}Check connection</button><button class="btn" data-act="checkNet">${icon("globe")}Test from the internet</button></div>
       <ul class="findings nw-find" aria-live="polite"></ul>
-      <details class="guide"><summary>How to forward the port by hand</summary>
-        <ol>
-          <li>Open your router's page in a browser. The address is often <code>192.168.0.1</code> or <code>192.168.1.1</code>, and the login is usually printed on the router.</li>
-          <li>Find <b>Port forwarding</b>. Some routers call it Virtual server, NAT or Applications.</li>
-          <li>Add a rule for <b>TCP</b> port <code class="selectable">${s.port}</code> to this PC${state.system.lanIp ? html`, <code class="selectable">${state.system.lanIp}</code>` : ""}. Give this PC a fixed address in the router so the rule keeps working.</li>
-          <li>If Windows asks, allow Java through the firewall.</li>
-          <li>Start the server and use <b>Test from the internet</b>. Friends join with your public address and the port.</li>
-        </ol>
-        <p class="muted">Do not forward the RCON port (25575 and up). Adit uses it only on this PC.</p>
-      </details>`);
+      <details class="guide"><summary>How to forward the port by hand</summary>${handGuide(s)}</details>`);
+  }
+
+  const handGuide = (s) => html`<ol>
+      <li>Open your router's page in a browser. The address is often <code>192.168.0.1</code> or <code>192.168.1.1</code>, and the login is usually printed on the router.</li>
+      <li>Find <b>Port forwarding</b>. Some routers call it Virtual server, NAT or Applications.</li>
+      <li>Add a rule for <b>TCP</b> port <code class="selectable">${s.port}</code> to this PC${state.system.lanIp ? html`, <code class="selectable">${state.system.lanIp}</code>` : ""}. Give this PC a fixed address in the router so the rule keeps working.</li>
+      <li>If Windows asks, allow Java through the firewall.</li>
+      <li>Start the server and use <b>Test from the internet</b>. Friends join with your public address and the port.</li>
+    </ol>
+    <p class="muted">Do not forward the RCON port (25575 and up). Adit uses it only on this PC.</p>`;
+
+  function forwardSimple(box, s) {
+    render(box, html`<div class="row"><span class="muted grow">Free and fast. Try the automatic way first.</span>${toggle()}</div>
+      <ol class="ps-list">
+        ${stepRow("a", "Open the port automatically", "Uses UPnP while the server runs. Many routers keep it off, and then use step b.", html`<label class="switch"><input type="checkbox" data-act="upnp" aria-label="Open the port on my router automatically" ${s.upnp.enabled ? "checked" : ""}><i></i></label>`, s.upnp.enabled)}
+        ${stepRow("b", "Or forward it by hand", `TCP port ${s.port} to this PC. Only needed if step a does not work.`, "", false, false, html`<details class="guide"><summary>Show how</summary>${handGuide(s)}</details>`)}
+        ${stepRow("c", "Test it", "Checks the server, your router and your internet connection.", html`<button class="btn sm" data-act="check">${icon("pulse")}Check</button><button class="btn sm" data-act="checkNet">${icon("globe")}From the internet</button>`)}
+      </ol>
+      <ul class="findings nw-find" aria-live="polite"></ul>`);
   }
 
   async function check(internet) {
@@ -87,6 +106,7 @@ export function accessPage(root, id) {
     const t = tunnel();
     const others = st.tunnels.filter((x) => x !== t);
     const head = st.running ? html`<span class="chip status" data-s="running">Running</span>` : html`<span class="chip status" data-s="stopped">Stopped</span>`;
+    if (simple()) return playitSimple(box, s, t);
     let main;
     if (st.installing) {
       main = html`<p role="status">${st.installing}...</p>`;
@@ -116,7 +136,7 @@ export function accessPage(root, id) {
         ${others.length ? html`<p class="muted" style="margin-top:8px">Other tunnels on this account: ${others.map((x) => `${x.name || x.host}:${x.port}`).join(", ")}</p>` : ""}
         <div class="row" style="margin-top:10px"><button class="btn sm" data-act="refresh" ${st.running ? "" : "disabled"}>${icon("redo")}Refresh</button><button class="btn sm danger" data-act="unlink">Unlink account</button></div>`;
     }
-    render(box, html`<div class="row" style="margin-bottom:10px"><span class="muted grow">Free, and works behind any router. A third party carries your traffic, so it adds a little delay.</span>${st.installed ? html`<span class="muted">${st.version}</span>` : ""}</div>
+    render(box, html`<div class="row" style="margin-bottom:12px"><span class="muted grow">Free, and works behind any router. A third party carries your traffic, so it adds a little delay.</span>${st.installed ? html`<span class="muted">${st.version}</span>` : ""}${toggle()}</div>
       ${main}
       ${st.error ? html`<p class="finding bad" role="alert"><span class="lvl">${icon("alert")}Problem</span><span class="selectable">${st.error}</span></p>` : ""}
       ${st.log.length ? html`<details class="guide"><summary>Agent log</summary><pre class="mono selectable" style="white-space:pre-wrap;margin:8px 0 0">${st.log.join("\n")}</pre></details>` : ""}
@@ -125,6 +145,25 @@ export function accessPage(root, id) {
         <li>In the playit dashboard add a tunnel of type <b>Minecraft Java</b> and point it at <code>127.0.0.1</code>, port <code>${s ? s.port : 25565}</code>.</li>
         <li>Friends join with the address playit shows. The server has to be running.</li>
       </ol></details>`);
+  }
+
+  function playitSimple(box, s, t) {
+    const done = [st.installed, st.linked, !!t];
+    const now = done.findIndex((d) => !d);
+    const claiming = !st.linked && st.claimUrl;
+    const waiting = !t && (busy || st.pending > 0);
+    render(box, html`<div class="row"><span class="muted grow">Free, and works behind any router. Three short steps.</span>${toggle()}</div>
+      <ol class="ps-list">
+        ${stepRow("a", "Download the playit agent", st.installed ? `Installed (${st.version}).` : "Adit downloads the official agent and checks it against the checksum GitHub publishes.",
+          st.installing ? html`<span role="status" class="muted">${st.installing}...</span>` : st.installed ? "" : html`<button class="btn sm go" data-act="install">${icon("download")}Download</button>`, done[0], now === 0)}
+        ${stepRow("b", "Link your playit account", st.linked ? "Linked." : "Approve Adit in your browser with a free playit account. Adit never sees your password.",
+          st.linked ? "" : claiming ? html`<button class="btn sm" data-act="cancelClaim">Cancel</button>` : html`<button class="btn sm go" data-act="claim" ${st.installed ? "" : "disabled"}>${icon("globe")}Link account</button>`, done[1], now === 1,
+          claiming ? html`<div class="copy" style="padding:8px 0 0"><code class="selectable">${st.claimUrl}</code><button class="btn icon" data-act="copy" data-text="${st.claimUrl}" aria-label="Copy link" data-tip="Copy link">${icon("copy")}</button><button class="btn sm go" data-act="openClaim" data-url="${st.claimUrl}">${icon("external")}Open</button></div><small role="status">${CLAIM[st.claimState] || ""}</small>` : (st.claimState === "rejected" || st.claimState === "expired") ? html`<small role="status">${CLAIM[st.claimState]}</small>` : "")}
+        ${stepRow("c", s ? `Create a tunnel for ${s.name}` : "Create a tunnel", t ? "Players can join at the address below." : waiting ? "Waiting for playit to hand out an address. This can take a minute." : "Starts the agent if needed, then asks playit for an address.",
+          t ? html`<button class="btn sm" data-act="useAddress" data-text="${t.host}:${t.port}" ${s.publicAddress === `${t.host}:${t.port}` ? "disabled" : ""}>Show on Overview</button>` : waiting ? html`<i class="spinner" role="status" aria-label="Waiting"></i>` : html`<button class="btn sm go" data-act="tunnel" ${st.linked ? "" : "disabled"}>${icon("plus")}Create</button>`, done[2], now === 2,
+          t ? html`<div class="copy" style="padding:8px 0 0"><code class="selectable">${t.host}:${t.port}</code><button class="btn icon" data-act="copy" data-text="${t.host}:${t.port}" aria-label="Copy address" data-tip="Copy address">${icon("copy")}</button></div>` : "")}
+      </ol>
+      ${st.error ? html`<p class="finding bad" role="alert"><span class="lvl">${icon("alert")}Problem</span><span class="selectable">${st.error}</span></p>` : ""}`);
   }
 
   async function loadPlayit() {
@@ -246,8 +285,15 @@ export function accessPage(root, id) {
     },
     install: () => playitCall("playit_install"),
     claim: async () => {
-      await attempt(() => invoke("playit_claim"));
+      let url = "";
+      await attempt(async () => { url = await invoke("playit_claim"); });
+      if (url) openUrl(url);
       loadPlayit();
+    },
+    expand: () => {
+      expanded = !expanded;
+      localStorage.setItem("adit.access.expanded", expanded ? "1" : "0");
+      view();
     },
     cancelClaim: () => playitCall("playit_claim_cancel"),
     start: () => playitCall("playit_start", "Starting the agent"),
@@ -256,7 +302,14 @@ export function accessPage(root, id) {
     tunnel: async () => {
       busy = true;
       playit();
-      await attempt(() => invoke("playit_tunnel", { id: chosen }), "Tunnel ready");
+      await attempt(async () => {
+        if (!st?.running) {
+          await invoke("playit_start", { id: chosen });
+          // the agent needs a moment to register before playit will take a tunnel for it
+          await new Promise((done) => setTimeout(done, 3000));
+        }
+        await invoke("playit_tunnel", { id: chosen });
+      });
       busy = false;
       loadPlayit();
     },

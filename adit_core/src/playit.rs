@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::oneshot;
@@ -22,6 +22,10 @@ const RELEASE: &str = "https://api.github.com/repos/playit-cloud/playit-agent/re
 const ASSET: &str = "playitd-windows-x86_64-signed.exe";
 const CLAIM_PATIENCE: Duration = Duration::from_secs(15 * 60);
 const POLL: Duration = Duration::from_secs(20);
+/// How often to look while a tunnel is still waiting for its address.
+const EAGER: Duration = Duration::from_secs(2);
+/// How long to keep looking that often.
+const EAGER_FOR: Duration = Duration::from_secs(180);
 
 #[derive(Default)]
 struct Runtime {
@@ -33,6 +37,7 @@ struct Runtime {
     log: VecDeque<String>,
     data: Option<RunData>,
     watcher: bool,
+    eager_until: Option<Instant>,
 }
 
 #[derive(Clone)]
@@ -176,6 +181,10 @@ fn tunnels_of(core: &Core, data: &RunData) -> Vec<Tunnel> {
     let servers = core.servers();
     data.tunnels
         .iter()
+        // a tunnel that has no address yet is still being set up
+        .filter(|t| {
+            !t.assigned_domain.is_empty() || t.custom_domain.as_ref().is_some_and(|d| !d.is_empty())
+        })
         .map(|t| {
             let local = t.local_ip == "127.0.0.1" || t.local_ip == "::1" || t.local_ip == "0.0.0.0";
             let tcp = t.proto == "tcp" || t.proto == "both";
@@ -235,7 +244,14 @@ pub fn status(core: &Core) -> Status {
         Some(d) => (
             d.account_status.clone(),
             tunnels_of(core, d),
-            d.pending.len(),
+            d.pending.len()
+                + d.tunnels
+                    .iter()
+                    .filter(|t| {
+                        t.assigned_domain.is_empty()
+                            && t.custom_domain.as_ref().is_none_or(|d| d.is_empty())
+                    })
+                    .count(),
         ),
         None => (String::new(), Vec::new(), 0),
     };
@@ -650,7 +666,8 @@ fn watch(core: &Arc<Core>) {
                 notice_moves(&core);
             }
             core.events.emit("playit", ());
-            tokio::time::sleep(POLL).await;
+            let eager = rt().eager_until.is_some_and(|t| Instant::now() < t);
+            tokio::time::sleep(if eager { EAGER } else { POLL }).await;
         }
         rt().watcher = false;
     });
@@ -731,6 +748,12 @@ pub async fn create_tunnel(core: &Arc<Core>, id: &str) -> R<()> {
         return Ok(());
     }
     let port = crate::props::port(&server.dir);
+    // one that was created a moment ago and has no address yet must not be created twice
+    let waiting = rt().data.as_ref().is_some_and(|d| {
+        d.tunnels
+            .iter()
+            .any(|t| t.local_port == port && t.assigned_domain.is_empty())
+    });
     let body = json!({
         "name": ascii_name(&server.name),
         "tunnel_type": "minecraft-java",
@@ -742,15 +765,18 @@ pub async fn create_tunnel(core: &Arc<Core>, id: &str) -> R<()> {
         "firewall_id": null,
         "proxy_protocol": null,
     });
-    match call::<Value>(core, "/tunnels/create", Some(&key), body).await? {
-        Outcome::Done(_) => {}
-        Outcome::Refused(why) => return Err(explain(&why)),
+    if !waiting {
+        match call::<Value>(core, "/tunnels/create", Some(&key), body).await? {
+            Outcome::Done(_) => {}
+            Outcome::Refused(why) => return Err(explain(&why)),
+        }
     }
-    // the address is handed out a moment after the tunnel exists
+    // playit hands the address out a little after the tunnel exists, so look quickly for a while
+    // and then leave the watcher to keep looking rather than reporting a failure
+    rt().eager_until = Some(Instant::now() + EAGER_FOR);
     for _ in 0..10 {
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        refresh(core).await?;
-        if tunnel_for(core, id).is_some() {
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        if refresh(core).await.is_ok() && tunnel_for(core, id).is_some() {
             break;
         }
     }
