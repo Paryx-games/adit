@@ -256,8 +256,9 @@ fn parse_listed(core: &Core, body: &Value) -> Vec<Listed> {
                     host,
                     port: allocated["port_start"].as_u64().unwrap_or(0) as u16,
                     local_port,
-                    disabled: t["alloc"]["status"] == "disabled"
-                        || t["active"] == false && t["alloc"]["status"] != "pending",
+                    // `active` follows whether the agent is connected at that moment and flickers while it
+                    // reconnects, so only an explicit disabled allocation counts as disabled
+                    disabled: t["alloc"]["status"] == "disabled",
                     server_id,
                     chosen: false,
                 },
@@ -936,7 +937,7 @@ fn summarise(core: &Core) {
         rt.listed
             .iter()
             .map(|l| format!(
-                "\n    {} {:?} {}:{} -> local {} ({}{})",
+                "\n    {} {:?} {}:{} -> local {} ({}{}{})",
                 l.tunnel.id,
                 l.tunnel.name,
                 if l.tunnel.host.is_empty() {
@@ -952,6 +953,7 @@ fn summarise(core: &Core) {
                 } else {
                     ""
                 },
+                if l.tunnel.disabled { ", disabled" } else { "" },
             ))
             .collect::<String>()
     );
@@ -1044,14 +1046,24 @@ pub fn tunnel_for(core: &Core, id: &str) -> Option<Tunnel> {
         .find(|t| t.server_id.as_deref() == Some(id) && t.chosen && !t.disabled)
 }
 
-fn ascii_name(name: &str) -> String {
+/// Seven random lowercase letters and digits that mark a tunnel as one Adit made.
+fn tag() -> String {
+    use rand::Rng;
+    const SET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+    let mut rng = rand::thread_rng();
+    (0..7)
+        .map(|_| char::from(SET[rng.gen_range(0..SET.len())]))
+        .collect()
+}
+
+fn ascii_name(name: &str, tag: &str) -> String {
     let slug: String = name
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect();
     let slug = slug.trim_matches('-');
     let slug = if slug.is_empty() { "server" } else { slug };
-    format!("adit-{slug}").chars().take(32).collect()
+    format!("adit-{tag}-{slug}").chars().take(32).collect()
 }
 
 /// Clears the "creating" flag however the request ends.
@@ -1120,8 +1132,9 @@ pub async fn create_tunnel(core: &Arc<Core>, id: &str) -> R<()> {
     if waiting {
         plog!("a tunnel for port {port} exists but has no address yet; waiting for it instead of creating another");
     } else {
+        let tag = tag();
         let body = json!({
-            "name": ascii_name(&server.name),
+            "name": ascii_name(&server.name, &tag),
             "tunnel_type": "minecraft-java",
             "port_type": "tcp",
             "port_count": 1,
@@ -1134,7 +1147,11 @@ pub async fn create_tunnel(core: &Arc<Core>, id: &str) -> R<()> {
         plog!("creating a tunnel: {body}");
         match call::<Value>(core, "/tunnels/create", Some(&key), body).await? {
             Outcome::Done(made) => {
-                plog!("playit created it: {made}");
+                plog!("playit created it with tag {tag}: {made}");
+                // the id is known now, so this tunnel is the one used whatever else is on the account
+                if let Some(tid) = made["id"].as_str() {
+                    rt().chosen.insert(id.to_string(), tid.to_string());
+                }
                 note(format!("Asked playit for a tunnel: {made}"));
             }
             Outcome::Refused(why) => {
@@ -1364,9 +1381,18 @@ mod tests {
 
     #[test]
     fn tunnel_names_are_short_ascii() {
-        assert_eq!(ascii_name("My Server!"), "adit-My-Server");
-        assert_eq!(ascii_name("日本"), "adit-server");
-        assert!(ascii_name(&"x".repeat(80)).len() <= 32);
+        assert_eq!(
+            ascii_name("My Server!", "k3x9a2f"),
+            "adit-k3x9a2f-My-Server"
+        );
+        assert_eq!(ascii_name("日本", "k3x9a2f"), "adit-k3x9a2f-server");
+        assert!(ascii_name(&"x".repeat(80), "k3x9a2f").len() <= 32);
+        let t = tag();
+        assert!(
+            t.len() == 7
+                && t.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        );
     }
 
     #[test]
