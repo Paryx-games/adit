@@ -21,11 +21,13 @@ export function contentPage(root, id) {
       <button class="btn sm" data-act="folder">${icon("external")}Open folder</button></div>
     <div class="row"><div class="seg">
       <button data-act="tab" data-k="installed" aria-pressed="true">Installed</button>
-      <button data-act="tab" data-k="browse" aria-pressed="false">Browse</button></div></div>
-    <div class="ct-installed" style="display:contents">
-      <div class="row"><span class="grow muted ct-count"></span>
+      <button data-act="tab" data-k="browse" aria-pressed="false">Browse</button></div>
+      <span class="grow"></span>
+      <span class="ct-tools row">
         <button class="btn sm" data-act="check">${icon("redo")}Check for updates</button>
-        <button class="btn sm go" data-act="updateAll" hidden>${icon("download")}Update all</button></div>
+        <button class="btn sm go" data-act="updateAll" hidden>${icon("download")}Update all</button></span></div>
+    <div class="ct-installed" style="display:contents">
+      <div class="row"><span class="grow muted ct-count"></span></div>
       <section class="card"><ul class="rows ct-list"></ul></section>
     </div>
     <div class="ct-browse" style="display:none">
@@ -154,7 +156,8 @@ export function contentPage(root, id) {
     ...bannerActions,
     tab: (t) => {
       tab = t.dataset.k;
-      page.querySelectorAll(".seg button").forEach((b) => b.setAttribute("aria-pressed", b === t));
+      t.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b === t));
+      q(".ct-tools").hidden = tab !== "installed";
       q(".ct-installed").style.display = tab === "installed" ? "contents" : "none";
       q(".ct-browse").style.display = tab === "browse" ? "contents" : "none";
       enterBlocks(q(`.ct-${tab}`));

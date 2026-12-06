@@ -772,52 +772,33 @@ main {
   color: var(--muted);
 }
 
+/* Modrinth style: a compact dark label with no arrow, the same in every theme */
 .ttip {
   position: fixed;
   z-index: 100;
-  max-width: 240px;
-  padding: 7px 11px;
-  background: var(--s2);
-  border: 1px solid var(--s5);
-  border-radius: 10px;
-  box-shadow: var(--shadow);
-  color: var(--contrast);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.4;
+  max-width: 320px;
+  padding: 6px 10px;
+  background: #16181c;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  color: #f2f4f7;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
   pointer-events: none;
   opacity: 0;
-  transform: translateY(4px) scale(0.97);
-  transition:
-    opacity 0.14s,
-    transform 0.14s;
 }
 .ttip.show {
   opacity: 1;
-  transform: none;
-}
-.ttip::after {
-  content: "";
-  position: absolute;
-  left: var(--ax, 50%);
-  bottom: -6px;
-  width: 10px;
-  height: 10px;
-  background: var(--s2);
-  border: solid var(--s5);
-  border-width: 0 1px 1px 0;
-  transform: translateX(-50%) rotate(45deg);
-}
-.ttip.below::after {
-  bottom: auto;
-  top: -6px;
-  border-width: 1px 0 0 1px;
 }
 .ttip small {
   display: block;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--muted);
+  margin-top: 1px;
+  font-size: 12px;
+  font-weight: 400;
+  color: #b4bcc6;
+  overflow-wrap: anywhere;
 }
 .card > h2.fw {
   flex-wrap: wrap;

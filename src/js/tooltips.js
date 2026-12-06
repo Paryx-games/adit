@@ -14,7 +14,7 @@ function hide() {
 // short grace period so sweeping across neighbours does not restart the full delay
 function schedule(el, instant) {
   clearTimeout(timer);
-  timer = setTimeout(() => show(el), instant ? 0 : Date.now() - lastHide < 250 ? 70 : 450);
+  timer = setTimeout(() => show(el), instant ? 0 : Date.now() - lastHide < 250 ? 0 : 300);
 }
 function show(el) {
   const b = document.body.classList, when = el.dataset.when;
@@ -28,12 +28,11 @@ function show(el) {
   }
   tt.classList.add("show");
   const r = el.getBoundingClientRect(), tw = tt.offsetWidth, th = tt.offsetHeight;
-  const below = r.top - th - 10 < 8;
+  const below = r.top - th - 8 < 8;
   const x = Math.min(innerWidth - tw - 8, Math.max(8, r.left + r.width / 2 - tw / 2));
   tt.classList.toggle("below", below);
-  tt.style.setProperty("--ax", Math.min(tw - 14, Math.max(14, r.left + r.width / 2 - x)) + "px");
-  tt.style.left = x + "px";
-  tt.style.top = (below ? r.bottom + 10 : r.top - th - 10) + "px";
+    tt.style.left = x + "px";
+  tt.style.top = (below ? r.bottom + 8 : r.top - th - 8) + "px";
 }
 
 export function tooltips() {
