@@ -150,7 +150,8 @@ export function optionsPage(root, id) {
         <div class="row" style="margin-top:10px"><button class="btn sm" data-act="motdAdd">${icon("plus")}Add a message</button></div>
         <p class="muted" style="margin-top:10px">Minecraft only reads the message when the server starts. Adit puts the right one in place before every start, so a restart schedule keeps it fresh.</p>
       </div>`);
-    const main = motdEditor({ value: props.motd ?? "", prop: "motd" });
+    const look = { name: server(id).name, iconName: server(id).icon, sid: id, max: props["max-players"] || 20 };
+    const main = motdEditor({ value: props.motd ?? "", prop: "motd", ...look });
     q(".mo-one").appendChild(main);
     q(".mo-one").hidden = rot.enabled;
     const list = q(".mo-list");
@@ -159,7 +160,7 @@ export function optionsPage(root, id) {
       rot.entries.forEach((text, i) => {
         const row = document.createElement("div");
         row.className = "mo-entry";
-        row.appendChild(motdEditor({ value: text, label: `Message ${i + 1}`, onInput: (v) => { rot.entries[i] = v; touch(); } }));
+        row.appendChild(motdEditor({ value: text, label: `Message ${i + 1}`, ...look, onInput: (v) => { rot.entries[i] = v; touch(); } }));
         const drop = document.createElement("button");
         drop.type = "button";
         drop.className = "btn icon sm";

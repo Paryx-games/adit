@@ -51,6 +51,17 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
 - Custom domain through an SRV record, with the exact record to copy and an optional check through
   Cloudflare's public DNS. If the playit address changes, Adit shows a notice and a dot on Public
   access so the record can be updated.
+- Public access remembers which step of the guide you were on, and the full window "creating your tunnel"
+  message comes back if you leave the page and return while it is still being made.
+- If tunnels already exist on your playit account, you can pick one to use for a server before a new one is
+  made. With none, one is created automatically. Extra tunnels pointing at the same server can be removed.
+- Monaco colours more of the files in a server folder: TOML, `.properties`, `options.txt`, Forge `.cfg`,
+  HOCON `.conf`, `.mcfunction`, Skript and logs, alongside the YAML, JSON and INI it already knew.
+- The message of the day preview is drawn like Minecraft's server list: dirt background, the server icon, the
+  player count and ping bars, and obfuscated text that really changes letters. It uses the Monocraft font
+  (SIL Open Font Licence), which resembles but is not Minecraft's own font.
+- A lot more logging in the terminal `cargo tauri dev` runs in, especially for playit: every request with its
+  result and timing, the agent's own output, and a summary of the tunnels whenever it changes.
 
 ### Changed
 
@@ -73,6 +84,12 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
 
 ### Fixed
 
+### Fixed
+
+- Several playit tunnels for one server no longer make the address flip between them. One is chosen
+  deterministically and kept, and a second tunnel is never requested while one is being made or waiting for
+  its address.
+- A playit key that the service has rejected is forgotten and you are asked to link the account again.
 - The playit tunnel address is now read from the account's tunnel list as well as the agent, so a tunnel
   that was created no longer shows as missing.
 - The tunnel progress message covers only the page, not the sidebars.

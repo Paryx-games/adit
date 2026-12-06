@@ -399,8 +399,6 @@ canvas[data-icon="file"], canvas[data-icon="server"] { image-rendering: auto; }
 .motd-bar .fmt .i { width: 15px; height: 15px; }
 .motd-bar .f-o { font-style: italic; } .motd-bar .f-n { text-decoration: underline; } .motd-bar .f-m { text-decoration: line-through; }
 .motd textarea { resize: vertical; min-height: 60px; }
-.motd-view { min-height: 54px; padding: 8px 12px; border-radius: var(--r); background: #2b2b2b; border: 2px solid #1a1a1a; font: 16px/1.3 var(--mono, ui-monospace, monospace); color: #aaa; white-space: pre-wrap; overflow-wrap: anywhere; }
-.motd-view .muted { color: #777; }
 .mo-list { display: grid; gap: 12px; }
 .mo-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; }
 
@@ -411,8 +409,6 @@ canvas[data-icon="file"], canvas[data-icon="server"] { image-rendering: auto; }
 .fv-code .nothing { padding: 24px; }
 .fv-status { font-size: 12px; padding: 0 4px; }
 .fv-edit .btn[aria-pressed="true"] { background: color-mix(in srgb, var(--brand) 18%, var(--s4)); color: var(--brand); }
-.obf { animation: obf 0.12s steps(1) infinite; }
-@keyframes obf { 50% { opacity: 0.55; } }
 
 /* consistency: every button in a page header is the same size, and cards in a row line up */
 .head .btn { height: 40px; padding: 0 16px; font-size: 14px; border-radius: 12px; }
@@ -424,3 +420,20 @@ canvas[data-icon="file"], canvas[data-icon="server"] { image-rendering: auto; }
 .scard .chips { align-self: start; }
 .scard > a { align-self: start; }
 .iconpick .blank img { width: 34px; height: 34px; border-radius: 8px; object-fit: cover; }
+
+/* choosing between tunnels that already exist */
+.choose-tunnel { display: grid; gap: 8px; margin-top: 10px; }
+.ct { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--r); background: var(--s2); border: 1px solid var(--s4); }
+.ct b { display: block; color: var(--contrast); overflow: hidden; text-overflow: ellipsis; }
+.ct small { display: block; color: var(--muted); }
+
+/* the server list as Minecraft draws it: one unit is one pixel of the game's own screen, shown at twice the size */
+@font-face { font-family: "Monocraft"; src: url("fonts/Monocraft.ttf") format("truetype"); font-display: swap; }
+.mc-list { --u: 2px; display: grid; justify-items: center; padding: calc(var(--u) * 10) var(--u); border-radius: var(--r); border: 1px solid var(--s4); overflow-x: auto; background-size: calc(var(--u) * 32); image-rendering: pixelated; font-family: "Monocraft", monospace; font-size: calc(var(--u) * 8); line-height: calc(var(--u) * 9); color: #fff; -webkit-font-smoothing: none; font-smooth: never; }
+.mc-entry { position: relative; flex: none; width: calc(var(--u) * 305); height: calc(var(--u) * 36); box-sizing: border-box; border: var(--u) solid #fff; background: #000; white-space: normal; }
+.mc-icon { position: absolute; left: var(--u); top: var(--u); width: calc(var(--u) * 32); height: calc(var(--u) * 32); image-rendering: pixelated; border-radius: 0; }
+.mc-name { position: absolute; left: calc(var(--u) * 36); top: calc(var(--u) * 2); right: calc(var(--u) * 60); white-space: nowrap; overflow: hidden; text-shadow: var(--u) var(--u) 0 #3f3f3f; }
+.mc-motd { position: absolute; left: calc(var(--u) * 36); top: calc(var(--u) * 13); width: calc(var(--u) * 266); max-height: calc(var(--u) * 18); overflow: hidden; overflow-wrap: anywhere; color: #808080; }
+.mc-side { position: absolute; right: calc(var(--u) * 4); top: calc(var(--u) * 1); display: flex; gap: calc(var(--u) * 5); }
+.mc-count { color: #808080; margin-top: var(--u); text-shadow: var(--u) var(--u) 0 #202020; }
+.mc-ping { width: calc(var(--u) * 10); height: calc(var(--u) * 8); display: block; }
