@@ -30,6 +30,14 @@ The same executable is both halves. `adit.exe --service` runs the service with n
 flag it is the interface, which starts the service if one is not already running. Anything the interface
 asks for goes through `adit_core::api::call`, so a new feature is a function there, not a Tauri command.
 
+## Git hooks
+
+Enable the commit message check (conventional commits) and the pre-push sanity checks once per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
 ## Before opening a pull request
 
 ```sh

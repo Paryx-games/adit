@@ -1,0 +1,10 @@
+#!/bin/sh
+
+echo "[pre-push] Running Rust check..."
+cargo check --workspace --locked || exit 1
+
+echo "[pre-push] Checking the version and theme contrast..."
+node scripts/version.cjs check || exit 1
+node scripts/contrast.cjs || exit 1
+
+echo "[pre-push] Sanity checks passed."

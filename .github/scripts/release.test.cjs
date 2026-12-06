@@ -5,6 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { validateTag, changelogNotes, confirmTag } = require("./release.cjs");
+const { SUPPORT_BLOCK } = require("../../scripts/write-release-notes.cjs");
 
 test("release tags match the application version and classify every hyphenated tag as prerelease", () => {
     assert.deepEqual(validateTag("v1.0.0", "1.0.0"), {
@@ -86,6 +87,9 @@ test("all note variants keep the changelog first and the notices and checksums i
         "notes/security",
     ])
         fs.mkdirSync(path.join(root, folder), { recursive: true });
+    const expectedSupport =
+        '## Support the Project\n\n<a href="https://ko-fi.com/paryx">\n  <img src="https://jmcrafter26.github.io/badges/donate/kofi-plural-alt/compact.png" alt="Support me on Ko-fi" height="44">\n</a>';
+    assert.equal(SUPPORT_BLOCK, expectedSupport);
     fs.writeFileSync(
         path.join(root, "notes/changelog/release-notes.md"),
         "- Synthetic release change\n",
@@ -137,7 +141,12 @@ test("all note variants keep the changelog first and the notices and checksums i
                 );
                 const notes = run(`v1.0.0${suffix}`);
                 assert.ok(notes.startsWith("- Synthetic release change"));
-                assert.doesNotMatch(notes, /ko-fi|donate|sponsor/i);
+                assert.ok(notes.endsWith(expectedSupport));
+                assert.equal(notes.split("## Support the Project").length, 2);
+                assert.doesNotMatch(
+                    notes.slice(0, notes.length - expectedSupport.length),
+                    /ko-fi|github\.com\/sponsors|donate|funding/i,
+                );
                 assert.ok(notes.includes("Synthetic release change"));
                 if (generated)
                     assert.ok(notes.indexOf("Synthetic release change") < notes.indexOf(generated));

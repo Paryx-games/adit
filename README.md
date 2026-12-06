@@ -141,10 +141,18 @@ Everything lives in `%APPDATA%\dev.adit.panel`: `panel.json`, `servers/`, `backu
 `running.json` (which servers were running). Set `ADIT_DATA_DIR` to use another folder, for example
 when testing.
 
+## Support the Project
+
+If Adit saves you time or you enjoy using it, you can support its development on Ko-fi. Donations are completely optional, but greatly appreciated.
+
+<a href="https://ko-fi.com/paryx">
+  <img src="https://jmcrafter26.github.io/badges/donate/kofi-plural-alt/compact.png" alt="Support me on Ko-fi" height="44">
+</a>
+
 ## Contributing and security
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the layout and checks, [SECURITY.md](SECURITY.md) to report a
-vulnerability, and [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+vulnerability, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for how we work together, and [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 ## License
 

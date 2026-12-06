@@ -1,4 +1,9 @@
 const fs = require("node:fs");
+const SUPPORT_BLOCK = `## Support the Project
+
+<a href="https://ko-fi.com/paryx">
+  <img src="https://jmcrafter26.github.io/badges/donate/kofi-plural-alt/compact.png" alt="Support me on Ko-fi" height="44">
+</a>`;
 
 function prereleaseNotice(tag, repo) {
     const rc = tag.match(/-rc\.(\d+)/);
@@ -77,6 +82,7 @@ function writeReleaseNotes() {
         sha256,
         security,
         prereleaseNotice(tag, repo),
+        SUPPORT_BLOCK,
     ];
     fs.writeFileSync(
         "final-release-notes.md",
@@ -85,4 +91,4 @@ function writeReleaseNotes() {
 }
 
 if (require.main === module) writeReleaseNotes();
-module.exports = { prereleaseNotice, writeReleaseNotes };
+module.exports = { SUPPORT_BLOCK, prereleaseNotice, writeReleaseNotes };
