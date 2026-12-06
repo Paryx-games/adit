@@ -1,0 +1,34 @@
+[package]
+name = "adit_core"
+description = "Adit's server manager, background service and the protocol the interface speaks to it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "gzip"] }
+futures-util = "0.3"
+sysinfo = "0.37"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+walkdir = "2"
+sha1 = "0.10"
+sha2 = "0.10"
+md-5 = "0.10"
+regex = "1"
+chrono = "0.4"
+rand = "0.8"
+flate2 = "1"
+base64 = "0.22"
+trash = "5"
+igd-next = { version = "0.18.0", features = ["aio_tokio"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+winreg = "0.56.0"
+
+[dev-dependencies]
+tempfile = "3"

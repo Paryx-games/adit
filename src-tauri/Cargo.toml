@@ -1,8 +1,10 @@
 [package]
 name = "adit"
-version = "0.1.0"
-edition = "2021"
 description = "Local Minecraft server panel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [lib]
 name = "adit_lib"
@@ -12,35 +14,10 @@ crate-type = ["lib", "cdylib", "staticlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+adit_core = { path = "../adit_core" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
-serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "gzip"] }
-futures-util = "0.3"
-sysinfo = "0.37"
-zip = { version = "2", default-features = false, features = ["deflate"] }
-walkdir = "2"
-sha1 = "0.10"
-sha2 = "0.10"
-md-5 = "0.10"
-regex = "1"
-chrono = "0.4"
-rand = "0.8"
-flate2 = "1"
-base64 = "0.22"
-trash = "5"
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
-
-[dev-dependencies]
-tempfile = "3"
-
-[profile.release]
-strip = true
-lto = true
-codegen-units = 1

@@ -1,0 +1,15 @@
+[workspace]
+members = ["adit_core", "src-tauri"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/Paryx-games/adit"
+authors = ["Adit Contributors"]
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1

@@ -5,7 +5,7 @@ use crate::core::{Busy, Core, Player, Sample, Status, HISTORY_LIMIT};
 use crate::parse::{self, Event};
 use crate::rcon::Rcon;
 use crate::util::{now_ms, random_secret, Ctx, R};
-use crate::{java, props};
+use crate::{java, logs, net, props, recovery};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -13,7 +13,6 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
-use tauri::Emitter;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, Notify};
 use tokio::time::{sleep, timeout, Instant};
@@ -197,6 +196,12 @@ fn prepare_rcon(core: &Core, server: &Server) -> R<()> {
     props::update(&server.dir, &changes)
 }
 
+/// Starts a server because someone asked to, which also forgives earlier crashes.
+pub async fn start_user(core: &Arc<Core>, id: &str) -> R<()> {
+    core.live(id, |l| l.crashes.clear());
+    start(core, id).await
+}
+
 pub async fn start(core: &Arc<Core>, id: &str) -> R<()> {
     let server = core.server(id)?;
     if !server.installed {
@@ -253,6 +258,8 @@ async fn launch(core: &Arc<Core>, server: &Server, run: u64, busy: &mut Busy) ->
             "Port {port} is already in use. Stop whatever is using it or change the port in Options."
         ));
     }
+    let cap = u64::from(core.settings().server_log_mb) << 20;
+    logs::prune_server_logs(&server.dir, cap);
     let java = resolve_java(core, server, busy).await?;
     if server.monitoring {
         prepare_rcon(core, server)?;
@@ -299,6 +306,7 @@ async fn launch(core: &Arc<Core>, server: &Server, run: u64, busy: &mut Busy) ->
     ];
 
     let kill = Arc::new(Notify::new());
+    core.want_running(id, true);
     core.live(id, |l| {
         l.pid = child.id();
         l.stdin = Some(tx);
@@ -322,13 +330,14 @@ async fn launch(core: &Arc<Core>, server: &Server, run: u64, busy: &mut Busy) ->
 }
 
 fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
-    let auto_restart = core.server(id).is_ok_and(|s| s.auto_restart);
+    let plan = core.server(id).map(|s| s.recovery).unwrap_or_default();
     let outcome = core.live(id, |l| {
         if l.run != run {
             return None;
         }
         let during_startup = l.status == Status::Starting;
-        let failed = !l.stop_requested && (during_startup || code != Some(0));
+        let asked = l.stop_requested;
+        let failed = !asked && (during_startup || code != Some(0));
         l.status = Status::Stopped;
         l.pid = None;
         l.stdin = None;
@@ -336,7 +345,10 @@ fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
         l.started_at = None;
         l.players.clear();
         l.history.clear();
-        let mut restart = false;
+        // a crash while starting is retried too, but a clean exit only when the plan says so
+        let wanted = failed || (!asked && plan.on_clean_exit);
+        let mut next = None;
+        let mut gave_up = false;
         if failed {
             let code = code.map_or("unknown".into(), |c| c.to_string());
             l.error = Some(if during_startup {
@@ -344,17 +356,14 @@ fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
             } else {
                 format!("The server stopped unexpectedly (exit code {code}). Check the console.")
             });
-            let now = now_ms();
-            l.crashes.retain(|t| now - t < 600_000);
-            // give up after three crashes in ten minutes instead of looping forever
-            if auto_restart && l.crashes.len() < 3 {
-                l.crashes.push(now);
-                restart = true;
-            }
         }
-        Some((failed, restart, l.error.clone()))
+        if wanted && plan.enabled {
+            next = recovery::next_attempt(&plan, &mut l.crashes, now_ms());
+            gave_up = next.is_none();
+        }
+        Some((failed, next, gave_up, l.error.clone()))
     });
-    let Some((failed, restart, error)) = outcome else {
+    let Some((failed, next, gave_up, error)) = outcome else {
         return;
     };
     match (failed, error) {
@@ -363,16 +372,69 @@ fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
     }
     core.players_changed(id);
     core.changed();
-    if restart {
-        core.log(id, "warn", "Restarting in 5 seconds");
+    logs_after_stop(core, id);
+    {
         let (core, id) = (core.clone(), id.to_string());
-        tauri::async_runtime::spawn(async move {
-            sleep(Duration::from_secs(5)).await;
-            let still_down = core.live(&id, |l| l.run == run && l.status == Status::Stopped);
-            if still_down {
-                let _ = start(&core, &id).await;
+        tokio::spawn(async move { net::close_for(&core, &id).await });
+    }
+    match next {
+        Some(delay) => {
+            let attempt = core.live(id, |l| l.crashes.len());
+            core.log(
+                id,
+                "warn",
+                format!(
+                    "Restarting in {} (attempt {attempt} of {})",
+                    wait_text(delay),
+                    plan.max_restarts
+                ),
+            );
+            let (core, id) = (core.clone(), id.to_string());
+            tokio::spawn(async move {
+                sleep(delay).await;
+                let still_down = core.live(&id, |l| l.run == run && l.status == Status::Stopped);
+                if still_down && core.is_wanted(&id) {
+                    let _ = start(&core, &id).await;
+                }
+            });
+        }
+        None => {
+            if gave_up {
+                core.log(
+                    id,
+                    "err",
+                    format!(
+                        "Not restarting again: {} restarts in the last {} minutes did not help.",
+                        plan.max_restarts, plan.window_mins
+                    ),
+                );
             }
-        });
+            // a server that stopped and will not be restarted is no longer wanted
+            core.want_running(id, false);
+        }
+    }
+}
+
+fn wait_text(delay: Duration) -> String {
+    let s = delay.as_secs();
+    match s {
+        0..=89 => format!("{s} seconds"),
+        _ => format!("{} minutes", s.div_ceil(60)),
+    }
+}
+
+/// Keeps a server's own log folder inside the size cap once it has let go of its files.
+fn logs_after_stop(core: &Arc<Core>, id: &str) {
+    if let Ok(server) = core.server(id) {
+        let cap = u64::from(core.settings().server_log_mb) << 20;
+        let (removed, _) = logs::prune_server_logs(&server.dir, cap);
+        if removed > 0 {
+            core.log(
+                id,
+                "you",
+                format!("Deleted {removed} old log file(s) to stay under the size limit"),
+            );
+        }
     }
 }
 
@@ -467,8 +529,12 @@ fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
             });
             if ready {
                 core.changed();
+                if core.server(id).is_ok_and(|s| s.upnp.enabled) {
+                    let (core, id) = (core.clone(), id.to_string());
+                    tokio::spawn(async move { net::open_for(&core, &id).await });
+                }
                 if core.server(id).is_ok_and(|s| s.monitoring) {
-                    tauri::async_runtime::spawn(monitor(core.clone(), id.to_string(), run));
+                    tokio::spawn(monitor(core.clone(), id.to_string(), run));
                 }
             }
         }
@@ -663,6 +729,13 @@ pub fn send(core: &Core, id: &str, command: &str) -> R<()> {
 }
 
 pub fn stop(core: &Arc<Core>, id: &str) -> R<()> {
+    // stopping a server that is waiting to be restarted cancels the restart
+    if core.live(id, |l| l.status == Status::Stopped) && core.is_wanted(id) {
+        core.want_running(id, false);
+        core.log(id, "warn", "Cancelled the pending restart");
+        core.changed();
+        return Ok(());
+    }
     let (run, kill) = core.live(id, |l| match (l.status, &l.stdin) {
         (Status::Stopped, _) => Err("The server is not running".to_string()),
         (_, None) => Err("The server is still preparing, try again in a moment".to_string()),
@@ -673,10 +746,11 @@ pub fn stop(core: &Arc<Core>, id: &str) -> R<()> {
             Ok((l.run, l.kill.clone()))
         }
     })?;
+    core.want_running(id, false);
     core.log(id, "warn", "Stopping the server");
     core.changed();
     let (core, id) = (core.clone(), id.to_string());
-    tauri::async_runtime::spawn(async move {
+    tokio::spawn(async move {
         sleep(STOP_GRACE).await;
         if core.live(&id, |l| l.run == run && l.status != Status::Stopped) {
             core.log(&id, "err", "The server did not stop in time and was killed");
@@ -693,6 +767,7 @@ pub fn kill(core: &Core, id: &str) -> R<()> {
         l.stop_requested = true;
         l.kill.clone()
     });
+    core.want_running(id, false);
     kill.ok_or("The server is not running")?.notify_one();
     core.log(id, "err", "Force killing the server");
     Ok(())
@@ -723,6 +798,43 @@ pub async fn shut_down(core: &Arc<Core>) {
         sleep(Duration::from_millis(300)).await;
     }
     stop_all(core).await;
+    net::close_all(core).await;
+    recovery::save_desired(&core.root, &[]);
+}
+
+/// Starts what should be running when the service comes up: servers set to start with it, and
+/// servers that were running when the previous service ended without a chance to stop them.
+pub async fn startup(core: &Arc<Core>) {
+    let restore = core.settings().restore_after_crash;
+    let was_running = core.desired();
+    let servers = core.servers();
+    let mut launch: Vec<String> = servers
+        .iter()
+        .filter(|s| s.auto_start && s.installed)
+        .map(|s| s.id.clone())
+        .collect();
+    for id in &was_running {
+        let known = servers
+            .iter()
+            .find(|s| &s.id == id)
+            .is_some_and(|s| s.installed);
+        if restore && known && !launch.contains(id) {
+            core.log(
+                id,
+                "warn",
+                "Adit stopped unexpectedly while this server was running. Starting it again.",
+            );
+            launch.push(id.clone());
+        } else if !launch.contains(id) {
+            core.want_running(id, false);
+        }
+    }
+    for id in launch {
+        let core = core.clone();
+        tokio::spawn(async move {
+            let _ = start_user(&core, &id).await;
+        });
+    }
 }
 
 async fn stop_all(core: &Arc<Core>) {
@@ -797,8 +909,7 @@ pub async fn sampler(core: Arc<Core>) {
                 }
                 s
             });
-            let _ = core
-                .app
+            core.events
                 .emit("metrics", serde_json::json!({ "id": id, "sample": sample }));
         }
     }

@@ -1,0 +1,84 @@
+//! Keeps the interface connected to the service, starting or restarting it when needed.
+
+use adit_core::client::{connect_or_start, Client};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter};
+use tokio::sync::{broadcast::error::RecvError, RwLock};
+use tokio::time::{sleep, Instant};
+
+pub struct Link {
+    pub root: PathBuf,
+    pub exe: PathBuf,
+    client: RwLock<Option<Arc<Client>>>,
+}
+
+impl Link {
+    pub fn new(root: PathBuf, exe: PathBuf) -> Self {
+        Self {
+            root,
+            exe,
+            client: RwLock::new(None),
+        }
+    }
+
+    pub async fn current(&self) -> Option<Arc<Client>> {
+        self.client.read().await.clone()
+    }
+
+    /// Calls the service, waiting a while for it to come up, which covers the first start.
+    pub async fn call(&self, method: &str, args: Value) -> Result<Value, String> {
+        let until = Instant::now() + Duration::from_secs(25);
+        loop {
+            if let Some(client) = self.current().await {
+                return client.call(method, args).await;
+            }
+            if Instant::now() > until {
+                return Err("Could not reach the Adit service. It may still be starting.".into());
+            }
+            sleep(Duration::from_millis(150)).await;
+        }
+    }
+}
+
+/// Connects, forwards what the service says to the window, and reconnects when it goes away.
+pub async fn supervise(app: AppHandle, link: Arc<Link>) {
+    let mut failures = 0u32;
+    loop {
+        match connect_or_start(&link.root, &link.exe, "interface").await {
+            Ok(client) => {
+                failures = 0;
+                let client = Arc::new(client);
+                let mut feed = client.subscribe();
+                *link.client.write().await = Some(client.clone());
+                let _ = app.emit(
+                    "service-status",
+                    json!({ "connected": true, "pid": client.pid, "version": client.version }),
+                );
+                loop {
+                    tokio::select! {
+                        event = feed.recv() => match event {
+                            Ok(e) => { let _ = app.emit(&e.name, e.payload); }
+                            Err(RecvError::Lagged(_)) => {}
+                            Err(RecvError::Closed) => break,
+                        },
+                        () = client.closed() => break,
+                    }
+                }
+                *link.client.write().await = None;
+                let _ = app.emit(
+                    "service-status",
+                    json!({ "connected": false, "error": null }),
+                );
+                // a service that vanished is started again straight away by the next round
+            }
+            Err(e) => {
+                failures += 1;
+                let _ = app.emit("service-status", json!({ "connected": false, "error": e }));
+                sleep(Duration::from_secs(u64::from(failures.min(5)))).await;
+            }
+        }
+    }
+}

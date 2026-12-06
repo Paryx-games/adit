@@ -1,0 +1,489 @@
+//! Persisted panel configuration.
+
+use crate::util::{write_atomic, Ctx, R};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Vanilla,
+    Paper,
+    Purpur,
+    Fabric,
+    Quilt,
+    Forge,
+    NeoForge,
+    /// An imported server whose software the panel cannot update.
+    Custom,
+}
+
+impl Kind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Vanilla => "Vanilla",
+            Kind::Paper => "Paper",
+            Kind::Purpur => "Purpur",
+            Kind::Fabric => "Fabric",
+            Kind::Quilt => "Quilt",
+            Kind::Forge => "Forge",
+            Kind::NeoForge => "NeoForge",
+            Kind::Custom => "Custom",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BackupPlan {
+    /// 0 turns automatic backups off.
+    pub interval_hours: u32,
+    /// How many automatic backups are kept.
+    pub keep: u32,
+    /// "full" or "world"
+    pub scope: String,
+    pub last_auto: i64,
+}
+
+impl Default for BackupPlan {
+    fn default() -> Self {
+        Self {
+            interval_hours: 0,
+            keep: 5,
+            scope: "full".into(),
+            last_auto: 0,
+        }
+    }
+}
+
+/// What happens when a server stops without being asked to.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Recovery {
+    pub enabled: bool,
+    /// Seconds to wait before starting again. Grows with each attempt when `backoff` is on.
+    pub delay_secs: u32,
+    /// How many restarts are allowed inside `window_mins` before giving up.
+    pub max_restarts: u32,
+    pub window_mins: u32,
+    pub backoff: bool,
+    /// Also restart a server that stopped by itself with exit code 0 without being asked to.
+    pub on_clean_exit: bool,
+}
+
+impl Default for Recovery {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            delay_secs: 5,
+            max_restarts: 3,
+            window_mins: 10,
+            backoff: true,
+            on_clean_exit: false,
+        }
+    }
+}
+
+impl Recovery {
+    /// Keeps values inside what the runtime can honour.
+    pub fn checked(mut self) -> R<Self> {
+        if !(1..=3600).contains(&self.delay_secs) {
+            return Err("The restart delay must be between 1 second and 1 hour".into());
+        }
+        if !(1..=50).contains(&self.max_restarts) {
+            return Err("Allow between 1 and 50 restarts".into());
+        }
+        if !(1..=1440).contains(&self.window_mins) {
+            return Err("The restart window must be between 1 minute and 24 hours".into());
+        }
+        self.enabled = self.enabled && self.max_restarts > 0;
+        Ok(self)
+    }
+}
+
+/// What a schedule does when it fires.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
+    Restart,
+    Start,
+    Stop,
+    Backup,
+    Command,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Repeat {
+    Daily,
+    Weekly,
+    Every,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Schedule {
+    pub id: String,
+    pub label: String,
+    pub enabled: bool,
+    pub action: Action,
+    /// The console command for `Action::Command`.
+    #[serde(default)]
+    pub command: String,
+    pub repeat: Repeat,
+    /// Local time as `HH:MM`, for daily and weekly schedules.
+    #[serde(default)]
+    pub time: String,
+    /// Weekdays for weekly schedules, 0 is Monday.
+    #[serde(default)]
+    pub days: Vec<u8>,
+    /// Minutes between runs for `Repeat::Every`.
+    #[serde(default)]
+    pub every_mins: u32,
+    /// Minutes before a restart or stop at which players are warned in chat.
+    #[serde(default)]
+    pub warn_mins: Vec<u32>,
+    #[serde(default)]
+    pub last_run: i64,
+}
+
+impl Schedule {
+    pub fn checked(mut self) -> R<Self> {
+        self.label = self.label.trim().to_string();
+        if self.label.len() > 80 {
+            return Err("Use a shorter name for the schedule".into());
+        }
+        match self.repeat {
+            Repeat::Daily | Repeat::Weekly => {
+                crate::schedule::parse_time(&self.time).ok_or("Use a time like 04:30")?;
+            }
+            Repeat::Every => {
+                if !(5..=10_080).contains(&self.every_mins) {
+                    return Err("Repeat every 5 minutes to 7 days".into());
+                }
+            }
+        }
+        if self.repeat == Repeat::Weekly {
+            self.days.sort_unstable();
+            self.days.dedup();
+            if self.days.is_empty() || self.days.iter().any(|d| *d > 6) {
+                return Err("Pick at least one day".into());
+            }
+        }
+        if self.action == Action::Command {
+            self.command = self.command.trim().trim_start_matches('/').to_string();
+            if self.command.is_empty() || self.command.contains(['\n', '\r']) {
+                return Err("Enter a single line command".into());
+            }
+        }
+        if matches!(self.action, Action::Restart | Action::Stop) {
+            self.warn_mins.retain(|m| (1..=120).contains(m));
+            self.warn_mins.sort_unstable_by(|a, b| b.cmp(a));
+            self.warn_mins.dedup();
+            self.warn_mins.truncate(5);
+        } else {
+            self.warn_mins.clear();
+        }
+        Ok(self)
+    }
+}
+
+/// Mapping of the game port on the router through UPnP.
+#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Upnp {
+    /// Open the game port on the router while the server runs.
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Server {
+    pub id: String,
+    pub name: String,
+    pub kind: Kind,
+    pub mc_version: String,
+    #[serde(default)]
+    pub build: String,
+    pub dir: PathBuf,
+    /// Jar file name relative to `dir`, or an `@argfile` for Forge style servers.
+    pub jar: String,
+    pub java_major: u32,
+    /// Empty means pick automatically.
+    #[serde(default)]
+    pub java_path: String,
+    pub memory_mb: u32,
+    #[serde(default)]
+    pub jvm_args: String,
+    pub icon: String,
+    #[serde(default)]
+    pub public_address: String,
+    #[serde(default)]
+    pub auto_start: bool,
+    /// Replaced by `recovery`. Still read so older configuration keeps working.
+    #[serde(default, skip_serializing)]
+    pub auto_restart: bool,
+    #[serde(default)]
+    pub recovery: Recovery,
+    #[serde(default)]
+    pub upnp: Upnp,
+    #[serde(default)]
+    pub schedules: Vec<Schedule>,
+    /// Live TPS and player data over a password protected RCON connection.
+    #[serde(default = "yes")]
+    pub monitoring: bool,
+    #[serde(default)]
+    pub imported: bool,
+    /// False while the first download is running or after it failed.
+    #[serde(default = "yes")]
+    pub installed: bool,
+    pub created_at: i64,
+    #[serde(default)]
+    pub backups: BackupPlan,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub default_memory_mb: u32,
+    /// Where new servers are created. Empty means inside the app data folder.
+    pub servers_dir: String,
+    pub confirm_stop: bool,
+    /// Keep servers running after the window closes. Off stops the service with the last window.
+    pub keep_running: bool,
+    /// Start the service when you sign in to Windows. Needs `keep_running`.
+    pub start_at_login: bool,
+    /// Start servers that were running when the service died without a chance to stop them.
+    pub restore_after_crash: bool,
+    pub check_updates: bool,
+    /// Size at which Adit's own copy of a console log starts a new file, in MB. 0 never rotates.
+    pub log_file_mb: u32,
+    /// How many of those files are kept per server.
+    pub log_files: u32,
+    /// Largest total size of a server's own `logs` folder, in MB. 0 never deletes anything.
+    pub server_log_mb: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            default_memory_mb: 4096,
+            servers_dir: String::new(),
+            confirm_stop: false,
+            keep_running: true,
+            start_at_login: false,
+            restore_after_crash: true,
+            check_updates: true,
+            log_file_mb: 10,
+            log_files: 5,
+            server_log_mb: 200,
+        }
+    }
+}
+
+impl Settings {
+    pub fn checked(mut self) -> R<Self> {
+        if self.log_file_mb > 1024 || self.server_log_mb > 100_000 {
+            return Err("That log size is too large".into());
+        }
+        if !(1..=100).contains(&self.log_files) {
+            return Err("Keep between 1 and 100 log files".into());
+        }
+        // signing in starts the service on its own, so it has to be allowed to outlive the window
+        if self.start_at_login {
+            self.keep_running = true;
+        }
+        Ok(self)
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Store {
+    pub servers: Vec<Server>,
+    pub settings: Settings,
+    /// Kept apart from `Settings` so it is never sent to the interface.
+    #[serde(default)]
+    pub curseforge_key: String,
+}
+
+impl Store {
+    pub fn load(path: &Path) -> R<Self> {
+        let mut store: Self = match std::fs::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).ctx("panel.json is damaged")?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) => return Err(format!("Could not read panel.json: {e}")),
+        };
+        for server in &mut store.servers {
+            // the old on/off switch becomes the new recovery plan with its defaults
+            if server.auto_restart {
+                server.recovery.enabled = true;
+                server.auto_restart = false;
+            }
+        }
+        Ok(store)
+    }
+
+    /// Loads `panel.json`, keeping a damaged file for recovery instead of overwriting it.
+    pub fn load_or_recover(root: &Path) -> R<Self> {
+        let file = root.join("panel.json");
+        match Self::load(&file) {
+            Ok(store) => Ok(store),
+            Err(e) => {
+                let keep = root.join(format!("panel.damaged-{}.json", crate::util::now_ms()));
+                std::fs::rename(&file, &keep).ctx("Could not set the damaged panel.json aside")?;
+                eprintln!("{e}. Moved it to {}", keep.display());
+                Ok(Self::default())
+            }
+        }
+    }
+
+    pub fn save(&self, path: &Path) -> R<()> {
+        let json = serde_json::to_vec_pretty(self).ctx("Could not encode config")?;
+        write_atomic(path, &json)
+    }
+
+    pub fn get(&self, id: &str) -> R<&Server> {
+        self.servers
+            .iter()
+            .find(|s| s.id == id)
+            .ok_or_else(|| "Server not found".to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_old_config_still_loads_and_keeps_auto_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("panel.json");
+        std::fs::write(
+            &file,
+            r#"{"servers":[{"id":"a","name":"A","kind":"paper","mcVersion":"1.21","dir":"C:/x",
+            "jar":"server.jar","javaMajor":21,"memoryMb":2048,"icon":"","autoRestart":true,
+            "createdAt":1}],"settings":{"defaultMemoryMb":2048}}"#,
+        )
+        .unwrap();
+        let store = Store::load(&file).unwrap();
+        let server = &store.servers[0];
+        assert!(server.recovery.enabled);
+        assert!(!server.auto_restart);
+        assert!(server.schedules.is_empty());
+        // settings added later fall back to their defaults
+        assert!(store.settings.keep_running);
+        assert_eq!(store.settings.log_files, 5);
+    }
+
+    #[test]
+    fn a_damaged_config_is_set_aside_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("panel.json"), b"{ nope").unwrap();
+        let store = Store::load_or_recover(dir.path()).unwrap();
+        assert!(store.servers.is_empty());
+        let kept = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .any(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("panel.damaged-")
+            });
+        assert!(kept);
+    }
+
+    #[test]
+    fn recovery_limits_are_enforced() {
+        assert!(Recovery::default().checked().is_ok());
+        assert!(Recovery {
+            delay_secs: 0,
+            ..Recovery::default()
+        }
+        .checked()
+        .is_err());
+        assert!(Recovery {
+            max_restarts: 0,
+            ..Recovery::default()
+        }
+        .checked()
+        .is_err());
+        assert!(Recovery {
+            window_mins: 5000,
+            ..Recovery::default()
+        }
+        .checked()
+        .is_err());
+    }
+
+    #[test]
+    fn signing_in_forces_the_service_to_stay_running() {
+        let s = Settings {
+            start_at_login: true,
+            keep_running: false,
+            ..Settings::default()
+        };
+        assert!(s.checked().unwrap().keep_running);
+        assert!(Settings {
+            log_files: 0,
+            ..Settings::default()
+        }
+        .checked()
+        .is_err());
+    }
+
+    #[test]
+    fn schedules_are_validated() {
+        let base = Schedule {
+            id: "s".into(),
+            label: " Nightly ".into(),
+            enabled: true,
+            action: Action::Restart,
+            command: String::new(),
+            repeat: Repeat::Daily,
+            time: "04:00".into(),
+            days: vec![],
+            every_mins: 0,
+            warn_mins: vec![1, 10, 5, 5, 999],
+            last_run: 0,
+        };
+        let ok = base.clone().checked().unwrap();
+        assert_eq!(ok.label, "Nightly");
+        assert_eq!(ok.warn_mins, [10, 5, 1]);
+        assert!(Schedule {
+            time: "25:00".into(),
+            ..base.clone()
+        }
+        .checked()
+        .is_err());
+        assert!(Schedule {
+            repeat: Repeat::Weekly,
+            ..base.clone()
+        }
+        .checked()
+        .is_err());
+        assert!(Schedule {
+            repeat: Repeat::Every,
+            every_mins: 1,
+            ..base.clone()
+        }
+        .checked()
+        .is_err());
+        let cmd = Schedule {
+            action: Action::Command,
+            command: "/say hi".into(),
+            ..base.clone()
+        };
+        assert_eq!(cmd.checked().unwrap().command, "say hi");
+        let multi = Schedule {
+            action: Action::Command,
+            command: "a\nb".into(),
+            ..base
+        };
+        assert!(multi.checked().is_err());
+    }
+}

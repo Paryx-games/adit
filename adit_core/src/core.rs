@@ -1,14 +1,15 @@
 //! Shared application state and the snapshots sent to the interface.
 
 use crate::config::{Kind, Server, Settings, Store};
+use crate::events::Events;
 use crate::java;
 use crate::props;
 use crate::util::{now_ms, R};
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
+use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, MutexGuard};
-use tauri::{AppHandle, Emitter};
 use tokio::sync::{mpsc, oneshot, Notify};
 
 pub const CONSOLE_LIMIT: usize = 3000;
@@ -116,12 +117,22 @@ pub struct Snapshot {
 
 pub struct Core {
     pub root: PathBuf,
-    pub app: AppHandle,
+    pub events: Events,
     pub http: reqwest::Client,
     store: Mutex<Store>,
     live: Mutex<HashMap<String, Live>>,
     pub javas: Mutex<Option<Vec<java::Runtime>>>,
     pub job: crate::job::Job,
+    /// Servers that should be running. What is left here after a crash gets restored.
+    desired: Mutex<HashSet<String>>,
+    /// Interfaces currently connected to the service.
+    pub clients: AtomicUsize,
+    /// Asked for once the service should exit.
+    pub shutdown: Notify,
+    pub logs: crate::logs::Logs,
+    /// Game ports opened on the router, by server.
+    pub mappings: Mutex<HashMap<String, u16>>,
+    pub started_at: i64,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -130,15 +141,49 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Core {
-    pub fn new(root: PathBuf, app: AppHandle, store: Store) -> Self {
+    pub fn new(root: PathBuf, store: Store) -> Self {
+        let desired = crate::recovery::load_desired(&root);
+        let logs = crate::logs::Logs::new(root.join("logs"));
+        logs.configure(&store.settings);
         Self {
+            logs,
             root,
-            app,
+            events: Events::new(),
             http: crate::download::client(),
             store: Mutex::new(store),
             live: Mutex::new(HashMap::new()),
             javas: Mutex::new(None),
             job: crate::job::Job::new(),
+            desired: Mutex::new(desired),
+            clients: AtomicUsize::new(0),
+            shutdown: Notify::new(),
+            mappings: Mutex::new(HashMap::new()),
+            started_at: now_ms(),
+        }
+    }
+
+    /// Servers recorded as running when the previous service ended without stopping them.
+    pub fn desired(&self) -> Vec<String> {
+        let mut ids: Vec<String> = lock(&self.desired).iter().cloned().collect();
+        ids.sort();
+        ids
+    }
+
+    pub fn is_wanted(&self, id: &str) -> bool {
+        lock(&self.desired).contains(id)
+    }
+
+    pub fn want_running(&self, id: &str, wanted: bool) {
+        let changed = {
+            let mut set = lock(&self.desired);
+            if wanted {
+                set.insert(id.to_string())
+            } else {
+                set.remove(id)
+            }
+        };
+        if changed {
+            crate::recovery::save_desired(&self.root, &self.desired());
         }
     }
 
@@ -182,6 +227,7 @@ impl Core {
             let mut next = store.clone();
             let out = f(&mut next)?;
             next.save(&self.root.join("panel.json"))?;
+            self.logs.configure(&next.settings);
             *store = next;
             out
         };
@@ -256,7 +302,7 @@ impl Core {
     }
 
     pub fn changed(&self) {
-        let _ = self.app.emit("state", self.snapshot());
+        self.events.emit("state", self.snapshot());
     }
 
     pub fn log(&self, id: &str, level: &'static str, text: impl Into<String>) {
@@ -274,14 +320,14 @@ impl Core {
             }
             line
         });
-        let _ = self
-            .app
+        self.logs.append(id, &line);
+        self.events
             .emit("console", serde_json::json!({ "id": id, "line": line }));
     }
 
     pub fn players_changed(&self, id: &str) {
         let players: Vec<Player> = self.live(id, |l| l.players.values().cloned().collect());
-        let _ = self.app.emit(
+        self.events.emit(
             "players",
             serde_json::json!({ "id": id, "players": players }),
         );
@@ -369,9 +415,8 @@ impl Busy {
 
     fn publish(&self, task: Task) {
         self.core.live(&self.id, |l| l.task = Some(task.clone()));
-        let _ = self
-            .core
-            .app
+        self.core
+            .events
             .emit("task", serde_json::json!({ "id": self.id, "task": task }));
     }
 }

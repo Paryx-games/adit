@@ -1,6 +1,6 @@
 //! Creating, importing, updating and removing servers.
 
-use crate::config::{BackupPlan, Kind, Server};
+use crate::config::{BackupPlan, Kind, Recovery, Schedule, Server, Upnp};
 use crate::core::{Busy, Core, Status};
 use crate::download::{self};
 use crate::util::{new_id, now_ms, valid_file_name, Ctx, R};
@@ -171,6 +171,9 @@ pub async fn create(core: &Arc<Core>, req: NewServer) -> R<String> {
         public_address: String::new(),
         auto_start: false,
         auto_restart: false,
+        recovery: Default::default(),
+        upnp: Default::default(),
+        schedules: Vec::new(),
         monitoring: true,
         imported: false,
         installed: false,
@@ -190,7 +193,7 @@ pub fn spawn_install(core: &Arc<Core>, id: &str) -> R<()> {
     let server = core.server(id)?;
     let busy = Busy::begin(core, id, "Installing")?;
     let core = core.clone();
-    tauri::async_runtime::spawn(async move {
+    tokio::spawn(async move {
         let id = server.id.clone();
         let version = server.mc_version.clone();
         if let Err(e) = install(&core, server, &version, busy).await {
@@ -451,6 +454,9 @@ pub async fn import(core: &Arc<Core>, req: Import) -> R<String> {
         public_address: String::new(),
         auto_start: false,
         auto_restart: false,
+        recovery: Default::default(),
+        upnp: Default::default(),
+        schedules: Vec::new(),
         monitoring: true,
         imported: true,
         installed: true,
@@ -480,7 +486,9 @@ pub struct Patch {
     pub icon: Option<String>,
     pub public_address: Option<String>,
     pub auto_start: Option<bool>,
-    pub auto_restart: Option<bool>,
+    pub recovery: Option<Recovery>,
+    pub upnp: Option<Upnp>,
+    pub schedules: Option<Vec<Schedule>>,
     pub monitoring: Option<bool>,
     pub jar: Option<String>,
     pub backups: Option<BackupPlan>,
@@ -492,6 +500,19 @@ pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
     if let Some(path) = p.java_path.as_deref().filter(|p| !p.is_empty()) {
         crate::java::probe(Path::new(path)).ok_or("That file is not a working Java executable")?;
     }
+    let recovery = p.recovery.clone().map(Recovery::checked).transpose()?;
+    let schedules = p
+        .schedules
+        .clone()
+        .map(|list| {
+            if list.len() > 50 {
+                return Err("A server can have at most 50 schedules".to_string());
+            }
+            list.into_iter()
+                .map(Schedule::checked)
+                .collect::<R<Vec<_>>>()
+        })
+        .transpose()?;
     let current = core.server(id)?;
     if let Some(jar) = p.jar.as_deref().filter(|j| *j != current.jar) {
         valid_file_name(jar)?;
@@ -524,8 +545,25 @@ pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
         if let Some(v) = p.auto_start {
             s.auto_start = v;
         }
-        if let Some(v) = p.auto_restart {
-            s.auto_restart = v;
+        if let Some(v) = recovery {
+            s.recovery = v;
+        }
+        if let Some(v) = p.upnp {
+            s.upnp = v;
+        }
+        if let Some(mut v) = schedules {
+            // a rewritten list keeps the run history of schedules that already existed
+            for new in &mut v {
+                if let Some(old) = s.schedules.iter().find(|o| o.id == new.id) {
+                    new.last_run = old.last_run;
+                } else if new.id.is_empty() {
+                    new.id = crate::util::new_id();
+                    new.last_run = now_ms();
+                } else {
+                    new.last_run = now_ms();
+                }
+            }
+            s.schedules = v;
         }
         if let Some(v) = p.monitoring {
             s.monitoring = v;
@@ -574,6 +612,10 @@ pub fn delete(core: &Arc<Core>, id: &str, delete_files: bool) -> R<()> {
         Ok(())
     })?;
     core.forget(id);
+    core.want_running(id, false);
+    core.logs.close(id);
+    // Adit's own copy of the console goes with the server
+    let _ = std::fs::remove_dir_all(core.logs.dir_for(id));
     core.changed();
     Ok(())
 }

@@ -1,72 +1,112 @@
-//! Adit, a local Minecraft server panel.
+//! Adit's window. It shows what the background service reports and forwards what you ask of it.
 
-mod assets;
-mod backups;
-mod commands;
-mod config;
-mod content;
-mod core;
-mod curseforge;
-mod discover;
-mod download;
-mod files;
-mod inspect;
-mod java;
-mod job;
-mod manage;
-mod nbt;
-mod parse;
-mod players;
-mod props;
-mod providers;
-mod rcon;
-mod runtime;
-mod skins;
-mod util;
-mod worlds;
+mod link;
 
-use crate::core::Core;
-use std::path::PathBuf;
+use link::Link;
+use serde_json::{json, Value};
 use std::sync::Arc;
-use tauri::{Emitter, Manager, WindowEvent};
+use tauri::{Emitter, Manager, State, WindowEvent};
 
-fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    // ADIT_DATA_DIR keeps test runs away from real servers
-    let root = match std::env::var_os("ADIT_DATA_DIR") {
-        Some(dir) => PathBuf::from(dir),
-        None => app.path().app_data_dir()?,
-    };
-    std::fs::create_dir_all(&root)?;
-    let file = root.join("panel.json");
-    let store = match config::Store::load(&file) {
-        Ok(s) => s,
+type L<'a> = State<'a, Arc<Link>>;
+
+/// Runs the headless service and returns the process exit code.
+pub fn run_service() -> i32 {
+    let root = match adit_core::paths::data_dir() {
+        Ok(root) => root,
         Err(e) => {
-            // keep the damaged file for recovery rather than overwriting it
-            let keep = root.join(format!("panel.damaged-{}.json", util::now_ms()));
-            std::fs::rename(&file, &keep)?;
-            eprintln!("{e}. Moved it to {}", keep.display());
-            config::Store::default()
+            eprintln!("{e}");
+            return 1;
         }
     };
-    let core = Arc::new(Core::new(root, app.handle().clone(), store));
-    app.manage(core.clone());
-
-    tauri::async_runtime::spawn(runtime::sampler(core.clone()));
-    tauri::async_runtime::spawn(backups::scheduler(core.clone()));
-    for server in core.servers() {
-        if server.auto_start && server.installed {
-            let core = core.clone();
-            tauri::async_runtime::spawn(async move {
-                let _ = runtime::start(&core, &server.id).await;
-            });
+    let runtime = match tokio::runtime::Runtime::new() {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            eprintln!("Could not start the service: {e}");
+            return 1;
+        }
+    };
+    match runtime.block_on(adit_core::service::run(root)) {
+        Ok(()) => 0,
+        // two copies starting at once is not a failure, one of them simply wins
+        Err(e) if e.contains("already running") => 0,
+        Err(e) => {
+            eprintln!("{e}");
+            1
         }
     }
+}
+
+/// Forwards a request to the service.
+#[tauri::command]
+async fn call(link: L<'_>, method: String, args: Option<Value>) -> Result<Value, String> {
+    link.call(&method, args.unwrap_or_else(|| json!({}))).await
+}
+
+/// Opens a server's folder or file in the file manager. Only the interface can, the service has no desktop.
+#[tauri::command]
+async fn reveal(link: L<'_>, id: Option<String>, what: String, path: String) -> Result<(), String> {
+    let target = link
+        .call(
+            "reveal_target",
+            json!({ "id": id, "what": what, "path": path }),
+        )
+        .await?;
+    let path = target["path"]
+        .as_str()
+        .ok_or("Nothing to open")?
+        .to_string();
+    if target["dir"].as_bool() == Some(true) {
+        tauri_plugin_opener::open_path(path, None::<&str>)
+            .map_err(|e| format!("Could not open the folder: {e}"))
+    } else {
+        // files are only shown in their folder, never executed
+        tauri_plugin_opener::reveal_item_in_dir(path)
+            .map_err(|e| format!("Could not show the file: {e}"))
+    }
+}
+
+/// Closes the window and leaves the service, and so the servers, running.
+#[tauri::command]
+async fn close_window(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
+/// Stops every server cleanly, ends the service, then closes the window.
+#[tauri::command]
+async fn quit(app: tauri::AppHandle, link: L<'_>) -> Result<(), String> {
+    // the service may already be gone, which is as good as quitting
+    let _ = link.call("quit", json!({})).await;
+    app.exit(0);
+    Ok(())
+}
+
+/// Installs a downloaded update: the helper waits for Adit to exit, so everything is stopped first.
+#[tauri::command]
+async fn update_install(app: tauri::AppHandle, link: L<'_>, version: String) -> Result<(), String> {
+    let staged = link
+        .call("update_stage", json!({ "version": version }))
+        .await?;
+    let path = staged["path"]
+        .as_str()
+        .ok_or("The update did not download")?
+        .to_string();
+    let sha = staged["sha256"]
+        .as_str()
+        .ok_or("The update did not download")?
+        .to_string();
+    let exe = std::env::current_exe().map_err(|e| format!("Could not find Adit: {e}"))?;
+    if let Err(e) = adit_core::update::spawn_worker(&exe, std::path::Path::new(&path), &sha) {
+        let _ = link.call("update_discard", json!({ "path": path })).await;
+        return Err(e);
+    }
+    let _ = link.call("quit", json!({})).await;
+    app.exit(0);
     Ok(())
 }
 
 pub fn run() {
     let mut builder = tauri::Builder::default();
-    // a second copy would fight over the same servers, but test runs use their own data
+    // a second window would only be a second view of the same service, but test runs use their own data
     if std::env::var_os("ADIT_DATA_DIR").is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(w) = app.get_webview_window("main") {
@@ -78,79 +118,27 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .setup(setup)
+        .setup(|app| {
+            let root = adit_core::paths::data_dir()?;
+            let exe = std::env::current_exe()?;
+            let link = Arc::new(Link::new(root, exe));
+            app.manage(link.clone());
+            tauri::async_runtime::spawn(link::supervise(app.handle().clone(), link));
+            Ok(())
+        })
         .on_window_event(|window, event| {
+            // the page decides what closing means, because it depends on what is running
             if let WindowEvent::CloseRequested { api, .. } = event {
-                let core = window.state::<Arc<Core>>();
-                if core.active() {
-                    api.prevent_close();
-                    let _ = window.emit("close-requested", ());
-                }
+                api.prevent_close();
+                let _ = window.emit("close-requested", ());
             }
         })
         .invoke_handler(tauri::generate_handler![
-            commands::snapshot,
-            commands::feed,
-            commands::clear_console,
-            commands::system_info,
-            commands::suggest_port,
-            commands::versions,
-            commands::create_server,
-            commands::retry_install,
-            commands::inspect_folder,
-            commands::import_server,
-            commands::update_server,
-            commands::change_version,
-            commands::delete_server,
-            commands::accept_eula,
-            commands::dismiss_error,
-            commands::start_server,
-            commands::stop_server,
-            commands::restart_server,
-            commands::kill_server,
-            commands::send_command,
-            commands::get_properties,
-            commands::set_properties,
-            commands::player_data,
-            commands::player_action,
-            commands::content_list,
-            commands::content_search,
-            commands::content_install,
-            commands::content_update,
-            commands::content_toggle,
-            commands::content_remove,
-            commands::content_add,
-            commands::folder_scan,
-            commands::folder_import,
-            commands::curseforge_has_key,
-            commands::curseforge_set_key,
-            commands::files_list,
-            commands::files_read,
-            commands::files_write,
-            commands::files_create,
-            commands::files_rename,
-            commands::files_delete,
-            commands::files_import,
-            commands::backups_list,
-            commands::backup_create,
-            commands::backup_restore,
-            commands::backup_delete,
-            commands::reveal,
-            commands::java_list,
-            commands::java_install,
-            commands::save_settings,
-            commands::quit,
-            commands::player_skin,
-            commands::player_detail,
-            commands::player_change,
-            commands::item_catalog,
-            commands::item_icons,
-            commands::worlds_list,
-            commands::world_create,
-            commands::world_activate,
-            commands::world_duplicate,
-            commands::world_delete,
-            commands::world_reset,
+            call,
+            reveal,
+            close_window,
+            quit,
+            update_install
         ])
         .run(tauri::generate_context!())
         .expect("error while running Adit");
