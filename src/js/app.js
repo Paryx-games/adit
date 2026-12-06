@@ -3,6 +3,7 @@
 import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint } from "./core.js";
 import { THEMES, applyTheme, setTheme, onTheme } from "./theme.js";
 import { tooltips } from "./tooltips.js";
+import { watchControls } from "./ui.js";
 import { motion, swapPage, reveal, dismiss, play, OUT, still } from "./motion.js";
 import { home } from "./pages/home.js";
 import { newPage } from "./pages/new.js";
@@ -335,6 +336,7 @@ async function boot() {
     started = true;
     tooltips();
     motion();
+    watchControls();
     chrome();
     layout();
     const stack = $("toasts");

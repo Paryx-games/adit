@@ -152,11 +152,13 @@ function sync(have, want, log) {
   const swapped = have.hasAttribute("data-swap") && have.textContent !== want.textContent;
   if (swapped) overlap(have);
   const oldHref = have.localName === "use" ? have.getAttribute("href") : null;
-  for (const { name } of [...have.attributes]) if (!want.hasAttribute(name)) have.removeAttribute(name);
+  // a native control that a custom one stands in for (src/js/ui.js) keeps what hides it
+  const stood = have.hasAttribute("data-ui") ? ["data-ui", "tabindex", "aria-hidden"] : [];
+  for (const { name } of [...have.attributes]) if (!want.hasAttribute(name) && !stood.includes(name)) have.removeAttribute(name);
   for (const { name, value } of [...want.attributes]) if (have.getAttribute(name) !== value) have.setAttribute(name, value);
   if (oldHref !== null && oldHref !== have.getAttribute("href")) crossIcon(have.closest("svg"), oldHref);
 
-  const idle = document.activeElement !== have;
+  const idle = document.activeElement !== have && !(have.hasAttribute("data-ui") && have.nextElementSibling?.contains(document.activeElement));
   if (have.localName === "textarea") {
     if (idle) have.value = want.textContent;
     return;
