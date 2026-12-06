@@ -85,11 +85,7 @@ export function optionsPage(root, id) {
         <ul class="rows ob-sched"></ul>
         <div class="body muted">Times are in this computer's time zone. Schedules run while the Adit service runs, so keep it running in the background (Settings) for them to work with the window closed.</div></section>
 
-      <section class="card"><h2>Network</h2><div class="body">
-        <div class="setting"><div><b>Open the port on my router automatically</b><small>Uses UPnP when the server starts and closes the port when it stops. Some routers keep UPnP switched off.</small></div><label class="switch"><input type="checkbox" data-upnp="enabled" aria-label="Open the port on my router automatically" ${s.upnp.enabled ? "checked" : ""}><i></i></label></div>
-        <div class="row" style="margin-top:10px"><button class="btn" data-act="check">${icon("pulse")}Check connection</button><button class="btn" data-act="checkNet">${icon("globe")}Test from the internet</button></div>
-        <ul class="findings ob-find-list" aria-live="polite"></ul>
-      </div></section>
+      <section class="card"><h2>Public access</h2><div class="body"><div class="setting"><div><b>Let friends join from outside your network</b><small>Port forwarding and UPnP, playit.gg, and a custom domain are set up on their own page.</small></div><a class="btn sm" href="#/network" style="text-decoration:none">${icon("globe")}Open Public access</a></div></div></section>
 
       <section class="card"><h2>Java and memory</h2><div class="body form">
         <label class="field wide"><span>Memory: <b class="ob-mem">${gb(s.memoryMb)} GB</b></span><input type="range" data-key="memoryMb" min="512" max="${maxMb - (maxMb % 512)}" step="512" value="${s.memoryMb}"><small>This computer has ${gb(maxMb)} GB. Leave a few GB for the system.</small></label>
@@ -191,20 +187,6 @@ export function optionsPage(root, id) {
     if (!out) return;
     const list = server(id).schedules || [];
     await saveSchedules(existing ? list.map((y) => (y.id === x.id ? out : y)) : [...list, out], existing ? "Schedule saved" : "Schedule added");
-  }
-
-  /* ---------- connection check ---------- */
-
-  const LEVEL = { ok: ["OK", "check"], info: ["Note", "pulse"], warn: ["Check", "alert"], bad: ["Problem", "alert"] };
-  async function check(internet) {
-    const list = q(".ob-find-list");
-    render(list, html`<li class="muted">Checking...</li>`);
-    try {
-      const r = await invoke("port_report", { id, internet });
-      render(list, html`${r.findings.map((f) => html`<li class="finding ${f.level}"><span class="lvl">${icon(LEVEL[f.level][1])}${LEVEL[f.level][0]}</span><span class="selectable">${f.text}</span></li>`)}`);
-    } catch (e) {
-      render(list, html`<li class="finding bad"><span class="lvl">${icon("alert")}Problem</span><span>${String(e)}</span></li>`);
-    }
   }
 
   function allProps() {
@@ -352,12 +334,6 @@ export function optionsPage(root, id) {
       const x = (server(id).schedules || []).find((y) => y.id === t.dataset.sid);
       if (x && (await confirm("Delete schedule", `Remove "${x.label || WHAT[x.action]}"?`, "Delete", true)))
         saveSchedules((server(id).schedules || []).filter((y) => y.id !== x.id), "Schedule deleted");
-    },
-    check: () => check(false),
-    checkNet: async () => {
-      const s = server(id);
-      const host = s.publicAddress || "your public address";
-      if (await confirm("Test from the internet", `A public service (api.mcsrvstat.us) will try to connect to ${host}:${s.port}. That sends it the address and port. The server has to be running.`, "Test")) check(true);
     },
     version: async () => {
       const v = q(".ob-version").value, s = server(id);

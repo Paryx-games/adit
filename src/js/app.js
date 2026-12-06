@@ -7,6 +7,7 @@ import { motion, swapPage, reveal, dismiss } from "./motion.js";
 import { home } from "./pages/home.js";
 import { newPage } from "./pages/new.js";
 import { settingsPage } from "./pages/settings.js";
+import { networkPage } from "./pages/network.js";
 import { overview } from "./pages/overview.js";
 import { consolePage } from "./pages/console.js";
 import { playersPage } from "./pages/players.js";
@@ -38,6 +39,7 @@ function parse(hash) {
   const p = hash.replace(/^#\/?/, "").split("/");
   if (p[0] === "new") return { name: "new", mode: p[1] === "import" ? "import" : "create" };
   if (p[0] === "settings") return { name: "settings" };
+  if (p[0] === "network") return { name: "network" };
   if (p[0] === "server" && server(p[1])) {
     const tab = TABS.some((t) => t[0] === p[2]) ? p[2] : "overview";
     const player = tab === "players" && /^\.?[A-Za-z0-9_]{1,16}$/.test(p[3] || "") ? p[3] : "";
@@ -65,7 +67,7 @@ async function navigate() {
   if ((location.hash || "#/") !== currentHash) navigate();
 }
 
-const LABELS = { home: "Home", new: "New server", settings: "Settings" };
+const LABELS = { home: "Home", new: "New server", network: "Public access", settings: "Settings" };
 let firstMount = true;
 
 function mount(next) {
@@ -80,7 +82,7 @@ function mount(next) {
     shell();
     if (route.player) page = playerPage(fresh, route.id, route.player);
     else if (route.name === "server") page = TABS.find((t) => t[0] === route.tab)[3](fresh, route.id);
-    else page = { home, new: newPage, settings: settingsPage }[route.name](fresh, route);
+    else page = { home, new: newPage, network: networkPage, settings: settingsPage }[route.name](fresh, route);
     paint(fresh);
   });
   // a page change has to be noticed without sight: say it, retitle the window and move focus to it
@@ -105,6 +107,11 @@ function set(id, markup) {
 function shell() {
   set("railServers", html`${state.servers.map((s) => html`<a class="item ${route?.id === s.id ? "on" : ""}" data-mk="${s.id}" href="#/server/${s.id}/overview" data-tip="${s.name}" data-sub="${STATUS[s.status]}" data-when="rail" data-pos="right"><canvas data-icon="${s.icon}"></canvas><span class="lbl">${s.name}</span><span class="dot" data-s="${s.status}" role="img" aria-label="${STATUS[s.status]}"></span></a>`)}`);
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === route?.name));
+  // an address that moved needs attention even when another page is open
+  const moved = state.servers.some((x) => x.public?.stale);
+  const net = document.querySelector('[data-nav="network"]');
+  net.classList.toggle("alert", moved);
+  net.setAttribute("aria-label", moved ? "Public access, an address changed" : "Public access");
   const s = route?.name === "server" ? server(route.id) : null;
   document.body.classList.toggle("no-side", !s);
   if (s) {
@@ -113,7 +120,7 @@ function shell() {
     const tab = TABS.find((t) => t[0] === route.tab)[1];
     set("crumb", html`<a href="#/">Servers</a>${icon("chev-r")}<a href="#/server/${s.id}/overview">${s.name}</a>${route.tab !== "overview" ? html`${icon("chev-r")}${route.player ? html`<a href="#/server/${s.id}/players">${tab}</a>${icon("chev-r")}${route.player}` : tab}` : ""}`);
   } else {
-    set("crumb", html`${{ home: "Home", new: "New server", settings: "Settings" }[route?.name] || ""}`);
+    set("crumb", html`${LABELS[route?.name] || ""}`);
   }
 }
 
@@ -205,6 +212,10 @@ function onState(snapshot) {
 
 async function events() {
   await listen("state", onState);
+  await listen("playit", () => page?.playit?.());
+  await listen("public-address", ({ name, host, port, domain }) => {
+    toast(`The playit address for ${name} changed to ${host}:${port}. Update the SRV record for ${domain}.`, true);
+  });
   await listen("console", ({ id, line }) => {
     pushLine(id, line);
     if (route?.id === id) page?.console?.(line);

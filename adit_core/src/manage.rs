@@ -1,6 +1,8 @@
 //! Creating, importing, updating and removing servers.
 
-use crate::config::{BackupPlan, Kind, Origin, Recovery, Schedule, Server, SyncPlan, Upnp};
+use crate::config::{
+    BackupPlan, Kind, Origin, PublicPlan, Recovery, Schedule, Server, SyncPlan, Upnp,
+};
 use crate::core::{Busy, Core, Status};
 use crate::download::{self};
 use crate::util::{new_id, now_ms, valid_file_name, Ctx, R};
@@ -175,6 +177,7 @@ pub async fn create(core: &Arc<Core>, req: NewServer) -> R<String> {
         monitoring: true,
         imported: false,
         origin: None,
+        public: Default::default(),
         installed: false,
         created_at: now_ms(),
         backups: BackupPlan::default(),
@@ -451,6 +454,7 @@ pub async fn import(core: &Arc<Core>, req: Import) -> R<String> {
         schedules: Vec::new(),
         monitoring: true,
         imported: true,
+        public: Default::default(),
         origin: Some(Origin {
             path: source,
             sync: req.sync,
@@ -525,6 +529,7 @@ pub struct Patch {
     pub jar: Option<String>,
     pub backups: Option<BackupPlan>,
     pub sync: Option<SyncPlan>,
+    pub public: Option<PublicPlan>,
 }
 
 pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
@@ -534,6 +539,27 @@ pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
         crate::java::probe(Path::new(path)).ok_or("That file is not a working Java executable")?;
     }
     let recovery = p.recovery.clone().map(Recovery::checked).transpose()?;
+    let p = Patch {
+        public: p
+            .public
+            .map(|mut v| -> R<PublicPlan> {
+                v.domain = v.domain.trim().trim_end_matches('.').to_ascii_lowercase();
+                v.target_host = v
+                    .target_host
+                    .trim()
+                    .trim_end_matches('.')
+                    .to_ascii_lowercase();
+                if !v.domain.is_empty() {
+                    crate::srv::valid_domain(&v.domain)?;
+                }
+                if !v.target_host.is_empty() {
+                    crate::net::valid_host(&v.target_host)?;
+                }
+                Ok(v)
+            })
+            .transpose()?,
+        ..p
+    };
     let schedules = p
         .schedules
         .clone()
@@ -603,6 +629,18 @@ pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
         }
         if let Some(v) = p.jar {
             s.jar = v;
+        }
+        if let Some(v) = p.public {
+            let changed = v.domain != s.public.domain
+                || v.target_host != s.public.target_host
+                || v.target_port != s.public.target_port;
+            s.public.domain = v.domain;
+            s.public.target_host = v.target_host;
+            s.public.target_port = v.target_port;
+            // saving a new target is the person saying the record now matches
+            if changed {
+                s.public.stale = false;
+            }
         }
         if let Some(v) = p.sync {
             if let Some(origin) = s.origin.as_mut() {

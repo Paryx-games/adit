@@ -99,7 +99,7 @@ input[type="checkbox"] { accent-color: var(--brand); width: 16px; height: 16px; 
 .banner { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-radius: var(--r); border: 1px solid var(--c); background: color-mix(in srgb, var(--c) 10%, var(--s3)); --c: var(--orange); flex-wrap: wrap; }
 .banner > .i { color: var(--c); }
 .banner.error { --c: var(--red); }
-.banner.info { --c: var(--blue); }
+.banner.progress { --c: var(--brand); }
 .banner b { color: var(--contrast); display: block; }
 .banner .track { margin-top: 8px; --c: var(--brand); }
 .track.indet i { width: 35% !important; animation: slide 1.1s ease-in-out infinite; transition: none; }
@@ -270,3 +270,15 @@ fieldset.field > legend { font-weight: 600; color: var(--contrast); font-size: 1
 .update-box { margin-top: 12px; display: grid; gap: 10px; }
 .notes { max-height: 220px; overflow: auto; white-space: pre-wrap; padding: 12px; border-radius: 12px; background: var(--s2); font-family: var(--mono); font-size: 12px; color: var(--text); margin: 0; }
 .field[hidden], fieldset.field[hidden] { display: none; }
+
+/* public access page */
+.item.alert { position: relative; }
+.item.alert::after { content: ""; position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--orange); }
+.guide { margin-top: 12px; }
+.guide summary { cursor: pointer; font-weight: 600; color: var(--contrast); }
+.guide ol { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 6px; color: var(--muted); }
+.guide code, .nw-choose code, .nw-playit code, .nw-domain code { font-family: var(--mono, ui-monospace, monospace); }
+.srv th { text-align: left; width: 110px; font-weight: 600; color: var(--muted); }
+.srv td:last-child { width: 44px; text-align: right; }
+.inl { display: inline; }
+.nw-choose .setting b { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

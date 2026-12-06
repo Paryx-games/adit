@@ -43,6 +43,20 @@ pub struct SyncPlan {
     pub pull_on_start: bool,
 }
 
+/// A custom domain that players type instead of a tunnel's own address. It works through an SRV record
+/// that points at the tunnel, so it has to be updated whenever the tunnel's address changes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PublicPlan {
+    /// The name players type, such as `mc.example.com`.
+    pub domain: String,
+    /// What the SRV record was last set to, so a changed tunnel can be told apart.
+    pub target_host: String,
+    pub target_port: u16,
+    /// The tunnel moved and the record has not been updated yet.
+    pub stale: bool,
+}
+
 /// Where an imported server was copied from. Adit never changes this folder unless a sync is asked for.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -270,6 +284,8 @@ pub struct Server {
     /// The folder an imported server was copied from. Absent for servers made by Adit.
     #[serde(default)]
     pub origin: Option<Origin>,
+    #[serde(default)]
+    pub public: PublicPlan,
     /// False while the first download is running or after it failed.
     #[serde(default = "yes")]
     pub installed: bool,
@@ -295,6 +311,8 @@ pub struct Settings {
     pub start_at_login: bool,
     /// Start servers that were running when the service died without a chance to stop them.
     pub restore_after_crash: bool,
+    /// Run the playit agent whenever the service starts, if an account is linked.
+    pub playit_autostart: bool,
     pub check_updates: bool,
     /// Size at which Adit's own copy of a console log starts a new file, in MB. 0 never rotates.
     pub log_file_mb: u32,
@@ -313,6 +331,7 @@ impl Default for Settings {
             keep_running: true,
             start_at_login: false,
             restore_after_crash: true,
+            playit_autostart: false,
             check_updates: true,
             log_file_mb: 10,
             log_files: 5,

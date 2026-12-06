@@ -1,0 +1,359 @@
+import { html, icon, el, render, actions, actionsForLinks, server, state, invoke, attempt, confirm, copy, toast } from "../core.js";
+
+// remembered between visits to the page
+let chosen = "";
+
+const LEVEL = { ok: ["OK", "check"], info: ["Note", "pulse"], warn: ["Check", "alert"], bad: ["Problem", "alert"] };
+const CLAIM = {
+  waiting: "Waiting for you to open the link.",
+  approve: "Approve Adit in your browser, then come back here.",
+  accepted: "Approved. Finishing up...",
+  rejected: "It was declined in the browser. Start again to retry.",
+  expired: "The link expired. Start again.",
+};
+
+// the record is created under the domain's zone, so most DNS panels want the name without it
+const zoneName = (domain) => ["_minecraft", "_tcp", ...domain.split(".").slice(0, -2)].join(".");
+
+const copyRow = (label, value, hint = "") => html`<tr><th scope="row">${label}</th><td><code class="selectable">${value}</code>${hint ? html`<small class="muted"> ${hint}</small>` : ""}</td>
+  <td><button class="btn icon sm" data-act="copy" data-text="${value}" aria-label="Copy ${label}" data-tip="Copy">${icon("copy")}</button></td></tr>`;
+
+export function networkPage(root) {
+  let alive = true, st = null, busy = false;
+  const page = el(html`<div style="display:contents">
+    <div class="head"><div class="grow"><h1 class="title">Public access</h1><p>Let friends outside your home network join a server.</p></div></div>
+    <div class="nw-stale" style="display:contents"></div>
+    <section class="card"><div class="body">
+      <label class="field"><span>Server</span><select class="input nw-server" aria-label="Server"></select></label>
+      <p class="muted nw-note" style="margin-top:10px"></p>
+    </div></section>
+    <section class="card"><h2>Which way should I use?</h2><div class="body nw-choose">
+      <div class="setting"><div><b>Port forwarding <span class="chip">${icon("check")}Easiest</span></b><small>Free, fast and nothing extra to run. You tell your router to pass the game port to this PC. Start here if you can sign in to your router.</small></div></div>
+      <div class="setting"><div><b>playit.gg <span class="chip">${icon("check")}No router needed</span></b><small>Free tunnel run by a third party. Use it when you cannot port forward, for example on carrier-grade NAT, shared or rented networks, or a router you cannot open. Adit can set it up for you below.</small></div></div>
+      <div class="setting"><div><b>Cloudflare Tunnel</b><small>Hides your home address, but players need an extra program too, so it suits a few friends rather than the public.</small></div></div>
+    </div></section>
+
+    <section class="card"><h2>Port forwarding</h2><div class="body nw-forward"></div></section>
+    <section class="card"><h2>playit.gg</h2><div class="body nw-playit"></div></section>
+    <section class="card"><h2>Cloudflare Tunnel</h2><div class="body nw-cloudflare"></div></section>
+    <section class="card"><h2>Your own domain</h2><div class="body nw-domain"></div></section>
+  </div>`);
+  root.appendChild(page);
+  actionsForLinks(page);
+  const q = (s) => page.querySelector(s);
+  const current = () => server(chosen);
+  const tunnel = () => st?.tunnels.find((t) => t.serverId === chosen && !t.disabled);
+
+  /* ---------- picker ---------- */
+
+  function picker() {
+    const list = state.servers;
+    if (!list.some((s) => s.id === chosen)) chosen = list[0]?.id || "";
+    const select = q(".nw-server");
+    if (select.value === chosen && select.options.length === list.length) return;
+    render(select, html`${list.map((s) => html`<option value="${s.id}" ${s.id === chosen ? "selected" : ""}>${s.name} (port ${s.port})</option>`)}`);
+    select.value = chosen;
+  }
+
+  function stale() {
+    const bad = state.servers.filter((s) => s.public?.stale);
+    render(q(".nw-stale"), html`${bad.map((s) => {
+      const t = st?.tunnels.find((x) => x.serverId === s.id);
+      return html`<div class="banner" data-mk="stale-${s.id}" role="alert">${icon("alert")}<div class="grow"><b>The address for ${s.name} changed</b>
+        ${t ? html`Your playit tunnel is now <code class="selectable">${t.host}:${t.port}</code>.` : "Its tunnel no longer matches."} Update the SRV record for <code class="selectable">${s.public.domain}</code>, then confirm it here.</div>
+        <button class="btn sm go" data-act="goto" data-id="${s.id}">Show the record</button></div>`;
+    })}`);
+  }
+
+  /* ---------- port forwarding ---------- */
+
+  function forward() {
+    const s = current();
+    if (!s) return render(q(".nw-forward"), html`<p class="muted">Create a server first.</p>`);
+    render(q(".nw-forward"), html`
+      <div class="setting"><div><b>Open the port on my router automatically</b><small>Uses UPnP when the server starts and closes the port when it stops. Many routers keep UPnP switched off, and then the port has to be forwarded by hand.</small></div>
+        <label class="switch"><input type="checkbox" data-act="upnp" aria-label="Open the port on my router automatically" ${s.upnp.enabled ? "checked" : ""}><i></i></label></div>
+      <div class="row" style="margin-top:10px"><button class="btn" data-act="check">${icon("pulse")}Check connection</button><button class="btn" data-act="checkNet">${icon("globe")}Test from the internet</button></div>
+      <ul class="findings nw-find" aria-live="polite"></ul>
+      <details class="guide"><summary>How to forward the port by hand</summary>
+        <ol>
+          <li>Open your router's page in a browser. The address is often <code>192.168.0.1</code> or <code>192.168.1.1</code>, and the login is usually printed on the router.</li>
+          <li>Find <b>Port forwarding</b>. Some routers call it Virtual server, NAT or Applications.</li>
+          <li>Add a rule for <b>TCP</b> port <code class="selectable">${s.port}</code> to this PC${state.system.lanIp ? html`, <code class="selectable">${state.system.lanIp}</code>` : ""}. Give this PC a fixed address in the router so the rule keeps working.</li>
+          <li>If Windows asks, allow Java through the firewall.</li>
+          <li>Start the server and use <b>Test from the internet</b>. Friends join with your public address and the port.</li>
+        </ol>
+        <p class="muted">Do not forward the RCON port (25575 and up). Adit uses it only on this PC.</p>
+      </details>`);
+  }
+
+  async function check(internet) {
+    const list = q(".nw-find");
+    render(list, html`<li class="muted">Checking...</li>`);
+    try {
+      const r = await invoke("port_report", { id: chosen, internet });
+      render(list, html`${r.findings.map((f) => html`<li class="finding ${f.level}"><span class="lvl">${icon(LEVEL[f.level][1])}${LEVEL[f.level][0]}</span><span class="selectable">${f.text}</span></li>`)}`);
+    } catch (e) {
+      render(list, html`<li class="finding bad"><span class="lvl">${icon("alert")}Problem</span><span>${String(e)}</span></li>`);
+    }
+  }
+
+  /* ---------- playit ---------- */
+
+  function playit() {
+    const box = q(".nw-playit");
+    if (!st) return render(box, html`<p class="muted">Loading...</p>`);
+    const s = current();
+    const t = tunnel();
+    const others = st.tunnels.filter((x) => x !== t);
+    const head = st.running ? html`<span class="chip status" data-s="running">Running</span>` : html`<span class="chip status" data-s="stopped">Stopped</span>`;
+    let main;
+    if (st.installing) {
+      main = html`<p role="status">${st.installing}...</p>`;
+    } else if (!st.installed) {
+      main = html`<p class="muted">Adit downloads the official playit agent from playit's GitHub releases and checks it against the checksum GitHub publishes before it is used. It runs in the background without a window, only while you want it to.</p>
+        <div class="row"><button class="btn go" data-act="install">${icon("download")}Download the playit agent</button></div>`;
+    } else if (!st.linked && st.claimUrl) {
+      main = html`<p>Open this link, sign in or create a free playit account, and approve Adit:</p>
+        <div class="copy"><code class="selectable">${st.claimUrl}</code><button class="btn icon" data-act="copy" data-text="${st.claimUrl}" aria-label="Copy link" data-tip="Copy link">${icon("copy")}</button></div>
+        <div class="row" style="margin-top:10px"><button class="btn go" data-act="openClaim" data-url="${st.claimUrl}">${icon("external")}Open in browser</button><button class="btn" data-act="cancelClaim">Cancel</button></div>
+        <p class="muted" role="status" style="margin-top:10px">${CLAIM[st.claimState] || ""}</p>`;
+    } else if (!st.linked) {
+      main = html`<p class="muted">Link a free playit account so Adit can start the agent and create tunnels for you. Adit never sees your playit password, only a key for this agent, kept in the playit folder of Adit's data folder.</p>
+        <div class="row"><button class="btn go" data-act="claim">${icon("globe")}Link my playit account</button></div>
+        ${st.claimState === "rejected" || st.claimState === "expired" ? html`<p class="muted" role="status">${CLAIM[st.claimState]}</p>` : ""}`;
+    } else {
+      main = html`
+        <div class="setting"><div><b>Agent</b><small>${st.running ? (st.account && st.account !== "ready" ? `Account status: ${st.account}. Finish setup on playit.gg.` : "Connected to playit.") : "Not running. Tunnels are offline."}</small></div>
+          <div class="row">${head}${st.running ? html`<button class="btn sm" data-act="stop">Stop</button>` : html`<button class="btn sm go" data-act="start">Start</button>`}</div></div>
+        <div class="setting"><div><b>Start with the service</b><small>Starts the agent whenever the Adit service starts.</small></div>
+          <label class="switch"><input type="checkbox" data-act="auto" aria-label="Start the playit agent with the service" ${state.settings.playitAutostart ? "checked" : ""}><i></i></label></div>
+        ${s ? (t ? html`<div class="setting"><div><b>${s.name}</b><small>Players can join at:</small>
+            <div class="copy" style="margin-top:6px"><code class="selectable">${t.host}:${t.port}</code><button class="btn icon" data-act="copy" data-text="${t.host}:${t.port}" aria-label="Copy address" data-tip="Copy address">${icon("copy")}</button></div></div>
+            <button class="btn sm" data-act="useAddress" data-text="${t.host}:${t.port}" ${s.publicAddress === `${t.host}:${t.port}` ? "disabled" : ""}>Show on Overview</button></div>`
+          : html`<div class="setting"><div><b>${s.name}</b><small>${st.running ? (st.pending ? "Waiting for playit to hand out an address..." : `No tunnel for port ${s.port} yet.`) : "Start the agent to create a tunnel."}</small></div>
+            <button class="btn sm go" data-act="tunnel" ${st.running && !busy ? "" : "disabled"}>${icon("plus")}Create tunnel</button></div>`) : ""}
+        ${others.length ? html`<p class="muted" style="margin-top:8px">Other tunnels on this account: ${others.map((x) => `${x.name || x.host}:${x.port}`).join(", ")}</p>` : ""}
+        <div class="row" style="margin-top:10px"><button class="btn sm" data-act="refresh" ${st.running ? "" : "disabled"}>${icon("redo")}Refresh</button><button class="btn sm danger" data-act="unlink">Unlink account</button></div>`;
+    }
+    render(box, html`<div class="row" style="margin-bottom:10px"><span class="muted grow">Free, and works behind any router. A third party carries your traffic, so it adds a little delay.</span>${st.installed ? html`<span class="muted">${st.version}</span>` : ""}</div>
+      ${main}
+      ${st.error ? html`<p class="finding bad" role="alert"><span class="lvl">${icon("alert")}Problem</span><span class="selectable">${st.error}</span></p>` : ""}
+      ${st.log.length ? html`<details class="guide"><summary>Agent log</summary><pre class="mono selectable" style="white-space:pre-wrap;margin:8px 0 0">${st.log.join("\n")}</pre></details>` : ""}
+      <details class="guide"><summary>Prefer to set it up yourself?</summary><ol>
+        <li>Create a free account at <a class="link" data-url="https://playit.gg">playit.gg</a> and install the playit program from its download page.</li>
+        <li>In the playit dashboard add a tunnel of type <b>Minecraft Java</b> and point it at <code>127.0.0.1</code>, port <code>${s ? s.port : 25565}</code>.</li>
+        <li>Friends join with the address playit shows. The server has to be running.</li>
+      </ol></details>`);
+  }
+
+  async function loadPlayit() {
+    try {
+      st = await invoke("playit_status");
+    } catch (e) {
+      st = null;
+      toast(String(e), true);
+    }
+    if (!alive) return;
+    playit();
+    stale();
+    suggest();
+  }
+
+  /* ---------- cloudflare ---------- */
+
+  render(q(".nw-cloudflare"), html`
+    <p class="muted">A Cloudflare Tunnel (<code>cloudflared</code>) leaves nothing open on your router and hides your home address. The catch is that Minecraft Java can only talk to it if each player also runs <code>cloudflared</code> to reach it. A normal client cannot connect to the tunnel's address alone, so it fits a few friends who do not mind, not a public server.</p>
+    <details class="guide"><summary>How to set it up</summary><ol>
+      <li>Add your domain to <a class="link" data-url="https://dash.cloudflare.com">Cloudflare</a> and install <a class="link" data-url="https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/">cloudflared</a> on this PC.</li>
+      <li>In Zero Trust, create a tunnel and add a public hostname such as <code>mc.example.com</code> with the service <code>tcp://localhost:25565</code> (use your server's port).</li>
+      <li>Each player runs <code>cloudflared access tcp --hostname mc.example.com --url localhost:25565</code>, then joins <code>localhost:25565</code> in Minecraft.</li>
+    </ol></details>
+    <p class="muted" style="margin-top:8px">If you want a plain address everyone can use without extra software, use port forwarding or playit.gg and give it your own domain below. Cloudflare is a good place to host that domain's DNS.</p>`);
+
+  /* ---------- custom domain ---------- */
+
+  function domain() {
+    const s = current();
+    const box = q(".nw-domain");
+    if (!s) return render(box, html`<p class="muted">Create a server first.</p>`);
+    const p = s.public;
+    render(box, html`
+      <p class="muted">Players can type a name you own, like <code>mc.example.com</code>, with no port. It works through an <b>SRV record</b> at your DNS provider that points to your tunnel's address. Tunnel addresses can change, and when playit's does, Adit tells you to update the record.</p>
+      <div class="form" style="margin-top:12px">
+        <label class="field wide"><span>Domain players will type</span><input class="input" name="domain" value="${p.domain}" placeholder="mc.example.com" spellcheck="false" autocomplete="off"></label>
+        <label class="field"><span>Points to (host)</span><input class="input" name="host" value="${p.targetHost}" placeholder="your-playit-host.playit.gg" spellcheck="false" autocomplete="off"></label>
+        <label class="field"><span>Port</span><input class="input" name="port" type="number" min="1" max="65535" value="${p.targetPort || ""}" placeholder="12345"></label>
+      </div>
+      <p class="muted nw-suggest" style="margin-top:8px"></p>
+      <div class="nw-record"></div>
+      <div class="row" style="margin-top:12px"><button class="btn go" data-act="saveDomain">${icon("save")}Save</button>
+        <button class="btn" data-act="checkRecord">${icon("pulse")}Check the record</button>
+        ${p.stale ? html`<button class="btn" data-act="updated">I updated the record</button>` : ""}</div>
+      <ul class="findings nw-dns" aria-live="polite"></ul>`);
+    record();
+    suggest();
+  }
+
+  const fields = () => ({ domain: q('[name="domain"]')?.value.trim().toLowerCase() || "", host: q('[name="host"]')?.value.trim().toLowerCase() || "", port: +(q('[name="port"]')?.value || 0) });
+
+  function record() {
+    const box = q(".nw-record");
+    if (!box) return;
+    const { domain: d, host, port } = fields();
+    if (!d || !d.includes(".")) return render(box, html``);
+    render(box, html`<table class="tbl srv" style="margin-top:12px"><tbody>
+      ${copyRow("Type", "SRV")}
+      ${copyRow("Name", zoneName(d), `or ${`_minecraft._tcp.${d}`} in full`)}
+      ${copyRow("Priority", "0")}
+      ${copyRow("Weight", "5")}
+      ${copyRow("Port", port ? String(port) : "(the tunnel's port)")}
+      ${copyRow("Target", host || "(the tunnel's host)")}
+    </tbody></table>
+    <p class="muted" style="margin-top:6px">Leave TTL on automatic. If your domain ends in something like <code>.co.uk</code>, the name your DNS panel wants has one more label removed. Do not put the target behind Cloudflare's orange cloud proxy.</p>`);
+  }
+
+  function suggest() {
+    const note = q(".nw-suggest");
+    if (!note) return;
+    const t = tunnel();
+    const { host, port } = fields();
+    if (!t) return render(note, html``);
+    const same = host === t.host.toLowerCase() && port === t.port;
+    render(note, same ? html`These match your playit tunnel.` : html`Your playit tunnel is <code class="selectable">${t.host}:${t.port}</code>. <button class="btn sm" data-act="useTunnel">Use these</button>`);
+  }
+
+  async function saveDomain(extra = {}) {
+    const f = fields();
+    const target = { host: f.host, port: f.port, ...extra };
+    return attempt(() => invoke("update_server", { id: chosen, patch: { public: { domain: f.domain, targetHost: target.host, targetPort: target.port, stale: false } } }), "Saved");
+  }
+
+  /* ---------- events ---------- */
+
+  page.addEventListener("change", (e) => {
+    if (e.target.classList.contains("nw-server")) {
+      chosen = e.target.value;
+      forward();
+      domain();
+      playit();
+      note();
+    }
+  });
+  page.addEventListener("input", (e) => {
+    if (e.target.closest(".nw-domain")) { record(); suggest(); }
+  });
+  // switches are checkboxes, so they are handled on change
+  page.addEventListener("change", async (e) => {
+    const t = e.target.closest("input[data-act]");
+    if (!t) return;
+    if (t.dataset.act === "upnp") {
+      const s = current();
+      await attempt(() => invoke("update_server", { id: chosen, patch: { upnp: { ...s.upnp, enabled: t.checked } } }), "Saved");
+    } else if (t.dataset.act === "auto") {
+      await attempt(() => invoke("save_settings", { settings: { ...state.settings, playitAutostart: t.checked } }), "Saved");
+      state.settings.playitAutostart = t.checked;
+    }
+  });
+
+  const playitCall = async (name, done) => {
+    await attempt(() => invoke(name, { id: chosen }), done);
+    loadPlayit();
+  };
+
+  actions(page, {
+    copy: (t) => copy(t.dataset.text),
+    check: () => check(false),
+    checkNet: async () => {
+      const s = current();
+      const host = s.publicAddress || "your public address";
+      if (await confirm("Test from the internet", `A public service (api.mcsrvstat.us) will try to connect to ${host}:${s.port}. That sends it the address and port. The server has to be running.`, "Test")) check(true);
+    },
+    install: () => playitCall("playit_install"),
+    claim: async () => {
+      await attempt(() => invoke("playit_claim"));
+      loadPlayit();
+    },
+    cancelClaim: () => playitCall("playit_claim_cancel"),
+    start: () => playitCall("playit_start", "Starting the agent"),
+    stop: () => playitCall("playit_stop", "Agent stopped"),
+    refresh: () => playitCall("playit_refresh"),
+    tunnel: async () => {
+      busy = true;
+      playit();
+      await attempt(() => invoke("playit_tunnel", { id: chosen }), "Tunnel ready");
+      busy = false;
+      loadPlayit();
+    },
+    unlink: async () => {
+      if (!(await confirm("Unlink playit", "The agent stops and Adit forgets its key. Your tunnels stay on your playit account, and you can link it again later.", "Unlink", true))) return;
+      playitCall("playit_unlink", "Account unlinked");
+    },
+    useAddress: async (t) => {
+      await attempt(() => invoke("update_server", { id: chosen, patch: { publicAddress: t.dataset.text } }), "Shown on the Overview");
+    },
+    useTunnel: () => {
+      const t = tunnel();
+      if (!t) return;
+      q('[name="host"]').value = t.host;
+      q('[name="port"]').value = t.port;
+      record();
+      suggest();
+    },
+    saveDomain: () => saveDomain(),
+    updated: async () => {
+      const t = tunnel();
+      if (t) { q('[name="host"]').value = t.host; q('[name="port"]').value = t.port; }
+      if (await saveDomain()) { stale(); domain(); }
+    },
+    checkRecord: async () => {
+      const f = fields();
+      if (!f.domain || !f.host || !f.port) return toast("Fill in the domain, host and port first", true);
+      if (!(await confirm("Check the record", `A public DNS service (Cloudflare, 1.1.1.1) will be asked for the SRV record of ${f.domain}. That sends it the domain name.`, "Check"))) return;
+      const list = q(".nw-dns");
+      render(list, html`<li class="muted">Looking up the record...</li>`);
+      try {
+        const r = await invoke("srv_check", { domain: f.domain, host: f.host, port: f.port });
+        render(list, html`<li class="finding ${r.matches ? "ok" : "warn"}"><span class="lvl">${icon(r.matches ? "check" : "alert")}${r.matches ? "OK" : "Check"}</span><span>${r.matches ? "The record leads to this address." : r.records.length ? "A record exists but it does not lead to this address yet." : "No SRV record was found yet. New records can take a few minutes to appear."}</span></li>
+          ${r.records.map((x) => html`<li class="finding info"><span class="lvl">${icon("pulse")}Found</span><span class="selectable">${r.name}: ${x.priority} ${x.weight} ${x.port} ${x.target}</span></li>`)}`);
+        if (r.matches && current()?.public.stale) { await saveDomain(); stale(); domain(); }
+      } catch (e) {
+        render(list, html`<li class="finding bad"><span class="lvl">${icon("alert")}Problem</span><span>${String(e)}</span></li>`);
+      }
+    },
+    goto: (t) => {
+      chosen = t.dataset.id;
+      picker();
+      forward();
+      domain();
+      playit();
+      q(".nw-domain").scrollIntoView({ block: "center" });
+    },
+  });
+
+  function note() {
+    const s = current();
+    q(".nw-note").textContent = s ? `Port ${s.port}. ${s.status === "stopped" ? "The server is stopped, so some checks need it running." : ""}` : "Create a server to set up public access.";
+  }
+
+  picker();
+  note();
+  forward();
+  domain();
+  loadPlayit();
+  let lastPublic = JSON.stringify(current()?.public);
+  return {
+    state() {
+      picker();
+      note();
+      stale();
+      // forms keep what is being typed, only the parts that mirror saved state are redrawn
+      if (!q(".nw-domain input:focus")) {
+        const s = current();
+        if (s && JSON.stringify(s.public) !== lastPublic) { lastPublic = JSON.stringify(s.public); domain(); }
+      }
+    },
+    playit: loadPlayit,
+    destroy() { alive = false; },
+  };
+}

@@ -5,7 +5,7 @@ use crate::core::{Core, Line, Sample};
 use crate::util::{Ctx, R};
 use crate::{
     assets, autostart, backups, content, curseforge, discover, files, inspect, java, manage, net,
-    players, props, providers, runtime, skins, sync, update, worlds,
+    players, playit, props, providers, runtime, skins, srv, sync, update, worlds,
 };
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
@@ -180,6 +180,29 @@ pub async fn call(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
             out(blocking(move || manage::inspect(Path::new(&path))).await)
         }
         "import_server" => out(manage::import(core, a.get("request")?).await),
+        "playit_status" => out(Ok(playit::status(core))),
+        "playit_install" => playit::install(core).and_then(|()| done()),
+        "playit_claim" => out(playit::claim_start(core)),
+        "playit_claim_cancel" => {
+            playit::claim_cancel(core);
+            done()
+        }
+        "playit_start" => playit::start(core).and_then(|()| done()),
+        "playit_stop" => {
+            playit::stop(core);
+            done()
+        }
+        "playit_unlink" => playit::unlink(core).and_then(|()| done()),
+        "playit_refresh" => out(playit::refresh_now(core).await),
+        "playit_tunnel" => out(playit::create_tunnel(core, &id()?).await),
+        "srv_check" => {
+            let (domain, host, port) = (
+                a.get::<String>("domain")?,
+                a.get::<String>("host")?,
+                a.get::<u16>("port")?,
+            );
+            out(srv::check(core, &domain, &host, port).await)
+        }
         "sync_now" => out(sync::run(core, &id()?, a.get("direction")?).await),
         "update_server" => manage::update(core, &id()?, a.get("patch")?).and_then(|()| done()),
         "change_version" => manage::change_version(core, &id()?, &a.get::<String>("version")?)

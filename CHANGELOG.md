@@ -28,8 +28,21 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
 - Keyboard and screen reader improvements: skip link, focus and announcements on page changes, a
   focus trap in dialogs, labelled status indicators and progress bars, and an alert role on errors.
 
+- Public access page, separate from Settings and Options. It recommends port forwarding first and
+  playit.gg when forwarding is not possible, and keeps UPnP, the connection check and the internet test.
+- playit.gg set up inside Adit: download the official agent (verified against the GitHub checksum),
+  link an account by browser approval, start or stop it, optionally start it with the service, and
+  create a tunnel per server. A Cloudflare Tunnel guide states that players need `cloudflared` too.
+- Custom domain through an SRV record, with the exact record to copy and an optional check through
+  Cloudflare's public DNS. If the playit address changes, Adit shows a notice and a dot on Public
+  access so the record can be updated.
+
 ### Changed
 
+- Non-essential animations were removed, and tooltips now look like Modrinth's.
+- Progress banners use the theme's green (red on failure) instead of a blue card with a green bar.
+- "Check for updates" sits on the same row as the Installed and Browse tabs.
+- The Network card moved out of a server's Options to the Public access page.
 - Text and status colours in the light, dark and retro themes were adjusted to reach a 4.5:1 contrast.
 - The content security policy is stricter (no objects, frames, base URIs or form posts).
 - "Start with Adit" is now "Start with the service", and the old per-server auto restart option is

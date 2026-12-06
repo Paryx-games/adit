@@ -804,12 +804,14 @@ pub async fn shut_down(core: &Arc<Core>) {
     }
     stop_all(core).await;
     net::close_all(core).await;
+    crate::playit::stop(core);
     recovery::save_desired(&core.root, &[]);
 }
 
 /// Starts what should be running when the service comes up: servers set to start with it, and
 /// servers that were running when the previous service ended without a chance to stop them.
 pub async fn startup(core: &Arc<Core>) {
+    crate::playit::start_if_wanted(core);
     let restore = core.settings().restore_after_crash;
     let was_running = core.desired();
     let servers = core.servers();

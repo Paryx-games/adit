@@ -1,149 +1,221 @@
-# Adit
+<a id="readme-top"></a>
 
-A desktop panel for running Minecraft servers on your own PC, built with Tauri and Rust.
-The design starts from `references/index.html` and is inspired by Modrinth.
+<div align="center">
+  <h3 align="center">Adit</h3>
 
-> **Windows only.** Adit is built and tested for Windows 10 and 11 on x64. Server processes are tied to
-> the app with Windows job objects, autostart uses the registry and the installer is NSIS. Other
-> platforms are not supported, and the code is not expected to build or run correctly on them.
+  <p align="center">
+    A lightweight Windows panel for running Minecraft servers on your own PC, built with Tauri and Rust. Live stats, one-click setup, backups, schedules and easy ways to let friends join.
+    <br />
+    <a href="#download"><strong>Download Adit »</strong></a>
+    <br />
+    <br />
+    <a href="https://github.com/Paryx-games/adit/issues/new?template=bug_report.yml">Report Bug</a>
+    &middot;
+    <a href="https://github.com/Paryx-games/adit/issues/new?template=feature_request.yml">Request Feature</a>
+  </p>
 
-## Screenshots
+  <p align="center">
+    <a href="https://github.com/Paryx-games/adit/actions/workflows/ci.yml">
+      <img src="https://img.shields.io/github/actions/workflow/status/Paryx-games/adit/ci.yml?branch=main&event=push&label=ci&logo=github&logoColor=white&color=16a34a" alt="ci">
+    </a>
+    <a href="https://github.com/Paryx-games/adit/actions/workflows/release.yml">
+      <img src="https://img.shields.io/github/actions/workflow/status/Paryx-games/adit/release.yml?label=release&logo=github&logoColor=white&color=15803d" alt="release">
+    </a>
+    <a href="https://github.com/Paryx-games/adit/releases/latest">
+      <img src="https://img.shields.io/github/v/release/Paryx-games/adit?label=github%20latest&logo=github&logoColor=white&color=22c55e" alt="GitHub latest release">
+    </a>
+    <img src="https://img.shields.io/github/downloads/Paryx-games/adit/total?label=downloads&logo=github&logoColor=white&color=4ade80" alt="downloads">
+    <img src="https://img.shields.io/github/license/Paryx-games/adit?label=license&logo=github&logoColor=white&color=3b82f6" alt="license">
+    <img src="https://img.shields.io/github/stars/Paryx-games/adit?style=flat&label=stars&logo=github&logoColor=white&color=0ea5e9" alt="stars">
+    <img src="https://img.shields.io/github/issues/Paryx-games/adit?label=issues&logo=github&logoColor=white&color=10b981" alt="issues">
+  </p>
+</div>
 
-Screenshots are not added yet. Drop PNGs into `docs/screenshots/` and list them here, for example:
+<details>
+  <summary>Table of Contents</summary>
+  <ol>
+    <li><a href="#about-the-project">About The Project</a></li>
+    <li><a href="#features">Features</a></li>
+    <li>
+      <a href="#download">Download</a>
+      <ul>
+        <li><a href="#system-requirements">System Requirements</a></li>
+      </ul>
+    </li>
+    <li><a href="#security-notice">Security Notice</a></li>
+    <li><a href="#usage">Usage</a></li>
+    <li><a href="#public-access">Public access</a></li>
+    <li><a href="#how-it-works">How it works</a></li>
+    <li><a href="#things-to-know">Things to know</a></li>
+    <li><a href="#support-the-project">Support the Project</a></li>
+    <li><a href="#contributing">Contributing</a></li>
+    <li><a href="#reporting-issues--requesting-features">Reporting Issues & Requesting Features</a></li>
+    <li>
+      <a href="#building-from-source">Building From Source</a>
+      <ul>
+        <li><a href="#prerequisites">Prerequisites</a></li>
+        <li><a href="#build">Build</a></li>
+      </ul>
+    </li>
+    <li><a href="#development-commands">Development Commands</a></li>
+    <li><a href="#license">License</a></li>
+  </ol>
+</details>
 
-<!--
-![Overview](docs/screenshots/overview.png)
-![Console](docs/screenshots/console.png)
-![Options](docs/screenshots/options.png)
--->
+## About The Project
 
-## Install
+![Rust](https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/built-with/rust/cozy.svg)
+![Tauri](https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/built-with/tauri/cozy.svg)
+![Windows](https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/supported/windows/cozy.svg)
 
-Download the latest `adit-vX.Y.Z-windows-x64-setup.exe` from the
-[releases page](https://github.com/Paryx-games/adit/releases/latest). A portable
-`adit-vX.Y.Z-windows-x64.exe` is published too (it needs the WebView2 Runtime, which Windows 11 includes).
-Each release lists SHA256 checksums, carries a build provenance attestation and links a VirusTotal scan.
-Adit can check for new versions itself and installs them after verifying the published checksum.
+A Windows panel for running Minecraft servers on your own PC. Create Paper, Vanilla, Fabric, Purpur, NeoForge, Forge or Quilt servers in a few clicks, watch them live, install content from Modrinth and CurseForge, and let friends join over the internet. The design is inspired by Modrinth.
 
-## Run it
+> [!NOTE]
+> **Windows only.** Adit is built and tested for Windows 10 and 11 on x64. Server processes are tied to the app with Windows job objects, autostart uses the registry and the installer is NSIS. Other platforms are not supported.
 
-Needs [Rust](https://rustup.rs) and the Tauri CLI (`cargo install tauri-cli --version "^2"`).
+> [!NOTE]
+> This project is independent and is not affiliated with, endorsed by, or sponsored by Mojang, Microsoft, Modrinth, CurseForge or playit.gg.
 
-```sh
-cd src-tauri
-cargo tauri dev        # development
-cargo tauri build      # release exe and installer
-cargo test --workspace # unit and service tests
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Features
+
+- **Quick setup** - Create a server from a preset, or import an existing folder. Java is detected, and a Temurin runtime is downloaded when none fits
+- **Live overview** - Players, TPS, memory, CPU, a performance chart and the console in one place
+- **Content** - Install, update, disable and remove plugins, mods and datapacks from Modrinth or CurseForge, or upload a folder
+- **Players and worlds** - Whitelist, operators and bans (also while offline); create, switch, duplicate and reset worlds
+- **Files and backups** - Browse and edit server files, manual and scheduled zip backups, and restore with an automatic safety copy
+- **Crash recovery and schedules** - Restart after a crash with limits and backoff, and schedule restarts, starts, stops, backups and console commands with chat warnings
+- **Public access** - One page for port forwarding, UPnP, a connection check, [playit.gg](https://playit.gg) set up inside Adit, and your own domain through an SRV record, with a notice when a tunnel address changes
+- **Interface and service** - A background service keeps servers, schedules and backups running with no window open
+- **Imported servers** - Imports are copied into Adit, marked "Imported from this PC", with optional syncing back to the original folder
+- **Accessible** - Keyboard and screen reader support, and every theme keeps text at a 4.5:1 contrast or better
+
+> [!IMPORTANT]
+> Live monitoring uses RCON, which Minecraft listens for on all interfaces. Adit sets a random 32 character password, but never forward the RCON port (25575 and up) on your router.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Download
+
+Download the latest `adit-vX.Y.Z-windows-x64-setup.exe` from the [releases page](https://github.com/Paryx-games/adit/releases/latest). A portable `adit-vX.Y.Z-windows-x64.exe` is published too. Adit checks for new versions itself and installs them after verifying the published checksum.
+
+### System Requirements
+
+- Windows 10 or 11, x64
+- The WebView2 Runtime for the portable build (Windows 11 includes it; the installer handles it)
+- Enough free memory for the servers you run
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Security Notice
+
+Every release lists SHA256 checksums, carries a GitHub build provenance attestation and links a VirusTotal scan. Antivirus detections are signals to investigate, not proof that a file is safe or malicious, so review the vendor, detection name and linked report for each release.
+
+<details>
+  <summary>Verify a release download</summary>
+
+Compare the file's SHA256 hash with its entry in `SHA256SUMS.txt`:
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\adit-vX.Y.Z-windows-x64-setup.exe
 ```
 
-The release build writes `target/release/adit.exe` and an installer in
-`target/release/bundle/nsis/`.
+Verify the GitHub build provenance with the [GitHub CLI](https://cli.github.com/):
 
-## What it does
+```powershell
+gh attestation verify .\adit-vX.Y.Z-windows-x64-setup.exe --repo Paryx-games/adit
+```
 
-| Tab      | Features |
-|----------|----------|
-| Home     | All servers with status, totals, quick start and stop |
-| New      | Create Paper, Vanilla, Fabric, Purpur, NeoForge, Forge or Quilt servers from presets, or import an existing folder (copied into Adit, with optional sync back to the original) |
-| Overview | Live players, TPS, memory, CPU, console, performance chart, addresses, backups |
-| Console  | Full log, filtering, command history, Tab completion |
-| Players  | Online players, whitelist, operators, bans; works while the server is offline too |
-| Content  | Install, update, disable and remove plugins, mods or datapacks from Modrinth or CurseForge; links to their pages; import from any folder |
-| Worlds   | Create, switch, duplicate, reset and delete worlds, with superflat and void options |
-| Files    | Browse, edit, add, rename and delete files; drag and drop to add |
-| Backups  | Manual and scheduled zip backups, restore with an automatic safety copy |
-| Options  | Memory, Java, JVM flags, crash recovery, schedules, port helper, `server.properties`, version changes, removal |
+A matching hash confirms the file matches the published checksum; the attestation verifies its build provenance. Neither check by itself proves that software is harmless.
+
+</details>
+
+Report suspicious behaviour or security concerns through [SECURITY.md](SECURITY.md).
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Usage
+
+1. **Create or import** - Open **New server** to create one from a preset, or **Import existing** (also the upload button on Your servers) to bring in a folder. Adit copies it, so the original stays as it is.
+2. **Start and watch** - Use **Start** on Home or the Overview tab. The console, players and performance update live.
+3. **Add content** - In **Content**, browse Modrinth or CurseForge, or add files and folders you already have.
+4. **Protect it** - Turn on crash recovery, schedules and scheduled backups in the server's **Options**.
+5. **Let friends join** - Open **Public access** and follow the steps below.
+6. **Settings** - Themes, default memory, Java runtimes, the background service, log limits and updates.
+
+| Tab | What it does |
+|-----|--------------|
+| Home | All servers with status, totals, quick start and stop |
+| New | Create from presets or import an existing folder |
+| Overview | Live players, TPS, memory, CPU, console, chart, addresses, backups |
+| Console | Full log, filtering, command history, Tab completion |
+| Players | Online players, whitelist, operators and bans |
+| Content | Plugins, mods and datapacks |
+| Worlds | Create, switch, duplicate, reset and delete worlds |
+| Files | Browse, edit, add, rename and delete files |
+| Backups | Manual and scheduled zip backups and restore |
+| Options | Memory, Java, JVM flags, crash recovery, schedules, `server.properties`, syncing, version changes |
+| Public access | Port forwarding, playit.gg, Cloudflare Tunnel notes and your own domain |
 | Settings | Themes, defaults, Java runtimes, background service, logs, updates |
 
-Java is detected automatically. If no suitable version is installed, a Temurin runtime is downloaded.
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-Animations live in `src/js/motion.js` and `src/motion.css`. They are switched off when Windows has
-animation effects turned off (`prefers-reduced-motion`).
+## Public access
 
-## Interface and service
+The **Public access** page helps friends outside your home network join a server. Pick the way that suits you:
 
-Adit is two parts in one executable. The **service** (`adit.exe --service`) runs your servers,
-schedules, backups and updates, with no window. The **interface** is the window you see; it shows and
-controls the service over a local connection, and starts the service if it is not running yet.
+- **Port forwarding (easiest).** Free, fast and nothing extra to run. Adit can open the port with UPnP, check the connection and test it from the internet, and the page walks through forwarding it by hand when UPnP is off.
+- **playit.gg (if you cannot port forward).** A free tunnel for carrier-grade NAT, shared networks or routers you cannot open. Adit downloads the official agent, verifies it against the checksum GitHub publishes, links your playit account through a browser approval, starts it and creates the tunnel for you.
+- **Cloudflare Tunnel.** Hides your home address, but Minecraft Java players also need `cloudflared` on their side, so it suits a few friends rather than a public server. The page includes a short guide.
 
-- Closing the window can leave the service running, so servers, schedules and backups carry on. Choose
-  what happens in Settings under Background service, or answer when you close the window.
-- The service runs as your user, with no administrator rights and no Windows service to install. It
-  listens only on `127.0.0.1` and every call needs a random token stored in `service.json` in the data
-  folder.
-- If the window loses the service it says so and reconnects by itself. Servers are not affected.
-- Switching on "Start the service when I sign in to Windows" runs it without a window at sign-in, which
-  is what lets servers set to start with the service and schedules work with no window open.
-- Windows ends the server processes with the service if it is killed. With "Start servers again if Adit
-  stopped unexpectedly" on, servers that were running start again the next time the service runs.
-  Windows logoff and shutdown are handled on a best effort basis, so a hard power loss can still cost
-  you the last few minutes of world data.
+### Your own domain
 
-## Crash recovery
+Players can type a name you own, such as `mc.example.com`, with no port. Add an SRV record at your DNS provider that points at your tunnel (or your own address):
 
-In a server's Options, **Crash recovery** restarts it when it stops without being asked to (stopping it
-yourself, or an Adit shutdown, never counts). You choose the delay before restarting, how many restarts
-are allowed within a time window (default 3 in 10 minutes), whether the delay doubles each time up to
-15 minutes, and whether a clean exit also counts. After too many restarts it is left stopped, with the
-reason in the console. Crash recovery is off by default.
+| Field | Value |
+|-------|-------|
+| Type | `SRV` |
+| Name | `_minecraft._tcp.mc` |
+| Priority | `0` |
+| Weight | `5` |
+| Port | the tunnel port, for example `12345` |
+| Target | the tunnel host, for example `your-playit-host.playit.gg` |
 
-## Schedules
+Adit fills in the exact values for your domain and can check the record on request. Tunnel addresses can change. When Adit runs the playit agent and notices that the address moved, it shows a notice and a dot on **Public access** so you know to update the SRV record, then lets you confirm once you have.
 
-A server's Options also hold **Schedules**: restart, start, stop, back up or run a console command,
-either every day at a time, on chosen days, or every so often. Restarts and stops can warn players in
-chat first (for example 10, 5 and 1 minutes before). Times use this computer's time zone. A slot that
-passes while the service is not running is skipped, not run late.
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-## Port helper
+## How it works
 
-Options also has a **Network** card. It can open the game port on your router with UPnP while the
-server runs (and close it again), and **Check connection** looks at whether the server is listening, the
-local address, whether your router has a public address or sits behind carrier-grade NAT (where
-forwarding cannot work), and whether UPnP is available. **Test from the internet** goes further and asks
-`api.mcsrvstat.us` to connect to your public address and port. That sends it those details, so Adit asks
-you to confirm first. Many routers keep UPnP off, and then the port still has to be forwarded by hand.
+### Interface and service
 
-## Logs
+Adit is two parts in one executable. The **service** (`adit.exe --service`) runs your servers, schedules, backups and updates with no window. The **interface** shows and controls the service over a local connection, and starts it if it is not running.
 
-Adit keeps its own copy of each server's console, starting a new file at a size you set (default 10 MB)
-and keeping a set number of files (default 5). The Minecraft `logs` folder of each server is pruned,
-oldest first, once it passes a size cap (default 200 MB). Both limits are in Settings, and 0 switches
-them off.
+- Closing the window can leave the service running. Choose what happens in Settings under Background service.
+- The service runs as your user, with no administrator rights and no Windows service to install. It listens only on `127.0.0.1` and every call needs a random token stored in `service.json` in the data folder.
+- Windows ends the server processes with the service if it is killed. With "Start servers again if Adit stopped unexpectedly" on, servers that were running start again the next time the service runs. A hard power loss can still cost the last few minutes of world data.
 
-## Accessibility
+### Crash recovery and schedules
 
-The interface works with the keyboard and screen readers: a skip link, focus moves to the new page
-and its name is announced on every navigation, dialogs hold focus and close with Escape, errors are
-announced as alerts, and status dots and progress bars have text alternatives. All themes keep text at
-a 4.5:1 contrast or better, checked by `node scripts/contrast.cjs`. This was reviewed by reading and
-automated checks, not with a screen reader on every page, so please report anything that gets in the way.
+Crash recovery (off by default) restarts a server that stops without being asked to, with a delay, a limit within a time window (default 3 in 10 minutes), optional backoff and an option for clean exits. Schedules run daily, on chosen days or every so often, and times use this computer's time zone. A slot that passes while the service is not running is skipped, not run late.
+
+### Logs and data
+
+Adit rotates its own copy of each console log (default 10 MB, 5 files) and prunes each server's `logs` folder past a size cap (default 200 MB). Everything lives in `%APPDATA%\dev.adit.panel`; set `ADIT_DATA_DIR` to use another folder.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ## Things to know
 
-- **Live monitoring uses RCON.** TPS and player locations are read over RCON, which Adit enables with a
-  random 32 character password. Minecraft listens for it on all interfaces, so do not forward the RCON
-  port (25575 and up) on your router. It can be turned off per server in Options.
-- **TPS needs Minecraft 1.20.3 or newer, or Paper or Purpur.** Where it can never be read, the TPS and
-  tick time readings are greyed out and say why on hover.
-- **CurseForge needs your own API key** from [console.curseforge.com](https://console.curseforge.com/),
-  pasted into Settings. It is stored in plain text in `panel.json` and sent only to CurseForge. Authors
-  who forbid third party downloads are respected: Adit links to the page instead.
-- **Imported servers are copies.** Importing copies the folder into Adit's servers folder and runs the
-  copy, marked "Imported from this PC". The original is never changed unless you sync, which only adds
-  or replaces newer files and never deletes. Sync from the server's Options, or turn on copying back
-  after a clean stop and picking up changes before a start. Large worlds take a while to copy.
-- **Upload folder** reads jar and zip metadata to sort mods, plugins and datapacks, and also offers
-  worlds and a `config` folder. Existing files are kept unless you choose to replace settings.
-- **Playing over the internet** needs the game port reachable from outside: switch on UPnP in Options
-  or forward the port on your router (see Port helper).
-- Forge, NeoForge and Quilt are installed by running their official installers in the server folder. Player skins are fetched from Mojang by name, and item pictures come from the official game download for the server's version (about 30 MB, fetched the first time a player page needs it). Inventories can be edited while the player is online; offline players are shown from their last save, read only.
+- **TPS needs Minecraft 1.20.3 or newer, or Paper or Purpur.** Where it can never be read, the readings are greyed out and say why on hover.
+- **CurseForge needs your own API key** from [console.curseforge.com](https://console.curseforge.com/), pasted into Settings. It is stored in plain text in `panel.json` and sent only to CurseForge.
+- **Imported servers are copies.** The original is never changed unless you sync, which only adds or replaces newer files and never deletes.
+- **playit keeps its key on disk.** The agent key is stored in plain text in the `playit` folder of the data folder, not in `panel.json`. Unlink the account in Public access to forget it.
+- **Some checks contact other services** and Adit asks first: the internet test sends your address and port to `api.mcsrvstat.us`, and the SRV check sends your domain to Cloudflare's public DNS.
+- **Accessibility** was reviewed by reading and automated checks (`node scripts/contrast.cjs`), not with a screen reader on every page. Please report anything that gets in the way.
 
-## Data
-
-Everything lives in `%APPDATA%\dev.adit.panel`: `panel.json`, `servers/`, `backups/`, `java/` and
-`logs/`, plus `service.json` (the connection details while the service runs), `service.lock` and
-`running.json` (which servers were running). Set `ADIT_DATA_DIR` to use another folder, for example
-when testing.
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ## Support the Project
 
@@ -153,11 +225,68 @@ If Adit saves you time or you enjoy using it, you can support its development on
   <img src="https://jmcrafter26.github.io/badges/donate/kofi-plural-alt/compact.png" alt="Support me on Ko-fi" height="44">
 </a>
 
-## Contributing and security
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the layout and checks, [SECURITY.md](SECURITY.md) to report a
-vulnerability, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for how we work together, and [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+## Contributing
+
+Contributions are what make the open source community such an amazing place to learn, inspire, and create. Any contributions you make are **greatly appreciated**.
+
+If you have a suggestion that would make this better, please fork the repo and create a pull request. You can also simply open an issue with the tag "enhancement". Read the [contributing guide](CONTRIBUTING.md) first, and follow the [code of conduct](CODE_OF_CONDUCT.md).
+
+1. Fork the Project
+2. Create your Feature Branch (`git checkout -b dev/short-feature-name`)
+3. Commit your Changes (`git commit -m 'feat: add some amazing feature'`)
+4. Push to the Branch (`git push origin dev/short-feature-name`)
+5. Open a Pull Request
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Reporting Issues & Requesting Features
+
+- **Bug report** - [Open a bug report](https://github.com/Paryx-games/adit/issues/new?template=bug_report.yml). Include your Adit version, Windows build and repro steps.
+- **Feature request** - [Open a feature request](https://github.com/Paryx-games/adit/issues/new?template=feature_request.yml). Explain the use case, not just the feature.
+- **Security vulnerability** - Do not open a public issue. Follow the private disclosure process in [SECURITY.md](SECURITY.md).
+- **Existing issues** - Check the [open issues](https://github.com/Paryx-games/adit/issues) first in case it is already tracked.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Building From Source
+
+### Prerequisites
+
+- [Rust](https://rustup.rs) (the pinned toolchain in `rust-toolchain.toml` is used automatically)
+- The Tauri CLI: `cargo install tauri-cli --version "^2"`
+- [Node.js](https://nodejs.org) for the script checks (the interface itself has no build step)
+
+### Build
+
+```powershell
+git clone https://github.com/Paryx-games/adit.git
+cd adit/src-tauri
+cargo tauri dev     # development
+cargo tauri build   # release exe and installer
+```
+
+The release build writes `target/release/adit.exe` and an installer in `target/release/bundle/nsis/`.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Development Commands
+
+```powershell
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+node scripts/contrast.cjs
+node --test .github/scripts/*.test.cjs
+```
+
+The interface is plain ES modules in `src/`. Check syntax with `node --check` on each file in `src/js`. See [CONTRIBUTING.md](CONTRIBUTING.md) for the layout, the hooks in `.githooks/` and the full list of CI checks, and [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ## License
 
 [MIT](LICENSE)
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
