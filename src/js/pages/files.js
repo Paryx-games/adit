@@ -1,51 +1,83 @@
-import { html, icon, el, render, actions, server, invoke, attempt, confirm, ask, popup, dialog, bytes, when, toast } from "../core.js";
+import { html, icon, el, render, actions, server, invoke, attempt, confirm, ask, popup, dialog, bytes, when, toast, copy } from "../core.js";
 import { enterBlocks, pulse } from "../motion.js";
+import { loadMonaco, languageOf } from "../monaco.js";
 
 const join = (dir, name) => (dir ? `${dir}/${name}` : name);
 
+// folders that have a page of their own for adding things
+const HINTS = {
+  mods: ["Add mods from the Content page", "Search Modrinth and CurseForge there, and Adit puts the files in this folder for you."],
+  plugins: ["Add plugins from the Content page", "Search Modrinth and CurseForge there, and Adit puts the files in this folder for you."],
+};
+const dismissed = () => new Set(JSON.parse(localStorage.getItem("adit.files.hints") || "[]"));
+
+const ICON_BY_EXT = { jar: "box", zip: "archive" };
+const SORTS = {
+  name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }),
+  size: (a, b) => a.size - b.size,
+  modified: (a, b) => a.modified - b.modified,
+};
+
 export function filesPage(root, id) {
-  let dir = "", entries = [], error = "", alive = true, open = null;
+  let dir = "", entries = [], error = "", alive = true, open = null, monaco = null, ed = null, filter = "";
+  let sortKey = localStorage.getItem("adit.files.sort") || "name", sortDir = localStorage.getItem("adit.files.dir") === "desc" ? -1 : 1;
   const selected = new Set();
   const page = el(html`<div style="display:contents">
     <div class="head"><div class="grow"><h1 class="title">Files</h1><p class="selectable">${server(id).dir}</p></div></div>
     <div class="fv-browse" style="display:contents">
+      <div class="fv-hint" style="display:contents"></div>
       <div class="row"><div class="path grow"></div>
+        <input class="input sm fv-filter" type="search" placeholder="Filter" aria-label="Filter files" style="width:160px">
         <button class="btn sm stop" data-act="deleteSelected" hidden>${icon("trash")}Delete selected</button>
         <button class="btn sm" data-act="newFile">${icon("file")}New file</button>
         <button class="btn sm" data-act="newFolder">${icon("folder")}New folder</button>
         <button class="btn sm" data-act="upload">${icon("upload")}Add</button>
         <button class="btn sm icon" data-act="refresh" aria-label="Refresh" data-tip="Refresh">${icon("redo")}</button>
         <button class="btn sm icon" data-act="explorer" aria-label="Open in file manager" data-tip="Open in file manager">${icon("external")}</button></div>
-      <section class="card" style="padding:6px"><table class="tbl"><thead><tr><th style="width:42px"><input type="checkbox" class="all" aria-label="Select all"></th><th>Name</th><th style="width:100px">Size</th><th style="width:180px">Modified</th><th style="width:52px"></th></tr></thead><tbody></tbody></table></section>
+      <section class="card" style="padding:6px"><table class="tbl"><thead><tr><th style="width:42px"><input type="checkbox" class="all" aria-label="Select all"></th><th><button class="th" data-act="sort" data-key="name">Name<i></i></button></th><th style="width:100px"><button class="th" data-act="sort" data-key="size">Size<i></i></button></th><th style="width:180px"><button class="th" data-act="sort" data-key="modified">Modified<i></i></button></th><th style="width:52px"></th></tr></thead><tbody></tbody></table></section>
     </div>
     <div class="fv-edit" style="display:none">
-      <div class="row"><button class="btn sm" data-act="close">${icon("chev-l")}Back</button><b class="grow fv-name" style="color:var(--contrast)"></b><span class="muted fv-dirty"></span><button class="btn sm go" data-act="save">${icon("save")}Save</button></div>
-      <textarea class="editor" spellcheck="false" aria-label="File contents"></textarea>
+      <div class="row"><button class="btn sm" data-act="close">${icon("chev-l")}Back</button><b class="grow fv-name" style="color:var(--contrast)"></b><span class="muted fv-dirty"></span><button class="btn sm" data-act="find" data-tip="Find (Ctrl+F)">${icon("search")}Find</button><button class="btn sm" data-act="wrap" aria-pressed="${localStorage.getItem("adit.files.wrap") === "1"}" data-tip="Wrap long lines">Wrap</button><button class="btn sm" data-act="format" data-tip="Format the document (Shift+Alt+F)">Format</button><button class="btn sm go" data-act="save">${icon("save")}Save</button></div>
+      <div class="fv-code" role="group" aria-label="File contents"><div class="nothing">Loading the editor...</div></div>
+      <div class="row fv-status muted"><span class="fv-lang"></span><span class="grow"></span><span class="fv-pos"></span></div>
     </div>
   </div>`);
   root.appendChild(page);
   const q = (s) => page.querySelector(s);
-  const editor = q(".editor");
-  const dirty = () => open && editor.value !== open.original;
+  const dirty = () => open && ed && ed.getValue() !== open.original;
+  const visible = () => entries
+    .filter((e) => !filter || e.name.toLowerCase().includes(filter))
+    .sort((a, b) => (b.dir - a.dir) || sortDir * SORTS[sortKey](a, b));
+
+  function hint() {
+    const box = q(".fv-hint");
+    const info = !dir.includes("/") && HINTS[dir.toLowerCase()];
+    if (!info || dismissed().has(dir.toLowerCase())) return render(box, html``);
+    render(box, html`<div class="banner progress" role="note">${icon("box")}<div class="grow"><b>${info[0]}</b>${info[1]}</div>
+      <a class="btn sm go" href="#/server/${id}/content">Open Content</a><button class="btn sm icon" data-act="hideHint" aria-label="Dismiss" data-tip="Dismiss">${icon("x")}</button></div>`);
+  }
 
   function draw() {
     const parts = dir ? dir.split("/") : [];
     render(q(".path"), html`<button data-act="go" data-path="">${server(id).name}</button>${parts.map((p, i) => html`${icon("chev-r")}<button data-act="go" data-path="${parts.slice(0, i + 1).join("/")}">${p}</button>`)}`);
     q('[data-act="deleteSelected"]').hidden = !selected.size;
-    q(".all").checked = entries.length > 0 && selected.size === entries.length;
+    const shown = visible();
+    q(".all").checked = shown.length > 0 && shown.every((e) => selected.has(e.name));
+    page.querySelectorAll(".th").forEach((b) => { b.querySelector("i").textContent = b.dataset.key === sortKey ? (sortDir > 0 ? " \u2191" : " \u2193") : ""; });
+    hint();
     const up = dir ? html`<tr><td></td><td colspan="4"><button class="name" data-act="go" data-path="${parts.slice(0, -1).join("/")}">${icon("chev-l")}<span>..</span></button></td></tr>` : "";
     render(q("tbody"), error
       ? html`${up}<tr><td></td><td colspan="4" class="muted">${error}</td></tr>`
-      : html`${up}${entries.map((e) => html`<tr data-mk="${dir}/${e.name}" data-name="${e.name}" data-dir="${e.dir ? 1 : 0}">
+      : html`${up}${shown.map((e) => html`<tr data-mk="${dir}/${e.name}" data-name="${e.name}" data-dir="${e.dir ? 1 : 0}">
           <td><input type="checkbox" class="pick-row" aria-label="Select ${e.name}" ${selected.has(e.name) ? "checked" : ""}></td>
-          <td><button class="name" data-act="openRow">${icon(e.dir ? "folder" : "file", e.dir ? "dir" : "")}<span>${e.name}</span></button></td>
+          <td><button class="name" data-act="openRow">${icon(e.dir ? "folder" : ICON_BY_EXT[e.name.split(".").pop().toLowerCase()] || "file", e.dir ? "dir" : "")}<span>${e.name}</span></button></td>
           <td class="muted">${e.dir ? "" : bytes(e.size)}</td><td class="muted">${when(e.modified)}</td>
           <td><button class="btn sm icon" data-act="menu" aria-label="Actions for ${e.name}">${icon("more")}</button></td></tr>`)}
-        ${!entries.length ? html`<tr><td></td><td colspan="4" class="muted">This folder is empty. Drop files here to add them.</td></tr>` : ""}`);
+        ${!shown.length ? html`<tr><td></td><td colspan="4" class="muted">${entries.length ? "Nothing matches the filter." : "This folder is empty. Drop files here to add them."}</td></tr>` : ""}`);
   }
 
   async function load(next = dir) {
-    if (next !== dir) selected.clear();
+    if (next !== dir) { selected.clear(); filter = ""; q(".fv-filter").value = ""; }
     try {
       const list = await invoke("files_list", { id, path: next });
       if (!alive) return;
@@ -70,24 +102,42 @@ export function filesPage(root, id) {
 
   async function edit(path) {
     await attempt(async () => {
-      const file = await invoke("files_read", { id, path });
-      // textareas normalise line endings, so remember the original style
-      const crlf = file.content.includes("\r\n");
-      editor.value = file.content;
-      open = { path, crlf, modified: file.modified, original: editor.value };
+      const [file, m] = await Promise.all([invoke("files_read", { id, path }), loadMonaco()]);
+      monaco = m;
+      const language = languageOf(path);
+      open = { path, modified: file.modified, original: file.content };
       q(".fv-name").textContent = path;
-      mark();
       showEditor(true);
-      editor.setSelectionRange(0, 0);
-      editor.scrollTop = 0;
-      editor.focus();
+      const box = q(".fv-code");
+      box.replaceChildren();
+      // the model keeps the file's own line endings, so saving does not rewrite them
+      const model = monaco.editor.createModel(file.content, language);
+      ed?.dispose();
+      ed = monaco.editor.create(box, {
+        model, theme: "adit", automaticLayout: true, minimap: { enabled: false }, fontFamily: "'JetBrains Mono', Consolas, monospace",
+        fontSize: 13, scrollBeyondLastLine: false, tabSize: 2, wordWrap: localStorage.getItem("adit.files.wrap") === "1" ? "on" : "off",
+        formatOnPaste: true, renderWhitespace: "selection", smoothScrolling: true, bracketPairColorization: { enabled: true },
+      });
+      ed.onDidChangeModelContent(mark);
+      ed.onDidChangeCursorPosition((e) => { q(".fv-pos").textContent = `Line ${e.position.lineNumber}, column ${e.position.column}`; });
+      ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => save());
+      q(".fv-lang").textContent = `${language}${model.getEOL() === "\r\n" ? " - CRLF" : " - LF"}`;
+      mark();
+      ed.focus();
     });
   }
 
+  function closeEditor() {
+    const model = ed?.getModel();
+    ed?.dispose();
+    model?.dispose();
+    ed = null;
+    open = null;
+  }
+
   async function save() {
-    if (!open) return false;
-    const value = editor.value;
-    const content = open.crlf ? value.replace(/\n/g, "\r\n") : value;
+    if (!open || !ed) return false;
+    const content = ed.getValue();
     try {
       open.modified = await invoke("files_write", { id, path: open.path, content, expected: open.modified });
     } catch (e) {
@@ -95,7 +145,7 @@ export function filesPage(root, id) {
       if (!(await confirm("File changed", "It was modified on disk since you opened it. Overwrite it with your version?", "Overwrite", true))) return false;
       if (!(await attempt(async () => (open.modified = await invoke("files_write", { id, path: open.path, content, expected: null }))))) return false;
     }
-    open.original = value;
+    open.original = content;
     mark();
     pulse(q('[data-act="save"]'));
     toast(server(id).status === "stopped" ? "Saved" : "Saved. A restart may be needed to apply it.");
@@ -132,28 +182,46 @@ export function filesPage(root, id) {
     load();
   }
 
-  editor.addEventListener("input", mark);
-  editor.addEventListener("keydown", (e) => {
-    if (e.key === "Tab" && !e.shiftKey) {
-      e.preventDefault();
-      editor.setRangeText("  ", editor.selectionStart, editor.selectionEnd, "end");
-      mark();
-    }
-  });
+  page.querySelector(".fv-filter").addEventListener("input", (e) => { filter = e.target.value.trim().toLowerCase(); draw(); });
   const keys = (e) => {
     if (open && e.ctrlKey && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
+    if (!open && e.key === "Delete" && selected.size && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) remove([...selected]);
   };
   document.addEventListener("keydown", keys);
   page.addEventListener("change", (e) => {
     if (e.target.classList.contains("all")) {
       selected.clear();
-      if (e.target.checked) entries.forEach((x) => selected.add(x.name));
+      if (e.target.checked) visible().forEach((x) => selected.add(x.name));
       draw();
     } else if (e.target.classList.contains("pick-row")) {
       const name = e.target.closest("tr").dataset.name;
       e.target.checked ? selected.add(name) : selected.delete(name);
       draw();
     }
+  });
+
+  function rowMenu(anchor, tr) {
+    const name = tr.dataset.name, isDir = tr.dataset.dir === "1";
+    popup(anchor, [
+      { label: isDir ? "Open" : "Edit", run: () => (isDir ? load(join(dir, name)) : edit(join(dir, name))) },
+      { label: "Rename", run: async () => {
+        const next = await ask("Rename", "New name", name, "Rename");
+        if (next && next !== name) { await attempt(() => invoke("files_rename", { id, path: join(dir, name), name: next })); load(); }
+      } },
+      { label: "Copy path", run: () => copy(join(dir, name)) },
+      { label: "Show in file manager", run: () => attempt(() => invoke("reveal", { id, what: "server", path: join(dir, name) })) },
+      { label: "Delete", danger: true, run: () => remove([name]) },
+    ]);
+  }
+  page.addEventListener("contextmenu", (e) => {
+    const tr = e.target.closest("tbody tr[data-name]");
+    if (!tr || open) return;
+    e.preventDefault();
+    rowMenu({ getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY, width: 0, height: 0 }) }, tr);
+  });
+  page.addEventListener("dblclick", (e) => {
+    const tr = e.target.closest("tbody tr[data-name]");
+    if (tr && !e.target.closest("button, input")) tr.querySelector(".name")?.click();
   });
 
   actions(page, {
@@ -163,18 +231,7 @@ export function filesPage(root, id) {
       const path = join(dir, tr.dataset.name);
       tr.dataset.dir === "1" ? load(path) : edit(path);
     },
-    menu: (t) => {
-      const tr = t.closest("tr"), name = tr.dataset.name, isDir = tr.dataset.dir === "1";
-      popup(t, [
-        { label: isDir ? "Open" : "Edit", run: () => (isDir ? load(join(dir, name)) : edit(join(dir, name))) },
-        { label: "Rename", run: async () => {
-          const next = await ask("Rename", "New name", name, "Rename");
-          if (next && next !== name) { await attempt(() => invoke("files_rename", { id, path: join(dir, name), name: next })); load(); }
-        } },
-        { label: "Show in file manager", run: () => attempt(() => invoke("reveal", { id, what: "server", path: join(dir, name) })) },
-        { label: "Delete", danger: true, run: () => remove([name]) },
-      ]);
-    },
+    menu: (t) => rowMenu(t, t.closest("tr")),
     deleteSelected: () => remove([...selected]),
     newFile: () => create(false),
     newFolder: () => create(true),
@@ -185,9 +242,32 @@ export function filesPage(root, id) {
       { label: "Add a folder", run: async () => { const p = await dialog.open({ directory: true }); if (p) addPaths([p]); } },
     ]),
     save,
+    sort: (t) => {
+      sortDir = sortKey === t.dataset.key ? -sortDir : 1;
+      sortKey = t.dataset.key;
+      localStorage.setItem("adit.files.sort", sortKey);
+      localStorage.setItem("adit.files.dir", sortDir > 0 ? "asc" : "desc");
+      draw();
+    },
+    hideHint: () => {
+      localStorage.setItem("adit.files.hints", JSON.stringify([...dismissed(), dir.toLowerCase()]));
+      hint();
+    },
+    format: async () => {
+      const action = ed?.getAction("editor.action.formatDocument");
+      if (!action?.isSupported()) return toast("This type of file has no formatter", true);
+      await action.run();
+    },
+    wrap: (t) => {
+      const on = ed?.getOption(monaco.editor.EditorOption.wordWrap) !== "on";
+      ed?.updateOptions({ wordWrap: on ? "on" : "off" });
+      localStorage.setItem("adit.files.wrap", on ? "1" : "0");
+      t.setAttribute("aria-pressed", on);
+    },
+    find: () => ed?.getAction("actions.find")?.run(),
     close: async () => {
       if (!(await mayDiscard())) return;
-      open = null;
+      closeEditor();
       showEditor(false);
       load();
     },
@@ -197,6 +277,6 @@ export function filesPage(root, id) {
   return {
     canLeave: mayDiscard,
     drop: addPaths,
-    destroy() { alive = false; document.removeEventListener("keydown", keys); },
+    destroy() { alive = false; closeEditor(); document.removeEventListener("keydown", keys); },
   };
 }

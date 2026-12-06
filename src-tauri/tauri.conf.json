@@ -25,6 +25,7 @@
         "default-src": "'self'",
         "script-src": "'self'",
         "style-src": "'self' 'unsafe-inline'",
+        "worker-src": "'self' blob:",
         "img-src": "'self' data: https://cdn.modrinth.com https://media.forgecdn.net",
         "font-src": "'self'",
         "connect-src": "ipc: http://ipc.localhost",

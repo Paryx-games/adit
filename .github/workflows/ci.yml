@@ -75,7 +75,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          find src -name '*.js' -print0 | xargs -0 -n1 node --check
+          find src -name '*.js' -not -path 'src/vendor/*' -print0 | xargs -0 -n1 node --check
 
       - name: Check theme contrast
         run: node scripts/contrast.cjs
