@@ -1,0 +1,34 @@
+# Changelog
+
+Releases are tagged `vX.Y.Z`. The section for a tag is used as its GitHub release notes, so every
+release needs a `## vX.Y.Z` heading here before it is tagged.
+
+## Unreleased
+
+### Added
+
+- The app is split into an interface and a background service. The service runs servers, schedules and
+  backups; the window only shows and controls it, and reconnects by itself if the connection drops.
+- Crash recovery: restart a server after a crash with a delay, a limit within a time window, optional
+  backoff and an option for clean exits. Servers that were running when the service itself was killed
+  can start again next time it runs.
+- Scheduled restarts, starts, stops, backups and console commands (daily, on chosen days, or every so
+  often), with chat warnings before a restart or stop.
+- Port helper: opens the game port on the router with UPnP, spots carrier-grade NAT, and can check from
+  the internet on request.
+- Log rotation for Adit's console logs and a size cap for each server's `logs` folder.
+- Optional start at Windows sign-in, without a window.
+- Update check and one-click install, verified against the checksum published with each release.
+- Keyboard and screen reader improvements: skip link, focus and announcements on page changes, a
+  focus trap in dialogs, labelled status indicators and progress bars, and an alert role on errors.
+
+### Changed
+
+- Text and status colours in the light, dark and retro themes were adjusted to reach a 4.5:1 contrast.
+- The content security policy is stricter (no objects, frames, base URIs or form posts).
+- "Start with Adit" is now "Start with the service", and the old per-server auto restart option is
+  replaced by crash recovery.
+
+## v0.1.0
+
+Initial import of the Adit panel.

@@ -1,0 +1,59 @@
+# Contributing
+
+Thanks for helping. Adit is a Windows desktop app: a Rust core (`adit_core`), a thin Tauri shell
+(`src-tauri`) and a plain JavaScript interface with no build step (`src`).
+
+## Setup
+
+- [Rust](https://rustup.rs). `rust-toolchain.toml` pins the exact version and rustup installs it.
+- The Tauri CLI for running and packaging: `cargo install tauri-cli --version "^2" --locked`
+- [Node.js](https://nodejs.org) 22 or newer, only for the CI scripts and the contrast check
+
+```sh
+cd src-tauri
+cargo tauri dev
+```
+
+Set `ADIT_DATA_DIR` to a scratch folder so development never touches your real servers.
+
+## Layout
+
+| Path | What lives there |
+|------|------------------|
+| `adit_core/` | Everything that is not a window: servers, backups, schedules, recovery, the service and its protocol |
+| `src-tauri/` | The window, the connection to the service and the few commands that need a desktop |
+| `src/` | The interface: `js/` modules, `styles.css`, `app.css`, `motion.css` |
+| `scripts/` | Release packaging, version and contrast checks |
+| `.github/` | Workflows and their tests |
+
+The same executable is both halves. `adit.exe --service` runs the service with no window; without the
+flag it is the interface, which starts the service if one is not already running. Anything the interface
+asks for goes through `adit_core::api::call`, so a new feature is a function there, not a Tauri command.
+
+## Before opening a pull request
+
+```sh
+cargo fmt --all
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+node --test .github/scripts/*.test.cjs
+node scripts/contrast.cjs
+```
+
+CI runs only the checks that your changed files need, and a final job fails if anything it selected did
+not pass. Add a line to `## Unreleased` in `CHANGELOG.md` for anything a user would notice.
+
+## Interface guidelines
+
+- Every control needs an accessible name, and a state that is only shown by colour needs text as well.
+- Move focus and announce a change when something replaces the page or opens a dialog.
+- Keep text at 4.5:1 contrast in every theme; `node scripts/contrast.cjs` checks the palettes.
+- Build markup with the escaping `html` tag in `src/js/core.js`, never string concatenation.
+
+## Releases
+
+One version number lives in `[workspace.package]` in `Cargo.toml`. Bump it and run
+`cargo update --workspace`, add a `## vX.Y.Z` section to the changelog, merge to `main`, wait for CI to
+pass, then push the tag `vX.Y.Z`. The release workflow checks all of this, builds on the validated commit,
+signs the build provenance, scans with VirusTotal and publishes a draft only once everything has passed.
+Tags with `-alpha.N`, `-beta.N` or `-rc.N` are published as prereleases.
