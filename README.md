@@ -206,7 +206,7 @@ Crash recovery (off by default) restarts a server that stops without being asked
 
 ### Logs and data
 
-Adit rotates its own copy of each console log (default 10 MB, 5 files) and prunes each server's `logs` folder past a size cap (default 200 MB). Everything lives in `%APPDATA%\dev.adit.panel`; set `ADIT_DATA_DIR` to use another folder.
+Adit rotates its own copy of each console log (default 10 MB, 5 files) and prunes each server's `logs` folder past a size cap (default 200 MB). Everything lives in `%APPDATA%\Adit` (development builds use `%APPDATA%\dev.adit.panel`); set `ADIT_DATA_DIR` to use another folder.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

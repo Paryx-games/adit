@@ -5,6 +5,14 @@ use std::path::PathBuf;
 
 pub const IDENTIFIER: &str = "dev.adit.panel";
 
+/// Release builds keep their data apart from development builds, so trying out a change never
+/// touches the servers of the installed app.
+const FOLDER: &str = if cfg!(debug_assertions) {
+    IDENTIFIER
+} else {
+    "Adit"
+};
+
 /// `ADIT_DATA_DIR` wins so test runs stay away from real servers.
 pub fn data_dir() -> R<PathBuf> {
     if let Some(dir) = std::env::var_os("ADIT_DATA_DIR") {
@@ -17,7 +25,7 @@ pub fn data_dir() -> R<PathBuf> {
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
     };
-    base.map(|b| b.join(IDENTIFIER))
+    base.map(|b| b.join(FOLDER))
         .ok_or_else(|| "Could not find the application data folder".to_string())
 }
 
