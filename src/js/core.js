@@ -55,9 +55,9 @@ export function html(strings, ...values) {
   return new Safe(strings.reduce((out, s, i) => out + part(values[i - 1]) + s));
 }
 export const icon = (name, cls = "") => html`<svg class="i ${cls}"><use href="#${name}"/></svg>`;
-/** A server software's own logo. Your own scripts and unknown software have no brand to show. */
+/** A server software's mark in its own colour. Your own scripts and unknown software have none. */
 export const logo = (kind, command) => command ? icon("square-terminal", "sw")
-  : kind === "custom" ? icon("file-cog", "sw") : html`<img class="sw" src="logos/${kind}.png" alt="">`;
+  : kind === "custom" ? icon("file-cog", "sw") : html`<span class="sw" data-sw="${kind}" aria-hidden="true"></span>`;
 // the markup is Lucide's, shipped with the app, so it is safe to leave unescaped
 export const glyph = (name) => html`<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${new Safe(GLYPHS[name][1])}</svg>`;
 
@@ -458,12 +458,43 @@ export function pickPicture() {
   });
 }
 
-/** The row of icons to choose from. Picking `file` or `server` is handled by the page. */
+const BASIC = ["grass", "sand", "nether", "stone", "snow", "end", "ocean", "wood"];
+let pickers = 0;
+
+const iconChoice = (name, selected, cls = "") => {
+  const label = name.replace(/^i-|-2$/g, "").replaceAll("-", " ");
+  return html`<button type="button" class="${cls}" data-act="icon" data-icon-name="${name}" aria-pressed="${name === selected}" aria-label="${label}" data-tip="${label}"><canvas data-icon="${name}"></canvas></button>`;
+};
+
+/**
+ * A few icons to choose from, with the rest in a popup. Picking `file` or `server` is handled by the page.
+ */
 export function iconPicker(selected, { sid = "", server = true, fileName = "" } = {}) {
   const extra = (name, label, glyph) => html`<button type="button" data-act="icon" data-icon-name="${name}" aria-pressed="${selected === name}" aria-label="${label}" data-tip="${label}">${sid && selected === name ? html`<canvas data-icon="${name}" data-sid="${sid}"></canvas>` : html`<span class="blank">${icon(glyph)}</span>`}</button>`;
-  return html`<div class="iconpick">${ICONS.map((i) => { const label = i.replace(/^i-|-2$/g, "").replaceAll("-", " "); return html`<button type="button" data-act="icon" data-icon-name="${i}" aria-pressed="${i === selected}" aria-label="${label}" data-tip="${label}"><canvas data-icon="${i}"></canvas></button>`; })}
-    <i class="sep" aria-hidden="true"></i>${extra("file", fileName ? `Local file: ${fileName}` : "Local file", "upload")}${server ? extra("server", "Minecraft server icon (server-icon.png)", "box") : ""}</div>`;
+  const id = `all-icons-${++pickers}`;
+  const more = ICONS.includes(selected) && !BASIC.includes(selected);
+  return html`<div class="iconpick">${BASIC.map((i) => iconChoice(i, selected))}${iconChoice(more ? selected : "cherry", selected, more ? "ip-current" : "ip-current ip-none")}
+    <i class="sep" aria-hidden="true"></i>${extra("file", fileName ? `Local file: ${fileName}` : "Local file", "upload")}${server ? extra("server", "Minecraft server icon (server-icon.png)", "box") : ""}
+    <button type="button" class="btn ip-all" popovertarget="${id}" style="anchor-name: --${id}">All icons</button>
+    <div class="allicons" id="${id}" popover role="dialog" aria-label="All icons" style="position-anchor: --${id}">${ICONS.map((i) => iconChoice(i, selected))}</div></div>`;
 }
+
+// an icon picked in the popup also takes the spare place in the row, so the choice stays in sight
+document.addEventListener("click", (e) => {
+  const picked = e.target.closest(".allicons [data-icon-name]");
+  if (!picked) return;
+  const name = picked.dataset.iconName;
+  const spare = picked.closest(".iconpick").querySelector(".ip-current");
+  const basic = BASIC.includes(name);
+  spare.classList.toggle("ip-none", basic);
+  if (basic) return;
+  spare.dataset.iconName = name;
+  spare.setAttribute("aria-pressed", "true");
+  spare.setAttribute("aria-label", picked.getAttribute("aria-label"));
+  spare.dataset.tip = picked.dataset.tip;
+  spare.firstElementChild.dataset.icon = name;
+  paint(spare);
+});
 
 const pictures = new Map();
 

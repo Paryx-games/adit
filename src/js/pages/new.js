@@ -331,7 +331,7 @@ export function newPage(root, route = {}) {
         return toast("That folder has no server-icon.png", true);
       }
       picked = choice;
-      t.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b === t));
+      pressed("icon", picked);
     },
     browse: async () => {
       const path = await dialog.open({ directory: true, title: "Select a server folder" });

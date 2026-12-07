@@ -383,7 +383,7 @@ export function optionsPage(root, id) {
     delete changedServer.icon;
     page.querySelectorAll(".mc-icon").forEach((c) => { c.dataset.icon = "file"; c.dataset.sid = id; });
     refreshIcon(id);
-    page.querySelectorAll(".iconpick button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.iconName === "file"));
+    page.querySelectorAll(".iconpick [data-icon-name]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.iconName === "file"));
     bar();
   }
 
@@ -410,7 +410,7 @@ export function optionsPage(root, id) {
       const v = t.dataset.iconName;
       if (v === "file") return uploadIcon();
       if (v === "server" && !(await invoke("folder_icon", { path: server(id).dir }))) return toast("This server has no server-icon.png yet. Start it once, or add one in Files.", true);
-      page.querySelectorAll(".iconpick button").forEach((b) => b.setAttribute("aria-pressed", b === t));
+      page.querySelectorAll(".iconpick [data-icon-name]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.iconName === v));
       v === server(id).icon ? delete changedServer.icon : (changedServer.icon = v);
       bar();
     },
