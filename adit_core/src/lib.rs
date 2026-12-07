@@ -20,6 +20,7 @@ mod content;
 mod core;
 mod curseforge;
 mod detect;
+mod diagnose;
 mod discover;
 mod download;
 mod files;

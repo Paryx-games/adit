@@ -631,7 +631,12 @@ export function banners(s) {
     out.push(html`<div class="banner progress" data-mk="banner-task">${icon("download")}<div class="grow"><b>${s.task.label}${p != null ? ` ${Math.round(p * 100)}%` : ""}</b>
       <div class="track ${p == null ? "indet" : ""}" role="progressbar" aria-label="${s.task.label}" aria-valuemin="0" aria-valuemax="100" ${p != null ? html`aria-valuenow="${Math.round(p * 100)}"` : ""}><i style="--p:${p != null ? p : 0.35}"></i></div></div></div>`);
   }
-  if (s.error)
+  if (s.problem) {
+    const label = fixLabel(s.problem.fix);
+    out.push(html`<div class="banner error" data-mk="banner-problem" role="alert">${icon("alert")}<div class="grow selectable"><b>${s.problem.title}</b>${s.problem.detail}</div>
+      ${label ? html`<button class="btn sm go" data-act="fix" data-id="${s.id}">${label}</button>` : ""}
+      <button class="btn sm" data-act="dismiss" data-id="${s.id}">Dismiss</button></div>`);
+  } else if (s.error)
     out.push(html`<div class="banner error" data-mk="banner-error" role="alert">${icon("alert")}<div class="grow selectable">${s.error}</div>
       ${s.installed ? html`<button class="btn sm" data-act="dismiss" data-id="${s.id}">Dismiss</button>` : ""}</div>`);
   if (!s.installed && !s.task)
@@ -639,7 +644,39 @@ export function banners(s) {
       <button class="btn sm go" data-act="retry" data-id="${s.id}">Try again</button></div>`);
   return out;
 }
+/** What the button for a problem's fix says, or nothing when it has none. */
+export function fixLabel(fix) {
+  switch (fix?.kind) {
+    case "memory": return `Use ${gb(fix.mb)} GB and start`;
+    case "java": return `Use Java ${fix.major} and start`;
+    case "port": return `Use port ${fix.port} and start`;
+    case "install": return "Install and start";
+    case "disable": return "Turn the mod off and start";
+    case "eula": return "Accept the EULA and start";
+    case "backups": return "Show backups";
+    default: return "";
+  }
+}
+
+export async function applyFix(id) {
+  const s = server(id);
+  if (!s?.problem?.fix) return;
+  if (s.problem.fix.kind === "backups") {
+    location.hash = `#/server/${id}/backups`;
+    return;
+  }
+  const running = s.status !== "stopped";
+  await attempt(async () => {
+    await invoke("apply_fix", { id });
+    if (running) toast("Installed. Restart the server to load it.");
+    // the button said so, and the new state may not have arrived yet to say it is accepted
+    else if (s.problem.fix.kind === "eula") await invoke("start_server", { id });
+    else await power(id, "start");
+  });
+}
+
 export const bannerActions = {
+  fix: (t) => applyFix(t.dataset.id),
   dismiss: (t) => attempt(() => invoke("dismiss_error", { id: t.dataset.id })),
   retry: (t) => attempt(() => invoke("retry_install", { id: t.dataset.id })),
 };

@@ -2,6 +2,7 @@
 
 use crate::config::{Kind, Settings};
 use crate::core::{Core, Line, Sample};
+use crate::diagnose::Fix;
 use crate::util::{Ctx, R};
 use crate::{
     assets, autostart, backups, content, curseforge, discover, files, icons, inspect, java, manage,
@@ -108,7 +109,7 @@ fn system_info(core: &Core) -> System {
     }
 }
 
-fn suggest_port(core: &Core) -> R<u16> {
+pub(crate) fn suggest_port(core: &Core) -> R<u16> {
     let taken: Vec<u16> = core
         .servers()
         .iter()
@@ -117,6 +118,50 @@ fn suggest_port(core: &Core) -> R<u16> {
     (25565..25665)
         .find(|p| !taken.contains(p) && std::net::TcpListener::bind(("0.0.0.0", *p)).is_ok())
         .ok_or_else(|| "No free port found".into())
+}
+
+/// Does what the current problem offers to do.
+async fn apply_fix(core: &Arc<Core>, id: &str) -> R<()> {
+    let problem = core
+        .live(id, |l| l.problem.clone())
+        .ok_or("There is nothing to fix")?;
+    let result = match problem.fix.clone() {
+        Some(Fix::Memory { mb }) => core.edit_server(id, |s| s.memory_mb = mb),
+        Some(Fix::Java { major }) => core.edit_server(id, |s| {
+            s.java_major = major;
+            s.java_path.clear();
+        }),
+        Some(Fix::Port { port }) => {
+            let changes = [("server-port".to_string(), port.to_string())].into();
+            props::update(&core.server(id)?.game_dir(), &changes)
+        }
+        Some(Fix::Install { projects }) => install_missing(core, id, &projects).await,
+        Some(Fix::Disable { file }) => content::toggle(core, id, &file),
+        Some(Fix::Eula) => props::write_eula(&core.server(id)?.game_dir()),
+        Some(Fix::Backups) | None => Err("That needs doing by hand".to_string()),
+    };
+    core.live(id, |l| match &result {
+        Ok(()) => {
+            l.error = None;
+            l.problem = None;
+        }
+        // a failed fix leaves the problem on screen to try again
+        Err(_) => l.problem = Some(problem),
+    });
+    core.changed();
+    result
+}
+
+async fn install_missing(core: &Arc<Core>, id: &str, projects: &[String]) -> R<()> {
+    for project in projects {
+        let mut result = content::install(core, id, "modrinth", project).await;
+        // mod ids often use underscores where the project name has hyphens
+        if result.is_err() && project.contains('_') {
+            result = content::install(core, id, "modrinth", &project.replace('_', "-")).await;
+        }
+        result.map_err(|e| format!("Could not get {project}: {e}"))?;
+    }
+    Ok(())
 }
 
 /// The folder a "show in file manager" request refers to. The interface opens it itself.
@@ -285,12 +330,19 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
         "accept_eula" => {
             let id = id()?;
             props::write_eula(&core.server(&id)?.game_dir())?;
-            core.live(&id, |l| l.error = None);
+            core.live(&id, |l| {
+                l.error = None;
+                l.problem = None;
+            });
             core.changed();
             done()
         }
+        "apply_fix" => apply_fix(core, &id()?).await.and_then(|()| done()),
         "dismiss_error" => {
-            core.live(&id()?, |l| l.error = None);
+            core.live(&id()?, |l| {
+                l.error = None;
+                l.problem = None;
+            });
             core.changed();
             done()
         }

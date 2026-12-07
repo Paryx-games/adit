@@ -1,6 +1,6 @@
 // Window shell, routing and event wiring.
 
-import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint } from "./core.js";
+import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix } from "./core.js";
 import { THEMES, applyTheme, setTheme, onTheme } from "./theme.js";
 import { tooltips } from "./tooltips.js";
 import { watchControls } from "./ui.js";
@@ -221,6 +221,36 @@ function onState(snapshot) {
   }
   shell();
   page?.state?.();
+  popProblems();
+}
+
+// each problem pops up once, and its banner stays for later
+const told = new Map();
+
+async function popProblems() {
+  if (!booted || document.querySelector(".modal-bg:not(.closing)")) return;
+  for (const s of state.servers) {
+    const p = s.problem;
+    if (!p) {
+      if (s.status === "running") told.delete(s.id);
+      continue;
+    }
+    const key = `${p.title} ${p.detail}`;
+    if (told.get(s.id) === key) continue;
+    told.set(s.id, key);
+    const label = fixLabel(p.fix);
+    const choice = await modal({
+      title: `${s.name}: ${p.title}`,
+      body: html`<p>${p.detail}</p>`,
+      buttons: [
+        { label: "Not now", value: null },
+        label ? { label, cls: "go", value: "fix" } : { label: "Show console", cls: "go", value: "console" },
+      ],
+    });
+    if (choice === "fix") await applyFix(s.id);
+    if (choice === "console") location.hash = `#/server/${s.id}/console`;
+    return;
+  }
 }
 
 async function events() {
@@ -369,6 +399,7 @@ async function boot() {
     window.addEventListener("hashchange", navigate);
     await navigate();
     booted = true;
+    popProblems();
     bootScreen.hide();
     checkUpdate();
   } catch (e) {

@@ -217,6 +217,7 @@ pub async fn start(core: &Arc<Core>, id: &str) -> R<()> {
         }
         l.status = Status::Starting;
         l.run += 1;
+        l.run_seq = l.seq;
         l.stop_requested = false;
         l.players.clear();
         l.uuids.clear();
@@ -235,9 +236,18 @@ pub async fn start(core: &Arc<Core>, id: &str) -> R<()> {
             l.error = Some(e.clone());
         });
         core.log(id, "err", e.clone());
+        diagnosed(core, id, false);
     }
     drop(busy);
     result
+}
+
+/// Records why a run went wrong, if its output says.
+fn diagnosed(core: &Core, id: &str, running: bool) -> Option<crate::diagnose::Problem> {
+    let found = crate::diagnose::check(core, id, running)?;
+    core.live(id, |l| l.problem = Some(found.clone()));
+    core.changed();
+    Some(found)
 }
 
 /// A start nobody is watching, so a failure has to find them.
@@ -542,6 +552,11 @@ fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
         (true, Some(e)) => core.log(id, "err", e),
         _ => core.log(id, "you", "Server stopped"),
     }
+    let reason = failed
+        .then(|| diagnosed(core, id, false))
+        .flatten()
+        .map(|p| format!("{}. ", p.title))
+        .unwrap_or_default();
     if !failed {
         crate::sync::push_after_stop(core, id);
         crate::backups::after_stop(core, id);
@@ -558,7 +573,7 @@ fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
             let attempt = core.live(id, |l| l.crashes.len());
             // one alert for the first crash, and another only if restarting does not help
             if failed && attempt == 1 {
-                core.alert(id, "crashed", "Adit is starting it again.");
+                core.alert(id, "crashed", format!("{reason}Adit is starting it again."));
             }
             core.log(
                 id,
@@ -580,9 +595,13 @@ fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
         }
         None => {
             if gave_up {
-                core.alert(id, "is stopped", "Adit gave up restarting it.");
+                core.alert(
+                    id,
+                    "is stopped",
+                    format!("{reason}Adit gave up restarting it."),
+                );
             } else if failed {
-                core.alert(id, "crashed", "It is not running.");
+                core.alert(id, "crashed", format!("{reason}It is not running."));
             }
             if gave_up {
                 core.log(
@@ -761,6 +780,8 @@ fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
             });
             if ready {
                 core.changed();
+                // a plugin that cannot load leaves the server running without it
+                diagnosed(core, id, true);
                 if core.server(id).is_ok_and(|s| s.upnp.enabled) {
                     let (core, id) = (core.clone(), id.to_string());
                     tokio::spawn(async move { net::open_for(&core, &id).await });

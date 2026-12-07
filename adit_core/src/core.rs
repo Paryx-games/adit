@@ -1,6 +1,7 @@
 //! Shared application state and the snapshots sent to the interface.
 
 use crate::config::{Kind, Server, Settings, Store};
+use crate::diagnose::Problem;
 use crate::events::Events;
 use crate::java;
 use crate::props;
@@ -90,6 +91,10 @@ pub struct Live {
     pub crashes: Vec<i64>,
     pub task: Option<Task>,
     pub error: Option<String>,
+    /// Why the last run failed, where Adit can tell.
+    pub problem: Option<Problem>,
+    /// The console line count when this run began, so older runs are not read again.
+    pub run_seq: u64,
     /// Console replies someone is waiting for, by the start of the message.
     pub waiting: Vec<(String, oneshot::Sender<String>)>,
 }
@@ -108,6 +113,7 @@ pub struct View {
     pub eula: bool,
     pub task: Option<Task>,
     pub error: Option<String>,
+    pub problem: Option<Problem>,
     pub last: Option<Sample>,
     /// Why TPS can never be read for this server, if it cannot.
     pub tps_note: Option<String>,
@@ -308,6 +314,7 @@ impl Core {
             eula,
             task: l.task.clone(),
             error: l.error.clone(),
+            problem: l.problem.clone(),
             last: l.history.back().copied(),
             playit_exe,
             playit_running: l.companion.as_ref().is_some_and(|c| !c.is_closed()),
@@ -417,6 +424,7 @@ impl Busy {
                     progress: None,
                 });
                 l.error = None;
+                l.problem = None;
                 Ok(())
             }
         })?;

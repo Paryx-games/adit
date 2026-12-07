@@ -40,6 +40,8 @@ static CLIENT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^\s*clientSideOnly\s*=\s*true").unwrap());
 static NEO: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"modId\s*=\s*["']neoforge["']"#).unwrap());
+static MOD_ID: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?s)\[\[mods\]\].*?modId\s*=\s*["']([^"']+)"#).unwrap());
 static YAML_NAME: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?m)^name:\s*["']?([^"'\r\n#]+)"#).unwrap());
 static YAML_VERSION: LazyLock<Regex> =
@@ -107,6 +109,32 @@ fn text(v: &Value) -> String {
         .filter(|s| !s.contains("${"))
         .unwrap_or_default()
         .to_string()
+}
+
+/// The mod ids a jar declares.
+pub(crate) fn mod_ids(path: &Path) -> Vec<String> {
+    let Ok(file) = std::fs::File::open(path) else {
+        return Vec::new();
+    };
+    let Ok(mut zip) = zip::ZipArchive::new(std::io::BufReader::new(file)) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (name, pointer) in [
+        ("fabric.mod.json", "/id"),
+        ("quilt.mod.json", "/quilt_loader/id"),
+    ] {
+        if let Some(t) = entry_text(&mut zip, name) {
+            let v: Value = serde_json::from_str(&t).unwrap_or_default();
+            out.extend(v.pointer(pointer).and_then(Value::as_str).map(String::from));
+        }
+    }
+    for name in ["META-INF/neoforge.mods.toml", "META-INF/mods.toml"] {
+        if let Some(t) = entry_text(&mut zip, name) {
+            out.extend(MOD_ID.captures_iter(&t).map(|c| c[1].to_string()));
+        }
+    }
+    out
 }
 
 /// Reads what a jar says about itself.
