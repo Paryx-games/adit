@@ -41,6 +41,8 @@ pub struct Player {
     pub uuid: String,
     pub joined_at: i64,
     pub dimension: String,
+    /// Where the connection came from, in words: this computer, the local network, a tunnel or a direct address.
+    pub from: String,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -73,6 +75,8 @@ pub struct Live {
     pub seq: u64,
     pub players: BTreeMap<String, Player>,
     pub uuids: HashMap<String, String>,
+    /// Where each player who is joining connected from, kept from their login line until they join.
+    pub origins: HashMap<String, String>,
     pub stdin: Option<mpsc::UnboundedSender<String>>,
     pub kill: Option<Arc<Notify>>,
     pub history: VecDeque<Sample>,

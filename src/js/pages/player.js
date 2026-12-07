@@ -108,7 +108,7 @@ export function playerPage(root, id, name) {
 
   function draw() {
     const s = server(id);
-    q(".pd-sub").textContent = [online() ? "Online" : "Offline", detail?.source === "saved" ? "showing the last save, read only" : detail?.source === "live" ? "live" : "", detail?.uuid].filter(Boolean).join(" · ");
+    q(".pd-sub").textContent = [online() ? "Online" : "Offline", detail?.source === "saved" ? "showing the last save, read only" : detail?.source === "live" ? "live" : "", server(id).players.find((p) => p.name === name)?.from, detail?.uuid].filter(Boolean).join(" · ");
     const button = (act, label, cls = "") => html`<button class="btn sm ${cls}" data-mk="${act}" data-act="${act}">${label}</button>`;
     render(q(".pd-acts"), html`${live() ? html`${button("message", "Message")}${button("kick", "Kick")}${button("kill", "Kill")}` : ""}${s.status !== "starting" && s.status !== "stopping" ? button("more", icon("more"), "icon") : ""}`);
     render(q(".pd-body"), body());

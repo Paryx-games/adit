@@ -67,7 +67,17 @@ async fn reveal(link: L<'_>, id: Option<String>, what: String, path: String) -> 
 
 /// Closes the window and leaves the service, and so the servers, running.
 #[tauri::command]
-async fn close_window(app: tauri::AppHandle) {
+async fn close_window(app: tauri::AppHandle, running: Option<String>) {
+    // closing the window leaves the servers going, which is easy to forget, so say so
+    if let Some(names) = running.filter(|n| !n.trim().is_empty()) {
+        use tauri_plugin_notification::NotificationExt;
+        let _ = app
+            .notification()
+            .builder()
+            .title("Adit is still running")
+            .body(format!("{names} keeps running in the background."))
+            .show();
+    }
     app.exit(0);
 }
 
@@ -118,6 +128,7 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let root = adit_core::paths::data_dir()?;
             let exe = std::env::current_exe()?;

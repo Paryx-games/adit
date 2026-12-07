@@ -27,7 +27,7 @@ export function playersPage(root, id) {
     const s = server(id);
     if (tab === "online") {
       if (!s.players.length) return html`<li class="empty">${s.status === "running" ? "Nobody is online." : "The server is offline."}</li>`;
-      return html`${s.players.map((p) => row(p.name, [p.dimension, `online ${duration(p.joinedAt)}`].filter(Boolean).join(" · "),
+      return html`${s.players.map((p) => row(p.name, [p.dimension, p.from, `online ${duration(p.joinedAt)}`].filter(Boolean).join(" · "),
         html`${button("message", "Message", p.name)}${button("kick", "Kick", p.name)}${more(p.name)}`))}`;
     }
     if (!data) return html`<li class="empty">${error || "Loading..."}</li>`;

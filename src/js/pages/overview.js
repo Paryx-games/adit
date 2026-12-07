@@ -61,7 +61,7 @@ export function overview(root, id) {
     const s = server(id);
     q(".plc").textContent = `${s.players.length} online`;
     render(q(".pl"), s.players.length
-      ? html`${s.players.map((p) => html`<li data-mk="${p.name}"><canvas data-head="${p.name}"></canvas><div class="who"><div class="n">${p.name}</div><div class="d">${p.dimension || "Online"}</div></div><span class="ping">${duration(p.joinedAt)}</span></li>`)}`
+      ? html`${s.players.map((p) => html`<li data-mk="${p.name}"><canvas data-head="${p.name}"></canvas><div class="who"><div class="n">${p.name}</div><div class="d">${[p.dimension || "Online", p.from].filter(Boolean).join(" · ")}</div></div><span class="ping">${duration(p.joinedAt)}</span></li>`)}`
       : html`<li class="empty">Nobody is online.</li>`);
   }
   let showMore = localStorage.getItem("adit.overview.more") === "1";

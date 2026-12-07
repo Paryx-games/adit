@@ -17,6 +17,10 @@ re!(
 re!(ANSI, r"\x1b\[[0-9;?]*[A-Za-z]|§[0-9a-fk-orxA-FK-ORX]");
 re!(DONE, r"^Done \([\d.,]+s\)!");
 re!(JOIN, r"^(\.?[A-Za-z0-9_]{1,16}) joined the game$");
+re!(
+    LOGIN,
+    r"^(\.?[A-Za-z0-9_]{1,16})\[/?([^\]]+)\] logged in with entity id"
+);
 re!(LEAVE, r"^(\.?[A-Za-z0-9_]{1,16}) left the game$");
 re!(
     UUID,
@@ -78,6 +82,8 @@ pub enum Event {
     Stopping,
     Join(String),
     Leave(String),
+    /// A player got in, and the address their connection came from.
+    Login(String, String),
     Uuid(String, String),
 }
 
@@ -94,6 +100,9 @@ pub fn event(line: &str) -> Option<Event> {
     }
     if let Some(c) = JOIN.captures(msg) {
         return Some(Event::Join(c[1].into()));
+    }
+    if let Some(c) = LOGIN.captures(msg) {
+        return Some(Event::Login(c[1].into(), c[2].into()));
     }
     if let Some(c) = LEAVE.captures(msg) {
         return Some(Event::Leave(c[1].into()));
@@ -220,6 +229,18 @@ mod tests {
         assert_eq!(
             dimension(r#"Steve has the following entity data: "minecraft:the_nether""#),
             Some("Nether".into())
+        );
+    }
+
+    #[test]
+    fn the_login_line_says_where_a_player_connected_from() {
+        assert_eq!(
+            event("[12:00:00] [Server thread/INFO]: Steve[/127.0.0.1:51234] logged in with entity id 7 at (1.0, 64.0, 2.0)"),
+            Some(Event::Login("Steve".into(), "127.0.0.1:51234".into()))
+        );
+        assert_eq!(
+            event("[12:00:00] [Server thread/INFO]: <Steve> Steve[/1.2.3.4:5] logged in with entity id 7"),
+            None
         );
     }
 

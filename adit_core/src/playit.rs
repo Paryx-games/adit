@@ -43,6 +43,8 @@ struct Runtime {
     running: bool,
     error: String,
     log: VecDeque<String>,
+    /// Who the agent has just let in, with when, to tell tunnel visitors from people on this computer.
+    peers: VecDeque<(Instant, String)>,
     data: Option<RunData>,
     /// The account's own tunnel list, which is where the address is first published.
     listed: Vec<Listed>,
@@ -840,6 +842,17 @@ pub fn start(core: &Arc<Core>) -> R<()> {
                 }
                 plog!("agent: {line}");
                 let mut rt = rt();
+                if let Some(peer) = line
+                    .split("peer_addr: ")
+                    .nth(1)
+                    .and_then(|r| r.split(',').next())
+                {
+                    if rt.peers.len() >= 20 {
+                        rt.peers.pop_front();
+                    }
+                    rt.peers
+                        .push_back((Instant::now(), peer.trim().to_string()));
+                }
                 if rt.log.len() >= 30 {
                     rt.log.pop_front();
                 }
@@ -975,6 +988,39 @@ fn end_stale_agents(core: &Core) {
     }
     #[cfg(not(windows))]
     let _ = core;
+}
+
+/// Says where a connection came from. The playit agent hands tunnel visitors to the server from this
+/// computer, so a connection from here is matched with the agent's own record of who it just let in.
+pub fn describe_origin(addr: &str) -> String {
+    let Ok(socket) = addr.parse::<std::net::SocketAddr>() else {
+        return addr.to_string();
+    };
+    let ip = socket.ip();
+    if ip.is_loopback() {
+        let recent = rt()
+            .peers
+            .iter()
+            .rev()
+            .find(|(at, _)| at.elapsed() < Duration::from_secs(10))
+            .map(|(_, peer)| peer.clone());
+        return match recent {
+            Some(peer) => format!(
+                "Tunnel ({})",
+                peer.rsplit_once(':').map_or(peer.as_str(), |(h, _)| h)
+            ),
+            None => "This computer".into(),
+        };
+    }
+    let private = match ip {
+        std::net::IpAddr::V4(v4) => v4.is_private() || v4.is_link_local(),
+        std::net::IpAddr::V6(v6) => (v6.segments()[0] & 0xfe00) == 0xfc00,
+    };
+    if private {
+        format!("Local network ({ip})")
+    } else {
+        format!("Direct ({ip})")
+    }
 }
 
 /// Called when the service starts and ends.

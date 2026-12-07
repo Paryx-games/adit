@@ -593,6 +593,7 @@ fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
             dev!("server", "{id}: {name} joined");
             core.live(id, |l| {
                 let uuid = l.uuids.get(&name).cloned().unwrap_or_default();
+                let from = l.origins.remove(&name).unwrap_or_default();
                 l.players.insert(
                     name.clone(),
                     Player {
@@ -600,6 +601,7 @@ fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
                         uuid,
                         joined_at: now_ms(),
                         dimension: String::new(),
+                        from,
                     },
                 );
             });
@@ -611,6 +613,13 @@ fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
             core.live(id, |l| l.players.remove(&name));
             core.players_changed(id);
             core.changed();
+        }
+        Event::Login(name, addr) => {
+            let from = crate::playit::describe_origin(&addr);
+            dev!("server", "{id}: {name} connected from {addr}: {from}");
+            core.live(id, |l| {
+                l.origins.insert(name, from);
+            });
         }
         Event::Uuid(name, uuid) => core.live(id, |l| {
             l.uuids.insert(name, uuid);
@@ -741,6 +750,7 @@ async fn poll(
                 uuid,
                 joined_at: now_ms(),
                 dimension: String::new(),
+                from: String::new(),
             });
             if let Some(d) = dims.get(name) {
                 p.dimension = d.clone();

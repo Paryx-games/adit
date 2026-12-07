@@ -288,7 +288,7 @@ async function closeFlow() {
         { label: "Close window", cls: "go", value: "close" },
       ],
     });
-    if (choice === "close") return invoke("close_window");
+    if (choice === "close") return invoke("close_window", { running });
     if (choice === "quit") return shutDown();
     return;
   }
