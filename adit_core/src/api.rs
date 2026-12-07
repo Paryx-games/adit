@@ -88,6 +88,8 @@ struct System {
     started_at: i64,
     clients: usize,
     start_at_login: bool,
+    /// A folder that syncs online, offered for backup copies.
+    cloud_dir: Option<String>,
     /// Whether the diagnostic log is on, so the interface can add its own.
     dev: bool,
 }
@@ -105,6 +107,10 @@ fn system_info(core: &Core) -> System {
         started_at: core.started_at,
         clients: core.clients.load(std::sync::atomic::Ordering::Relaxed),
         start_at_login: autostart::is_enabled(),
+        cloud_dir: std::env::var_os("OneDrive")
+            .map(PathBuf::from)
+            .filter(|p| p.is_dir())
+            .map(|p| p.join("Adit backups").to_string_lossy().into_owned()),
         dev: crate::devlog::on(),
     }
 }

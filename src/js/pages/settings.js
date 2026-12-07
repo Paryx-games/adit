@@ -7,6 +7,7 @@ let lastSection = "appearance";
 
 export function settingsPage(root) {
   let javas = null, alive = true, installing = 0, keyed = null, saving = false, checking = false;
+  let copyDir = state.settings.backupCopyDir;
   const page = el(html`<div style="display:contents">
     <div class="head"><div class="grow"><h1 class="title">Settings</h1></div></div>
     <div class="set-layout">
@@ -46,7 +47,9 @@ export function settingsPage(root) {
     render(q(".st-form"), html`
       <label class="field wide"><span>Default memory for new servers: <b class="st-mem">${gb(s.defaultMemoryMb)} GB</b></span><input type="range" name="mem" min="1024" max="${max - (max % 512)}" step="512" value="${s.defaultMemoryMb}"></label>
       <div class="field wide"><span>Folder for new servers</span><div class="row"><input class="input grow" name="dir" value="${s.serversDir}" placeholder="${state.system.serversDir}" style="width:auto" aria-label="Folder for new servers"><button class="btn" data-act="browse">${icon("folder")}Browse</button></div><small>Existing servers stay where they are.</small></div>
-      <div class="setting wide"><div><b>Always confirm stop and restart</b><small>Otherwise Adit only asks while players are online.</small></div><label class="switch"><input type="checkbox" name="confirm" aria-label="Always confirm stop and restart" ${s.confirmStop ? "checked" : ""}><i></i></label></div>`);
+      <div class="setting wide"><div><b>Always confirm stop and restart</b><small>Otherwise Adit only asks while players are online.</small></div><label class="switch"><input type="checkbox" name="confirm" aria-label="Always confirm stop and restart" ${s.confirmStop ? "checked" : ""}><i></i></label></div>
+      ${toggle("copyBackups", "Copy backups to a second folder", "A folder that syncs online keeps them safe if this computer fails. Only new backups are copied.", !!copyDir)}
+      ${copyDir ? html`<div class="setting wide" data-mk="copy-dir"><div><b>Copies go to</b><small class="selectable">${copyDir}</small></div><button class="btn sm" data-act="copyDir">${icon("folder")}Change</button></div>` : ""}`);
   }
   async function save() {
     const v = (n) => q(`[name="${n}"]`);
@@ -55,6 +58,7 @@ export function settingsPage(root) {
       defaultMemoryMb: +v("mem").value,
       serversDir: v("dir").value,
       confirmStop: v("confirm").checked,
+      backupCopyDir: copyDir,
       keepRunning: v("keepRunning").checked,
       startAtLogin: v("startAtLogin").checked,
       restoreAfterCrash: v("restoreAfterCrash").checked,
@@ -69,7 +73,13 @@ export function settingsPage(root) {
       // signing in forces the service to stay, and the service says what it really kept
       if (settings.startAtLogin) state.settings.keepRunning = true;
     }
-    if (alive) { service(); logs(); updates(); }
+    copyDir = state.settings.backupCopyDir;
+    if (alive) { form(); service(); logs(); updates(); }
+  }
+  async function copyBackups(on) {
+    copyDir = on ? state.system.cloudDir || (await dialog.open({ directory: true })) || "" : "";
+    form();
+    save();
   }
   const toggle = (name, label, help, on, disabled = false) => html`<div class="setting wide"><div><b>${label}</b><small>${help}</small></div><label class="switch"><input type="checkbox" name="${name}" aria-label="${label}" ${on ? "checked" : ""} ${disabled ? "disabled" : ""}><i></i></label></div>`;
   function service() {
@@ -132,7 +142,10 @@ export function settingsPage(root) {
   }
 
   page.addEventListener("input", (e) => { if (e.target.name === "mem") q(".st-mem").textContent = `${gb(+e.target.value)} GB`; });
-  page.addEventListener("change", (e) => { if (e.target.name && e.target.name !== "cfkey") save(); });
+  page.addEventListener("change", (e) => {
+    if (e.target.name === "copyBackups") copyBackups(e.target.checked);
+    else if (e.target.name && e.target.name !== "cfkey") save();
+  });
   page.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.name === "cfkey" && e.target.value.trim()) setKey(e.target.value, "CurseForge key saved"); });
   actions(page, {
     sec: (t) => {
@@ -145,6 +158,10 @@ export function settingsPage(root) {
     browse: async () => {
       const path = await dialog.open({ directory: true });
       if (path) { q('[name="dir"]').value = path; save(); }
+    },
+    copyDir: async () => {
+      const path = await dialog.open({ directory: true });
+      if (path) { copyDir = path; save(); }
     },
     rescan: () => load(true),
     cfSave: () => { const key = q('[name="cfkey"]').value.trim(); if (key) setKey(key, "CurseForge key saved"); },

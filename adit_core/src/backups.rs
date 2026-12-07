@@ -274,7 +274,7 @@ pub async fn create(core: &Arc<Core>, id: &str, name: &str, scope: &str, kind: &
     if running {
         resume_saving(core, id).await;
     }
-    let (size, _busy) = packed.ctx("Backup failed")?;
+    let (size, mut busy) = packed.ctx("Backup failed")?;
     let size = size?;
     let name = name.trim();
     let backup = Backup {
@@ -293,16 +293,88 @@ pub async fn create(core: &Arc<Core>, id: &str, name: &str, scope: &str, kind: &
     let mut all = list_in(&dir)?;
     all.insert(0, backup.clone());
     let keep_auto = server.backups.keep.max(1) as usize;
-    prune(&dir, &mut all, "auto", keep_auto);
-    prune(&dir, &mut all, "safety", 3);
+    let mut gone = prune(&dir, &mut all, "auto", keep_auto);
+    gone.extend(prune(&dir, &mut all, "safety", 3));
     save(&dir, &all)?;
     core.log(id, "you", format!("Backup \"{}\" created", backup.name));
+    if let Some(base) = copy_base(core) {
+        busy.step("Copying the backup");
+        let (from, server, file) = (dir.join(&backup.file), server.clone(), backup.file.clone());
+        let copied = tokio::task::spawn_blocking(move || {
+            copy_to(&base, &server, &from, &file)?;
+            drop_copies(&base, &server.id, &gone);
+            Ok::<_, String>(())
+        })
+        .await
+        .ctx("The copy failed")
+        .and_then(|r| r);
+        // the backup itself is safe, so this is a warning rather than a failure
+        if let Err(e) = copied {
+            core.log(id, "warn", format!("The backup was not copied: {e}"));
+            core.alert(id, "has a backup that was not copied", e);
+        }
+    }
     Ok(backup)
 }
 
-/// Removes the oldest backups of one kind beyond `keep`. `list` is newest first.
-fn prune(dir: &Path, list: &mut Vec<Backup>, kind: &str, keep: usize) {
+fn copy_base(core: &Core) -> Option<PathBuf> {
+    Some(core.settings().backup_copy_dir)
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+}
+
+/// This server's folder among the copies. Found by id, so renaming the server keeps using it.
+fn copy_folder(base: &Path, id: &str) -> Option<PathBuf> {
+    let end = format!("-{id}");
+    std::fs::read_dir(base)
+        .ok()?
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().ends_with(&end) && e.path().is_dir())
+        .map(|e| e.path())
+}
+
+fn copy_to(base: &Path, server: &Server, from: &Path, file: &str) -> R<()> {
+    if base.starts_with(&server.dir) {
+        return Err("Backup copies cannot live inside the server folder".into());
+    }
+    let folder = copy_folder(base, &server.id).unwrap_or_else(|| {
+        let name: String = server
+            .name
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() || " -_".contains(c) {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        base.join(format!("{}-{}", name.trim(), server.id))
+    });
+    std::fs::create_dir_all(&folder).ctx("Could not make the folder for backup copies")?;
+    // renamed into place, so a syncing folder never picks up half an archive
+    let part = folder.join(format!("{file}.part"));
+    let result = std::fs::copy(from, &part).and_then(|_| std::fs::rename(&part, folder.join(file)));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    result.ctx("Could not copy it")
+}
+
+/// Removes only the named archives, so nothing else in the folder is ever touched.
+fn drop_copies(base: &Path, id: &str, files: &[String]) {
+    let Some(folder) = copy_folder(base, id) else {
+        return;
+    };
+    for file in files {
+        let _ = std::fs::remove_file(folder.join(file));
+    }
+}
+
+/// Removes the oldest backups of one kind beyond `keep`, returning their files. `list` is newest first.
+fn prune(dir: &Path, list: &mut Vec<Backup>, kind: &str, keep: usize) -> Vec<String> {
     let mut seen = 0;
+    let mut gone = Vec::new();
     list.retain(|b| {
         if b.kind != kind {
             return true;
@@ -311,8 +383,13 @@ fn prune(dir: &Path, list: &mut Vec<Backup>, kind: &str, keep: usize) {
         if seen <= keep {
             return true;
         }
-        std::fs::remove_file(dir.join(&b.file)).is_err()
+        let kept = std::fs::remove_file(dir.join(&b.file)).is_err();
+        if !kept {
+            gone.push(b.file.clone());
+        }
+        kept
     });
+    gone
 }
 
 /// The automatic backups to remove: those beyond `keep` and those older than `max_age_days`.
@@ -335,13 +412,21 @@ pub fn prune_now(core: &Core, id: &str) -> R<usize> {
     let dir = core.backups_dir(id);
     let mut all = list_in(&dir)?;
     let gone = expired(&all, plan.keep, plan.max_age_days, now_ms());
+    let mut files = Vec::new();
     all.retain(|b| {
         if !gone.contains(&b.id) {
             return true;
         }
-        std::fs::remove_file(dir.join(&b.file)).is_err()
+        let kept = std::fs::remove_file(dir.join(&b.file)).is_err();
+        if !kept {
+            files.push(b.file.clone());
+        }
+        kept
     });
     save(&dir, &all)?;
+    if let Some(base) = copy_base(core) {
+        drop_copies(&base, id, &files);
+    }
     if !gone.is_empty() {
         core.log(id, "you", format!("Pruned {} old backups", gone.len()));
     }
@@ -394,6 +479,9 @@ pub async fn restore(core: &Arc<Core>, id: &str, bid: &str) -> R<()> {
 pub fn delete(core: &Core, id: &str, bid: &str) -> R<()> {
     let (dir, backup) = find(core, id, bid)?;
     std::fs::remove_file(dir.join(&backup.file)).ctx("Could not delete the backup")?;
+    if let Some(base) = copy_base(core) {
+        drop_copies(&base, id, &[backup.file]);
+    }
     let list = list_in(&dir)?;
     save(&dir, &list)
 }
@@ -535,6 +623,27 @@ mod tests {
         let p = root.join(rel);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, text).unwrap();
+    }
+
+    #[test]
+    fn copies_follow_the_server_and_only_the_named_files_go() {
+        let tmp = tempfile::tempdir().unwrap();
+        write(tmp.path(), "a.zip", "a");
+        write(tmp.path(), "copies/mine-abc/keep.txt", "mine");
+        let base = tmp.path().join("copies");
+        let mut server: Server = serde_json::from_value(serde_json::json!({
+            "id": "abc", "name": "Renamed", "kind": "paper", "mcVersion": "1.21", "dir": "x",
+            "jar": "server.jar", "javaMajor": 21, "memoryMb": 1024, "icon": "", "createdAt": 0
+        }))
+        .unwrap();
+        server.dir = tmp.path().join("server");
+
+        copy_to(&base, &server, &tmp.path().join("a.zip"), "a.zip").unwrap();
+        assert!(base.join("mine-abc/a.zip").is_file());
+
+        drop_copies(&base, "abc", &["a.zip".to_string()]);
+        assert!(!base.join("mine-abc/a.zip").exists());
+        assert!(base.join("mine-abc/keep.txt").is_file());
     }
 
     fn plan() -> crate::config::BackupPlan {

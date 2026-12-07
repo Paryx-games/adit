@@ -470,6 +470,8 @@ pub struct Settings {
     pub log_files: u32,
     /// Largest total size of a server's own `logs` folder, in MB. 0 never deletes anything.
     pub server_log_mb: u32,
+    /// A second folder new backups are copied to, for example one that syncs online. Empty is off.
+    pub backup_copy_dir: String,
 }
 
 impl Default for Settings {
@@ -486,6 +488,7 @@ impl Default for Settings {
             log_file_mb: 10,
             log_files: 5,
             server_log_mb: 200,
+            backup_copy_dir: String::new(),
         }
     }
 }
@@ -497,6 +500,10 @@ impl Settings {
         }
         if !(1..=100).contains(&self.log_files) {
             return Err("Keep between 1 and 100 log files".into());
+        }
+        self.backup_copy_dir = self.backup_copy_dir.trim().to_string();
+        if !self.backup_copy_dir.is_empty() && !Path::new(&self.backup_copy_dir).is_absolute() {
+            return Err("Choose a whole folder path for the backup copies".into());
         }
         // signing in starts the service on its own, so it has to be allowed to outlive the window
         if self.start_at_login {
