@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, state, invoke, attempt, dialog, toast, gb, iconPicker, pickPicture, EULA_URL, actionsForLinks } from "../core.js";
+import { html, icon, el, render, actions, state, invoke, attempt, dialog, toast, gb, iconPicker, pickPicture, logo, glyph, EULA_URL, actionsForLinks } from "../core.js";
 import { enterBlocks } from "../motion.js";
 import { typeOptions, generation } from "../worldgen.js";
 
@@ -30,6 +30,8 @@ const PRESETS = [
 ];
 
 
+const PRESET_ICONS = { survival: "swords", creative: "hammer", hardcore: "skull", void: "cloud", minigames: "gamepad-2", modded: "puzzle", light: "leaf", busy: "castle" };
+
 const memoryField = (value) => {
   const max = state.system.memoryMb || 16384;
   return html`<label class="field wide"><span>Memory: <b class="mem-label">${gb(value)} GB</b></span><input type="range" name="memory" min="1024" max="${max - (max % 512)}" step="512" value="${value}"><small>This computer has ${gb(max)} GB.</small></label>`;
@@ -52,8 +54,8 @@ export function newPage(root, route = {}) {
       <div class="row" style="justify-content:flex-end"><button class="btn go" type="submit">${icon("plus")}Add server</button></div>
     </form>
     <form class="nw-create" style="display:contents" autocomplete="off">
-      <section class="card"><h2>Preset <small>Fills in the settings below. Change anything afterwards.</small></h2><div class="body"><div class="picks">${PRESETS.map(([k, l, d]) => html`<button type="button" class="pick" data-act="preset" data-k="${k}" aria-pressed="${k === preset}"><b>${l}</b><small>${d}</small></button>`)}</div></div></section>
-      <section class="card"><h2>Software</h2><div class="body"><div class="picks kinds">${TYPES.map(([k, l, d]) => html`<button type="button" class="pick" data-act="kind" data-k="${k}" aria-pressed="${k === kind}"><b>${l}</b><small>${d}</small></button>`)}</div></div></section>
+      <section class="card"><h2>Preset <small>Fills in the settings below. Change anything afterwards.</small></h2><div class="body"><div class="picks">${PRESETS.map(([k, l, d]) => html`<button type="button" class="pick" data-act="preset" data-k="${k}" aria-pressed="${k === preset}"><b>${glyph(PRESET_ICONS[k])}${l}</b><small>${d}</small></button>`)}</div></div></section>
+      <section class="card"><h2>Software</h2><div class="body"><div class="picks kinds">${TYPES.map(([k, l, d]) => html`<button type="button" class="pick" data-act="kind" data-k="${k}" aria-pressed="${k === kind}"><b>${logo(k)}${l}</b><small>${d}</small></button>`)}</div></div></section>
       <section class="card"><h2>Server</h2><div class="body form">
         <label class="field"><span>Name</span><input class="input" name="name" maxlength="40" placeholder="survival-smp" required></label>
         <div class="field"><span>Minecraft version</span><select class="input" name="version" aria-label="Minecraft version"></select><label class="check"><input type="checkbox" name="snapshots"><small>Show snapshots and pre-releases</small></label></div>

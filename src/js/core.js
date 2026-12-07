@@ -1,6 +1,7 @@
 // Shared state, backend access and small UI building blocks.
 
 import { morph, openDialog, closeDialog, dismiss, enter, pulse, trigger, flashIcon } from "./motion.js";
+import { GLYPHS } from "./glyphs.js";
 
 const tauri = window.__TAURI__;
 // these need the desktop, everything else is answered by the background service
@@ -54,6 +55,11 @@ export function html(strings, ...values) {
   return new Safe(strings.reduce((out, s, i) => out + part(values[i - 1]) + s));
 }
 export const icon = (name, cls = "") => html`<svg class="i ${cls}"><use href="#${name}"/></svg>`;
+/** A server software's own logo. Your own scripts and unknown software have no brand to show. */
+export const logo = (kind, command) => command ? icon("square-terminal", "sw")
+  : kind === "custom" ? icon("file-cog", "sw") : html`<img class="sw" src="logos/${kind}.png" alt="">`;
+// the markup is Lucide's, shipped with the app, so it is safe to leave unescaped
+export const glyph = (name) => html`<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${new Safe(GLYPHS[name][1])}</svg>`;
 
 export function el(markup) {
   const t = document.createElement("template");
@@ -333,8 +339,15 @@ const PALETTES = {
   end: { top: shades(220, 223, 160), body: shades(212, 216, 152), depth: 0 },
   ocean: { top: shades(60, 110, 210), body: shades(42, 84, 176), depth: 5 },
   wood: { top: shades(176, 140, 86), body: shades(112, 86, 52), depth: 3 },
+  cherry: { top: shades(232, 160, 188), body: shades(134, 96, 67), depth: 4 },
+  mushroom: { top: shades(122, 108, 122), body: shades(134, 96, 67), depth: 4 },
+  lava: { top: shades(226, 110, 28), body: shades(206, 82, 18), depth: 0 },
+  deepslate: { top: shades(78, 78, 84), body: shades(68, 68, 74), depth: 0 },
+  gold: { top: shades(236, 196, 66), body: shades(224, 180, 52), depth: 0 },
+  emerald: { top: shades(52, 188, 108), body: shades(40, 168, 92), depth: 0 },
+  diamond: { top: shades(98, 208, 206), body: shades(80, 190, 190), depth: 0 },
 };
-export const ICONS = Object.keys(PALETTES);
+export const ICONS = [...Object.keys(PALETTES), ...Object.keys(GLYPHS).map((n) => `i-${n}`)];
 
 /* ---------- pictures chosen for a server: a file, or the server's own icon ---------- */
 
@@ -448,11 +461,36 @@ export function pickPicture() {
 /** The row of icons to choose from. Picking `file` or `server` is handled by the page. */
 export function iconPicker(selected, { sid = "", server = true, fileName = "" } = {}) {
   const extra = (name, label, glyph) => html`<button type="button" data-act="icon" data-icon-name="${name}" aria-pressed="${selected === name}" aria-label="${label}" data-tip="${label}">${sid && selected === name ? html`<canvas data-icon="${name}" data-sid="${sid}"></canvas>` : html`<span class="blank">${icon(glyph)}</span>`}</button>`;
-  return html`<div class="iconpick">${ICONS.map((i) => html`<button type="button" data-act="icon" data-icon-name="${i}" aria-pressed="${i === selected}" aria-label="${i}"><canvas data-icon="${i}"></canvas></button>`)}
+  return html`<div class="iconpick">${ICONS.map((i) => { const label = i.replace(/^i-|-2$/g, "").replaceAll("-", " "); return html`<button type="button" data-act="icon" data-icon-name="${i}" aria-pressed="${i === selected}" aria-label="${label}" data-tip="${label}"><canvas data-icon="${i}"></canvas></button>`; })}
     <i class="sep" aria-hidden="true"></i>${extra("file", fileName ? `Local file: ${fileName}` : "Local file", "upload")}${server ? extra("server", "Minecraft server icon (server-icon.png)", "box") : ""}</div>`;
 }
 
+const pictures = new Map();
+
+/** A Lucide glyph in white on a flat tile. */
+function paintGlyph(c, name) {
+  const [hue, body] = GLYPHS[name];
+  let img = pictures.get(name);
+  if (!img) {
+    img = new Image();
+    img.src = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`);
+    pictures.set(name, img);
+  }
+  const draw = () => {
+    // the canvas may have been given another picture while this one loaded
+    if (c.dataset.icon !== `i-${name}`) return;
+    c.width = c.height = 128;
+    const x = c.getContext("2d");
+    x.fillStyle = `oklch(0.52 0.11 ${hue})`;
+    x.fillRect(0, 0, 128, 128);
+    x.drawImage(img, 24, 24, 80, 80);
+  };
+  if (img.complete) draw();
+  else img.addEventListener("load", draw, { once: true });
+}
+
 function paintBuiltin(c, name) {
+  if (name.startsWith("i-") && Object.hasOwn(GLYPHS, name.slice(2))) return paintGlyph(c, name.slice(2));
   const p = PALETTES[name] || PALETTES.grass;
   const r = rng(name);
   c.width = c.height = 16;

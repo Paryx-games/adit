@@ -1,5 +1,5 @@
 import { motdEditor } from "../motd.js";
-import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, ask, modal, dialog, toast, gb, iconPicker, pickPicture, refreshIcon, banners, bannerActions, powerActions } from "../core.js";
+import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, ask, modal, dialog, toast, gb, iconPicker, pickPicture, refreshIcon, banners, bannerActions, powerActions, logo } from "../core.js";
 
 // settings shown with friendly controls; anything else is in the full list below
 const FIELDS = [
@@ -110,7 +110,7 @@ export function optionsPage(root, id) {
       <section class="card"><h2>All properties <button class="btn sm" data-act="toggleAll">Show</button></h2><div class="body ob-all" hidden></div></section>
       <div style="display:none"></div>
 
-      ${s.kind !== "custom" ? html`<section class="card"><h2>Software <small>${s.kindLabel} ${s.mcVersion}${s.build ? ` · build ${s.build}` : ""}</small></h2><div class="body">
+      ${s.kind !== "custom" ? html`<section class="card"><h2>Software <small>${logo(s.kind)}${s.kindLabel} ${s.mcVersion}${s.build ? ` · build ${s.build}` : ""}</small></h2><div class="body">
         <p class="muted" style="margin-bottom:10px">Changing version backs the server up first. Going back to an older version can corrupt a world.</p>
         <div class="row"><select class="input ob-version" style="width:220px" aria-label="Version"><option>Loading versions...</option></select>
         <button class="btn" data-act="version" disabled>${icon("download")}Install version</button></div></div></section>` : ""}

@@ -148,6 +148,12 @@ input[type="checkbox"] { accent-color: var(--brand); width: 16px; height: 16px; 
 .pick { text-align: left; padding: 14px; border-radius: 14px; border: 1px solid var(--s5); background: var(--s1); }
 .pick b { display: block; color: var(--contrast); }
 .pick small { color: var(--muted); display: block; line-height: 1.4; margin-top: 2px; }
+.pick b { display: flex; align-items: center; gap: 8px; }
+.pick b .i { width: 18px; height: 18px; flex: none; color: var(--muted); }
+/* software logos sit inline with the name of the software */
+.sw { width: 16px; height: 16px; flex: none; border-radius: 3px; object-fit: contain; vertical-align: -3px; }
+.pick b .sw { width: 20px; height: 20px; }
+:not(.chip, b) > .sw { margin-right: 6px; }
 .pick[aria-pressed="true"] { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 12%, var(--s1)); }
 .iconpick { display: flex; gap: 2px; flex-wrap: wrap; align-items: center; }
 .iconpick button { padding: 4px; border-radius: 12px; border: 2px solid transparent; }
@@ -366,7 +372,7 @@ fieldset.field > legend { font-weight: 600; color: var(--contrast); font-size: 1
 .set-sec[hidden] { display: none; }
 @media (max-width: 760px) { .set-layout { grid-template-columns: 1fr; } .set-nav { position: static; grid-auto-flow: column; overflow-x: auto; } }
 
-canvas[data-icon="file"], canvas[data-icon="server"] { image-rendering: auto; }
+canvas[data-icon="file"], canvas[data-icon="server"], canvas[data-icon^="i-"] { image-rendering: auto; }
 
 /* a card that is only a heading still has room below it, and a button after text is not touching it */
 .card > h2:last-child { padding-bottom: 16px; }
