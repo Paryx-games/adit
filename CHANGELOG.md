@@ -6,6 +6,7 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
 ## Unreleased
 
 ### Added
+- Old automatic backups can be pruned every so many hours, by count and by age (for example older than 14 days), with a Prune now button. The newest automatic backup always stays.
 - Backups can be timed closely: any interval from 5 minutes, only on chosen weekdays, only inside a window of hours (including through midnight), only while players are online or only while nobody is, skipped when nothing has changed, and optionally also after a clean stop. Older hourly settings keep working.
 - Dropdowns stay open after a choice is clicked, so several can be tried. Enter, Escape or a click outside closes them.
 - Each online player shows where they connected from: this computer, the local network, a playit tunnel or a direct address.
@@ -107,6 +108,7 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
   service starts (this sends the domain to Cloudflare's public DNS), so the guide reflects what is really there.
 
 ### Fixed
+- Progress bars start empty and fill up, instead of starting full and dropping.
 - Some pages could be scrolled sideways far past their content.
 - The message of the day did not ask to be saved when changed, and its server icon preview failed to load.
 - Overshooting and spinning animations (the gamemode icon pop, larger hover scales) are now small and plain.

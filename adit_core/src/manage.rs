@@ -692,6 +692,13 @@ pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
             } else {
                 v.every_mins.clamp(5, 60 * 24 * 30)
             };
+            v.prune_hours = v.prune_hours.min(24 * 30);
+            v.max_age_days = v.max_age_days.min(3650);
+            v.last_prune = if s.backups.prune_hours == 0 {
+                now_ms()
+            } else {
+                s.backups.last_prune
+            };
             v.days.retain(|d| *d < 7);
             v.days.sort_unstable();
             v.days.dedup();

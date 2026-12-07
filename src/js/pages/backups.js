@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, server, invoke, attempt, confirm, modal, bytes, when, banners, bannerActions } from "../core.js";
+import { html, icon, el, render, actions, server, invoke, attempt, confirm, modal, bytes, when, toast, banners, bannerActions } from "../core.js";
 
 const KIND = { manual: "Manual", auto: "Automatic", safety: "Safety copy" };
 const UNITS = [["minutes", 1], ["hours", 60], ["days", 1440]];
@@ -25,6 +25,10 @@ export function backupsPage(root, id) {
       <div class="setting wide"><div><b>Also after the server stops</b><small>Only after a clean stop.</small></div><label class="switch"><input type="checkbox" name="onStop" aria-label="Also after the server stops" ${plan.onStop ? "checked" : ""}><i></i></label></div>
       <label class="field"><span>Automatic backups kept</span><input class="input" name="keep" type="number" min="1" max="100" value="${plan.keep}"></label>
       <label class="field"><span>What to save</span><select class="input" name="scope"><option value="full" ${plan.scope === "full" ? "selected" : ""}>Whole server</option><option value="world" ${plan.scope === "world" ? "selected" : ""}>Worlds only</option></select></label>
+      <div class="setting wide"><div><b>Prune old automatic backups</b><small>Removes extras on a timer, not only when a new backup is made. The newest always stays.</small></div><label class="switch"><input type="checkbox" name="prune" aria-label="Prune old automatic backups" ${plan.pruneHours ? "checked" : ""}><i></i></label></div>
+      <div class="field" data-prune><span>Prune every (hours)</span><input class="input" name="pruneHours" type="number" min="1" max="720" value="${plan.pruneHours || 24}"></div>
+      <div class="field" data-prune><span>Remove older than (days, 0 for never)</span><input class="input" name="maxAge" type="number" min="0" max="3650" value="${plan.maxAgeDays}"></div>
+      <div class="row wide" data-prune><button class="btn sm" data-act="pruneNow">${icon("trash")}Prune now</button></div>
     </div></section>
     <section class="card"><ul class="rows bv-list"></ul></section>
   </div>`);
@@ -65,6 +69,7 @@ export function backupsPage(root, id) {
     const on = q('[name="auto"]').checked;
     page.querySelectorAll("[data-more]").forEach((x) => { x.hidden = !on; });
     q("[data-window]").hidden = !on || !q('[name="windowed"]').checked;
+    page.querySelectorAll("[data-prune]").forEach((x) => { x.hidden = !q('[name="prune"]').checked; });
   }
   layout();
   page.addEventListener("change", (e) => {
@@ -79,12 +84,20 @@ export function backupsPage(root, id) {
       days: days.length === 7 || !days.length ? [] : days,
       from: windowed ? v("from").value : "", to: windowed ? v("to").value : "",
       players: v("players").value, onlyChanged: v("changed").checked, onStop: v("onStop").checked,
+      pruneHours: v("prune").checked ? Math.max(1, +v("pruneHours").value || 24) : 0, maxAgeDays: Math.max(0, +v("maxAge").value || 0), lastPrune: 0,
     };
     attempt(() => invoke("update_server", { id, patch: { backups: next } }), "Backup schedule saved");
   });
 
   actions(page, {
     ...bannerActions,
+    pruneNow: async () => {
+      try {
+        const n = await invoke("backups_prune", { id });
+        toast(n ? `Removed ${n} old backup${n === 1 ? "" : "s"}` : "Nothing to prune");
+        if (n) load();
+      } catch (e) { toast(String(e), true); }
+    },
     create: async () => {
       const req = await modal({
         title: "Create backup",

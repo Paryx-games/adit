@@ -315,6 +315,39 @@ fn prune(dir: &Path, list: &mut Vec<Backup>, kind: &str, keep: usize) {
     });
 }
 
+/// The automatic backups to remove: those beyond `keep` and those older than `max_age_days`.
+/// The newest one always stays. `list` is newest first.
+fn expired(list: &[Backup], keep: u32, max_age_days: u32, now: i64) -> Vec<String> {
+    let limit = i64::from(max_age_days) * 86_400_000;
+    list.iter()
+        .filter(|b| b.kind == "auto")
+        .enumerate()
+        .filter(|(n, b)| {
+            *n > 0 && (*n >= keep.max(1) as usize || (limit > 0 && now - b.created > limit))
+        })
+        .map(|(_, b)| b.id.clone())
+        .collect()
+}
+
+/// Removes automatic backups that are too many or too old, returning how many went.
+pub fn prune_now(core: &Core, id: &str) -> R<usize> {
+    let plan = core.server(id)?.backups;
+    let dir = core.backups_dir(id);
+    let mut all = list_in(&dir)?;
+    let gone = expired(&all, plan.keep, plan.max_age_days, now_ms());
+    all.retain(|b| {
+        if !gone.contains(&b.id) {
+            return true;
+        }
+        std::fs::remove_file(dir.join(&b.file)).is_err()
+    });
+    save(&dir, &all)?;
+    if !gone.is_empty() {
+        core.log(id, "you", format!("Pruned {} old backups", gone.len()));
+    }
+    Ok(gone.len())
+}
+
 fn find(core: &Core, id: &str, bid: &str) -> R<(PathBuf, Backup)> {
     let dir = core.backups_dir(id);
     let backup = list_in(&dir)?
@@ -431,6 +464,13 @@ pub async fn scheduler(core: Arc<Core>) {
         sleep(Duration::from_secs(30)).await;
         for server in core.servers() {
             let plan = &server.backups;
+            let prune_every = i64::from(plan.prune_hours) * 3_600_000;
+            if prune_every > 0 && now_ms() - plan.last_prune >= prune_every {
+                let _ = core.edit_server(&server.id, |s| s.backups.last_prune = now_ms());
+                if let Err(e) = prune_now(&core, &server.id) {
+                    core.log(&server.id, "err", format!("Pruning backups failed: {e}"));
+                }
+            }
             let every = i64::from(plan.every()) * 60_000;
             let due = every > 0 && now_ms() - plan.last_auto >= every;
             if !due || !server.installed || !has_content(&server) {
@@ -506,6 +546,32 @@ mod tests {
             .with_ymd_and_hms(2026, 6, day, h, m, 0)
             .earliest()
             .unwrap()
+    }
+
+    #[test]
+    fn pruning_keeps_the_newest_and_drops_the_old() {
+        let mk = |n: i64, kind: &str, days: i64| Backup {
+            id: format!("b{n}"),
+            file: String::new(),
+            name: String::new(),
+            created: 1_000_000_000_000 - days * 86_400_000,
+            size: 0,
+            scope: "full".into(),
+            kind: kind.into(),
+        };
+        let list = vec![
+            mk(0, "auto", 0),
+            mk(1, "manual", 1),
+            mk(2, "auto", 2),
+            mk(3, "auto", 9),
+            mk(4, "auto", 20),
+        ];
+        let now = 1_000_000_000_000;
+        assert_eq!(expired(&list, 10, 0, now), Vec::<String>::new());
+        assert_eq!(expired(&list, 2, 0, now), vec!["b3", "b4"]);
+        assert_eq!(expired(&list, 10, 7, now), vec!["b3", "b4"]);
+        // the newest automatic backup is never pruned, even when it is old
+        assert_eq!(expired(&list[4..], 1, 1, now), Vec::<String>::new());
     }
 
     #[test]

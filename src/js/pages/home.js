@@ -18,7 +18,7 @@ export function home(root) {
     const mem = live.reduce((a, s) => a + (s.last?.mem || 0), 0);
     const cpu = live.reduce((a, s) => a + (s.last?.cpu || 0), 0);
     const total = state.system.memoryMb || 1;
-    const card = (label, ic, c, value, ratio) => html`<div class="card stat" style="--c:var(${c})"><div class="top"><span class="ic">${icon(ic)}</span>${label}</div><strong>${value}</strong><div class="track"><i style="width:${Math.min(100, ratio * 100)}%"></i></div></div>`;
+    const card = (label, ic, c, value, ratio) => html`<div class="card stat" style="--c:var(${c})"><div class="top"><span class="ic">${icon(ic)}</span>${label}</div><strong>${value}</strong><div class="track"><i style="--p:${Math.min(1, Math.max(0, ratio))}"></i></div></div>`;
     render(q(".hm-stats"), html`
       ${card("Running", "pulse", "--brand", html`${live.length} <small>/ ${state.servers.length}</small>`, state.servers.length ? live.length / state.servers.length : 0)}
       ${card("Players online", "users", "--orange", players, players / 20)}

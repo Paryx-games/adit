@@ -120,6 +120,11 @@ pub struct BackupPlan {
     pub only_changed: bool,
     /// Also back up after the server stops cleanly.
     pub on_stop: bool,
+    /// Hours between prunes of old automatic backups. 0 prunes only when a backup is made.
+    pub prune_hours: u32,
+    /// Automatic backups older than this many days are pruned. 0 keeps them for any age.
+    pub max_age_days: u32,
+    pub last_prune: i64,
 }
 
 impl BackupPlan {
@@ -152,6 +157,9 @@ impl Default for BackupPlan {
             players: "any".into(),
             only_changed: false,
             on_stop: false,
+            prune_hours: 0,
+            max_age_days: 0,
+            last_prune: 0,
         }
     }
 }

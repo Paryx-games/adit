@@ -47,7 +47,7 @@ export function overview(root, id) {
       const card = q(`[data-stat="${k}"]`);
       const strong = card.querySelector("strong"), markup = String(value);
       if (strong.innerHTML !== markup) strong.innerHTML = markup;
-      card.querySelector(".track i").style.width = `${Math.min(100, Math.max(0, ratio * 100))}%`;
+      card.querySelector(".track i").style.setProperty("--p", Math.min(1, Math.max(0, ratio)));
     };
     set("players", html`${s.players.length} <small>/ ${s.maxPlayers}</small>`, s.players.length / s.maxPlayers);
     set("tps", s.tpsNote ? html`N/A <small>not available</small>` : m?.tps != null ? html`${m.tps.toFixed(1)} <small>${m.mspt != null ? `${m.mspt.toFixed(1)} ms/tick` : ""}</small>` : html`–`, s.tpsNote ? 0 : (m?.tps ?? 0) / 20);

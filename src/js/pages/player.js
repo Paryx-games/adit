@@ -57,7 +57,7 @@ export function playerPage(root, id, name) {
   const online = () => server(id).players.some((p) => p.name === name);
   const live = () => detail?.source === "live" && online();
 
-  const meter = (kind, label, value, max, text) => html`<div class="vital" data-mk="${kind}"><div class="row"><b class="grow">${label}</b><span>${text}</span></div><div class="track ${kind}"><i style="width:${Math.max(0, Math.min(100, (value / max) * 100))}%"></i></div></div>`;
+  const meter = (kind, label, value, max, text) => html`<div class="vital" data-mk="${kind}"><div class="row"><b class="grow">${label}</b><span>${text}</span></div><div class="track ${kind}"><i style="--p:${Math.max(0, Math.min(1, value / max))}"></i></div></div>`;
 
   function slot(list, n, ender, label, selected) {
     const it = list.find((i) => i.slot === n);

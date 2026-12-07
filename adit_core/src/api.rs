@@ -433,6 +433,11 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
             core.server(&id)?;
             out(backups::delete(core, &id, &a.get::<String>("backup")?))
         }
+        "backups_prune" => {
+            let id = id()?;
+            core.server(&id)?;
+            out(backups::prune_now(core, &id))
+        }
         "reveal_target" => {
             let target = reveal_target(
                 core,

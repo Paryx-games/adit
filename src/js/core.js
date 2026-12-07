@@ -629,7 +629,7 @@ export function banners(s) {
   if (s.task) {
     const p = s.task.progress;
     out.push(html`<div class="banner progress" data-mk="banner-task">${icon("download")}<div class="grow"><b>${s.task.label}${p != null ? ` ${Math.round(p * 100)}%` : ""}</b>
-      <div class="track ${p == null ? "indet" : ""}" role="progressbar" aria-label="${s.task.label}" aria-valuemin="0" aria-valuemax="100" ${p != null ? html`aria-valuenow="${Math.round(p * 100)}"` : ""}><i style="width:${p != null ? p * 100 : 35}%"></i></div></div></div>`);
+      <div class="track ${p == null ? "indet" : ""}" role="progressbar" aria-label="${s.task.label}" aria-valuemin="0" aria-valuemax="100" ${p != null ? html`aria-valuenow="${Math.round(p * 100)}"` : ""}><i style="--p:${p != null ? p : 0.35}"></i></div></div></div>`);
   }
   if (s.error)
     out.push(html`<div class="banner error" data-mk="banner-error" role="alert">${icon("alert")}<div class="grow selectable">${s.error}</div>
