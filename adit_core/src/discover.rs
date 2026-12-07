@@ -8,7 +8,6 @@ use crate::worlds;
 use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
-use sha1::{Digest, Sha1};
 use std::collections::HashSet;
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
@@ -249,11 +248,7 @@ fn measure(dir: &Path) -> (u64, u32) {
 }
 
 fn hash(path: &Path) -> String {
-    let mut h = Sha1::new();
-    match std::fs::File::open(path).and_then(|mut f| std::io::copy(&mut f, &mut h)) {
-        Ok(_) => crate::download::hex(&h.finalize()),
-        Err(_) => String::new(),
-    }
+    crate::download::sha1_file(path).map_or_else(|_| String::new(), |(sha1, _)| sha1)
 }
 
 fn relative(root: &Path, path: &Path) -> String {
