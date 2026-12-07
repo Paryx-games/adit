@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- Adit lives in the tray. Closing the window leaves running servers going, and starting with Windows opens
+  no window.
+- The computer stays awake while a server runs.
+- Alerts for crashes, failed schedules and backups, and a changed playit address.
+- A server that fails says why in plain words and offers a fix: more memory, another Java or port, a
+  missing mod, turning a broken file off, or accepting the EULA.
+- New backups can also be copied to a second folder, such as one that syncs online.
+- Duplicate a server.
+- Installing content shows what comes with it. Adit warns about missing dependencies and before risky
+  changes, such as removing something another mod needs or changing the Minecraft version.
+- Create a server from a modpack on Modrinth or from a `.mrpack` file.
+- Let Bedrock players join Paper, Purpur, Fabric and NeoForge servers with one switch.
+
 ## v0.2.0
 
 - Add a server Adit does not manage: give it a script (`.bat`, `.cmd`, `.ps1`, `.sh`) or a command and a
