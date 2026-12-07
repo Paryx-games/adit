@@ -7,7 +7,7 @@
   public access, the file browser, crash recovery and start with the service. Adit never changes or deletes
   its files.
 - The folder the script changes into is found, so the port and files are the server's own. A playit program
-  kept there can be run with the server.
+  kept there, or one you point to, can be run with the server.
 
 ## v0.1.0
 

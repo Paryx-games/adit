@@ -115,7 +115,7 @@ pub struct View {
     pub tps_note: Option<String>,
     /// Why tick time can never be read.
     pub mspt_note: Option<String>,
-    /// The playit program found with a command server.
+    /// Where the playit program for a command server is, if one is known.
     pub playit_exe: Option<String>,
 }
 
@@ -288,9 +288,7 @@ impl Core {
         let port = props::port(&game);
         let max_players = props::max_players(&game);
         let eula = props::eula_accepted(&game);
-        let playit_exe = server
-            .playit_exe()
-            .and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()));
+        let playit_exe = server.playit_exe().map(|p| p.display().to_string());
         let kind_label = if server.external() {
             "Available locally"
         } else {

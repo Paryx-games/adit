@@ -369,6 +369,9 @@ pub struct Server {
     /// Run the playit program kept beside a command server whenever that server runs.
     #[serde(default)]
     pub run_playit: bool,
+    /// Where that program is, when it was pointed out rather than found.
+    #[serde(default)]
+    pub playit_path: String,
 }
 
 impl Server {
@@ -400,10 +403,14 @@ impl Server {
             .unwrap_or_else(|| self.dir.clone())
     }
 
-    /// The playit program someone keeps with their command server, if there is one.
+    /// The playit program for a command server: the one pointed out, or else one kept with it.
     pub fn playit_exe(&self) -> Option<PathBuf> {
         if !self.external() {
             return None;
+        }
+        let chosen = PathBuf::from(&self.playit_path);
+        if chosen.is_file() {
+            return Some(chosen);
         }
         [self.game_dir(), self.dir.clone()].iter().find_map(|dir| {
             let mut found: Vec<PathBuf> = std::fs::read_dir(dir)

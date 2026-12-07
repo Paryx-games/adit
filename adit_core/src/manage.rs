@@ -314,6 +314,7 @@ pub async fn create(core: &Arc<Core>, req: NewServer) -> R<String> {
         command: String::new(),
         stop_command: String::new(),
         run_playit: false,
+        playit_path: String::new(),
         imported: false,
         origin: None,
         public: Default::default(),
@@ -597,6 +598,7 @@ pub async fn import(core: &Arc<Core>, req: Import) -> R<String> {
         command: String::new(),
         stop_command: String::new(),
         run_playit: false,
+        playit_path: String::new(),
         imported: true,
         public: Default::default(),
         motd_rotation: Default::default(),
@@ -675,6 +677,7 @@ pub struct Patch {
     pub command: Option<String>,
     pub stop_command: Option<String>,
     pub run_playit: Option<bool>,
+    pub playit_path: Option<String>,
     pub jar: Option<String>,
     pub backups: Option<BackupPlan>,
     pub sync: Option<SyncPlan>,
@@ -689,6 +692,12 @@ pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
         crate::java::probe(Path::new(path)).ok_or("That file is not a working Java executable")?;
     }
     let recovery = p.recovery.clone().map(Recovery::checked).transpose()?;
+    if let Some(path) = p.playit_path.as_deref().filter(|p| !p.is_empty()) {
+        let exe = Path::new(path);
+        if !exe.is_absolute() || !exe.is_file() || !path.to_ascii_lowercase().ends_with(".exe") {
+            return Err("Pick the playit program".into());
+        }
+    }
     let p = Patch {
         public: p
             .public
@@ -839,6 +848,9 @@ pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
             }
             if let Some(v) = p.run_playit {
                 s.run_playit = v;
+            }
+            if let Some(v) = p.playit_path.clone() {
+                s.playit_path = v;
             }
         }
         if let Some(mut v) = p.backups {
@@ -1052,8 +1064,18 @@ mod tests {
 
         let view = core.view(core.server(&id).unwrap());
         assert_eq!(view.port, 25599);
-        assert_eq!(view.playit_exe.as_deref(), Some("playit-windows.exe"));
+        assert!(view
+            .playit_exe
+            .is_some_and(|p| p.ends_with("playit-windows.exe")));
         assert_eq!(view.kind_label, "Available locally");
+
+        // one pointed out elsewhere is used instead of the one found
+        let other = tmp.path().join("agent.exe");
+        std::fs::write(&other, "").unwrap();
+        let patch = |path: &str| serde_json::from_value(serde_json::json!({ "playitPath": path }));
+        assert!(update(&core, &id, patch("nowhere.exe").unwrap()).is_err());
+        update(&core, &id, patch(&other.display().to_string()).unwrap()).unwrap();
+        assert_eq!(core.server(&id).unwrap().playit_exe(), Some(other));
 
         crate::runtime::start(&core, &id).await.unwrap();
         let wait = |what: fn(&mut crate::core::Live) -> bool| {
