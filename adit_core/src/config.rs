@@ -106,6 +106,36 @@ pub struct BackupPlan {
     /// "full" or "world"
     pub scope: String,
     pub last_auto: i64,
+    /// Minutes between automatic backups. When 0, `interval_hours` is used, as older settings do.
+    pub every_mins: u32,
+    /// Weekdays automatic backups may run on, 0 is Monday. Empty means every day.
+    pub days: Vec<u8>,
+    /// Local `HH:MM` window automatic backups stay inside. Both empty means all day, and a window
+    /// whose start is later than its end runs through midnight.
+    pub from: String,
+    pub to: String,
+    /// "any", "online" (only while someone is playing) or "empty" (only while nobody is).
+    pub players: String,
+    /// Skip a backup when no file has changed since the last one.
+    pub only_changed: bool,
+    /// Also back up after the server stops cleanly.
+    pub on_stop: bool,
+}
+
+impl BackupPlan {
+    /// The minutes between automatic backups, 0 when they are off.
+    pub fn every(&self) -> u32 {
+        if self.every_mins > 0 {
+            self.every_mins
+        } else {
+            self.interval_hours.saturating_mul(60)
+        }
+    }
+
+    /// Whether any automatic backup can happen at all.
+    pub fn automatic(&self) -> bool {
+        self.every() > 0 || self.on_stop
+    }
 }
 
 impl Default for BackupPlan {
@@ -115,6 +145,13 @@ impl Default for BackupPlan {
             keep: 5,
             scope: "full".into(),
             last_auto: 0,
+            every_mins: 0,
+            days: Vec::new(),
+            from: String::new(),
+            to: String::new(),
+            players: "any".into(),
+            only_changed: false,
+            on_stop: false,
         }
     }
 }

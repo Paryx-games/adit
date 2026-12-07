@@ -370,27 +370,91 @@ pub fn path(core: &Core, id: &str, bid: &str) -> R<PathBuf> {
     Ok(dir.join(backup.file))
 }
 
+/// Whether the clock, the weekday and the players allow an automatic backup right now.
+pub fn allowed(
+    plan: &crate::config::BackupPlan,
+    now: chrono::DateTime<chrono::Local>,
+    players: u32,
+) -> bool {
+    use chrono::{Datelike, Timelike};
+    if !plan.days.is_empty() {
+        let today = now.weekday().num_days_from_monday() as u8;
+        if !plan.days.contains(&today) {
+            return false;
+        }
+    }
+    if let (Some(from), Some(to)) = (
+        crate::schedule::parse_time(&plan.from),
+        crate::schedule::parse_time(&plan.to),
+    ) {
+        let t = now.time().with_nanosecond(0).unwrap_or(now.time());
+        let inside = if from < to {
+            t >= from && t < to
+        } else {
+            t >= from || t < to
+        };
+        if !inside {
+            return false;
+        }
+    }
+    match plan.players.as_str() {
+        "online" => players > 0,
+        "empty" => players == 0,
+        _ => true,
+    }
+}
+
+/// Whether any file in the server folder is newer than `since`, ignoring Adit's own copies.
+pub fn changed_since(dir: &Path, since: i64) -> bool {
+    fn walk(dir: &Path, since: std::time::SystemTime) -> bool {
+        let Ok(read) = std::fs::read_dir(dir) else {
+            return false;
+        };
+        for entry in read.flatten() {
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.is_dir() {
+                if walk(&entry.path(), since) {
+                    return true;
+                }
+            } else if meta.modified().is_ok_and(|m| m > since) {
+                return true;
+            }
+        }
+        false
+    }
+    let since = std::time::UNIX_EPOCH + Duration::from_millis(since.max(0) as u64);
+    walk(dir, since)
+}
+
 pub async fn scheduler(core: Arc<Core>) {
     loop {
         sleep(Duration::from_secs(30)).await;
         for server in core.servers() {
             let plan = &server.backups;
-            let due = plan.interval_hours > 0
-                && now_ms() - plan.last_auto >= plan.interval_hours as i64 * 3_600_000;
+            let every = i64::from(plan.every()) * 60_000;
+            let due = every > 0 && now_ms() - plan.last_auto >= every;
             if !due || !server.installed || !has_content(&server) {
                 continue;
             }
-            let ready = core.live(&server.id, |l| {
-                l.task.is_none() && matches!(l.status, Status::Running | Status::Stopped)
+            let (ready, players) = core.live(&server.id, |l| {
+                (
+                    l.task.is_none() && matches!(l.status, Status::Running | Status::Stopped),
+                    l.players.len() as u32,
+                )
             });
-            if !ready {
+            // not yet the right time: stay due, so it runs as soon as it is allowed
+            if !ready || !allowed(plan, chrono::Local::now(), players) {
                 continue;
             }
             // recorded first so a failing backup retries next interval, not every 30 seconds
+            let previous = plan.last_auto;
             if core
                 .edit_server(&server.id, |s| s.backups.last_auto = now_ms())
                 .is_err()
             {
+                continue;
+            }
+            if plan.only_changed && previous > 0 && !changed_since(&server.dir, previous) {
                 continue;
             }
             if let Err(e) = create(&core, &server.id, "Automatic backup", &plan.scope, "auto").await
@@ -405,6 +469,22 @@ pub async fn scheduler(core: Arc<Core>) {
     }
 }
 
+/// A backup taken after a clean stop, when the plan asks for one.
+pub fn after_stop(core: &Arc<Core>, id: &str) {
+    let Ok(server) = core.server(id) else { return };
+    if !server.backups.on_stop || !has_content(&server) {
+        return;
+    }
+    let (core, id, scope) = (core.clone(), id.to_string(), server.backups.scope);
+    tokio::spawn(async move {
+        // the stop is still being finished, so let it settle first
+        sleep(Duration::from_secs(2)).await;
+        if let Err(e) = create(&core, &id, "Backup after stop", &scope, "auto").await {
+            core.log(&id, "err", format!("Backup after stop failed: {e}"));
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -413,6 +493,93 @@ mod tests {
         let p = root.join(rel);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, text).unwrap();
+    }
+
+    fn plan() -> crate::config::BackupPlan {
+        crate::config::BackupPlan::default()
+    }
+
+    fn at(day: u32, h: u32, m: u32) -> chrono::DateTime<chrono::Local> {
+        use chrono::TimeZone;
+        // 2026-06-01 is a Monday
+        chrono::Local
+            .with_ymd_and_hms(2026, 6, day, h, m, 0)
+            .earliest()
+            .unwrap()
+    }
+
+    #[test]
+    fn weekdays_limit_when_a_backup_may_run() {
+        let p = crate::config::BackupPlan {
+            days: vec![0, 2],
+            ..plan()
+        };
+        assert!(allowed(&p, at(1, 12, 0), 0));
+        assert!(!allowed(&p, at(2, 12, 0), 0));
+        assert!(allowed(&p, at(3, 12, 0), 0));
+    }
+
+    #[test]
+    fn a_window_can_run_through_midnight() {
+        let p = crate::config::BackupPlan {
+            from: "22:00".into(),
+            to: "06:00".into(),
+            ..plan()
+        };
+        assert!(allowed(&p, at(1, 23, 30), 0));
+        assert!(allowed(&p, at(2, 5, 59), 0));
+        assert!(!allowed(&p, at(2, 6, 0), 0));
+        assert!(!allowed(&p, at(2, 12, 0), 0));
+        let day = crate::config::BackupPlan {
+            from: "09:00".into(),
+            to: "17:00".into(),
+            ..plan()
+        };
+        assert!(allowed(&day, at(1, 9, 0), 0));
+        assert!(!allowed(&day, at(1, 17, 0), 0));
+    }
+
+    #[test]
+    fn player_rules_follow_who_is_online() {
+        let online = crate::config::BackupPlan {
+            players: "online".into(),
+            ..plan()
+        };
+        let empty = crate::config::BackupPlan {
+            players: "empty".into(),
+            ..plan()
+        };
+        assert!(!allowed(&online, at(1, 12, 0), 0) && allowed(&online, at(1, 12, 0), 2));
+        assert!(allowed(&empty, at(1, 12, 0), 0) && !allowed(&empty, at(1, 12, 0), 1));
+    }
+
+    #[test]
+    fn old_hourly_plans_still_work() {
+        let p = crate::config::BackupPlan {
+            interval_hours: 3,
+            ..plan()
+        };
+        assert_eq!(p.every(), 180);
+        let p = crate::config::BackupPlan {
+            interval_hours: 3,
+            every_mins: 45,
+            ..plan()
+        };
+        assert_eq!(p.every(), 45);
+        assert!(!plan().automatic());
+        assert!(crate::config::BackupPlan {
+            on_stop: true,
+            ..plan()
+        }
+        .automatic());
+    }
+
+    #[test]
+    fn changes_are_found_by_modification_time() {
+        let d = tempfile::tempdir().unwrap();
+        write(d.path(), "world/level.dat", "x");
+        assert!(changed_since(d.path(), 0));
+        assert!(!changed_since(d.path(), now_ms() + 60_000));
     }
 
     #[test]

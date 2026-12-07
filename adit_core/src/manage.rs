@@ -687,13 +687,35 @@ pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
         if let Some(mut v) = p.backups {
             v.keep = v.keep.clamp(1, 100);
             v.interval_hours = v.interval_hours.min(24 * 30);
+            v.every_mins = if v.every_mins == 0 {
+                0
+            } else {
+                v.every_mins.clamp(5, 60 * 24 * 30)
+            };
+            v.days.retain(|d| *d < 7);
+            v.days.sort_unstable();
+            v.days.dedup();
+            if v.days.len() == 7 {
+                v.days.clear();
+            }
+            let window = (
+                crate::schedule::parse_time(&v.from),
+                crate::schedule::parse_time(&v.to),
+            );
+            if window.0.is_none() || window.1.is_none() || window.0 == window.1 {
+                v.from.clear();
+                v.to.clear();
+            }
+            if !["online", "empty"].contains(&v.players.as_str()) {
+                v.players = "any".into();
+            }
             v.scope = if v.scope == "world" {
                 "world".into()
             } else {
                 "full".into()
             };
             // a newly enabled schedule waits one interval before its first run
-            v.last_auto = if s.backups.interval_hours == 0 {
+            v.last_auto = if s.backups.every() == 0 {
                 now_ms()
             } else {
                 s.backups.last_auto

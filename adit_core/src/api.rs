@@ -494,7 +494,7 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
             // schedules and automatic backups only happen while the service runs
             let planned = servers
                 .iter()
-                .any(|s| s.backups.interval_hours > 0 || s.schedules.iter().any(|x| x.enabled));
+                .any(|s| s.backups.automatic() || s.schedules.iter().any(|x| x.enabled));
             let running = core.running().len();
             out(Ok(json!({
                 "active": core.active(),

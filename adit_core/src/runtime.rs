@@ -385,6 +385,7 @@ fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
     }
     if !failed {
         crate::sync::push_after_stop(core, id);
+        crate::backups::after_stop(core, id);
     }
     core.players_changed(id);
     core.changed();

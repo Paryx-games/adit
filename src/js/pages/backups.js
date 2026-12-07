@@ -1,17 +1,28 @@
 import { html, icon, el, render, actions, server, invoke, attempt, confirm, modal, bytes, when, banners, bannerActions } from "../core.js";
 
 const KIND = { manual: "Manual", auto: "Automatic", safety: "Safety copy" };
-const INTERVALS = [[0, "Off"], [1, "Every hour"], [3, "Every 3 hours"], [6, "Every 6 hours"], [12, "Every 12 hours"], [24, "Every day"], [168, "Every week"]];
+const UNITS = [["minutes", 1], ["hours", 60], ["days", 1440]];
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export function backupsPage(root, id) {
   let list = null, error = "", alive = true, busy = !!server(id).task;
   const plan = server(id).backups;
+  const every = plan.everyMins || plan.intervalHours * 60;
+  const unit = [...UNITS].reverse().find(([, m]) => every && every % m === 0)?.[1] || 60;
+  const amount = every ? every / unit : 6;
   const page = el(html`<div style="display:contents">
     <div class="bv-banners" style="display:contents"></div>
     <div class="head"><div class="grow"><h1 class="title">Backups</h1><p class="bv-sub"></p></div>
       <button class="btn go" data-act="create">${icon("plus")}Create backup</button></div>
-    <section class="card"><h2>Schedule <small>runs while Adit is open</small></h2><div class="body form" style="grid-template-columns:repeat(3,minmax(0,1fr))">
-      <label class="field"><span>Automatic backups</span><select class="input" name="interval">${INTERVALS.map(([h, l]) => html`<option value="${h}" ${h === plan.intervalHours ? "selected" : ""}>${l}</option>`)}</select></label>
+    <section class="card"><h2>When to back up <small>runs while Adit is open</small></h2><div class="body form bv-plan">
+      <div class="setting wide"><div><b>Automatic backups</b><small>Saved on their own, newest ones kept.</small></div><label class="switch"><input type="checkbox" name="auto" aria-label="Automatic backups" ${every ? "checked" : ""}><i></i></label></div>
+      <div class="field wide bv-more" data-more><span>Back up every</span><div class="row"><input class="input" name="amount" type="number" min="1" max="999" value="${amount}" aria-label="Interval"><select class="input" name="unit" aria-label="Interval unit">${UNITS.map(([n, m]) => html`<option value="${m}" ${m === unit ? "selected" : ""}>${n}</option>`)}</select></div><small>At least 5 minutes.</small></div>
+      <fieldset class="field wide" data-more><legend>On</legend><div class="row" style="flex-wrap:wrap">${DAYS.map((d, i) => html`<label class="check"><input type="checkbox" name="day" value="${i}" ${!plan.days.length || plan.days.includes(i) ? "checked" : ""}><span>${d}</span></label>`)}</div></fieldset>
+      <div class="setting wide" data-more><div><b>Only at certain hours</b><small>Backups outside this window wait for it.</small></div><label class="switch"><input type="checkbox" name="windowed" aria-label="Only at certain hours" ${plan.from ? "checked" : ""}><i></i></label></div>
+      <div class="field wide" data-more data-window><span>Between</span><div class="row"><input class="input" type="time" name="from" value="${plan.from || "02:00"}" aria-label="From"><span>and</span><input class="input" type="time" name="to" value="${plan.to || "06:00"}" aria-label="To"></div></div>
+      <label class="field" data-more><span>Players</span><select class="input" name="players"><option value="any" ${plan.players === "any" ? "selected" : ""}>Whether or not anyone is online</option><option value="online" ${plan.players === "online" ? "selected" : ""}>Only while someone is online</option><option value="empty" ${plan.players === "empty" ? "selected" : ""}>Only while nobody is online</option></select></label>
+      <div class="setting" data-more><div><b>Skip if nothing changed</b><small>No new copy when no file is newer.</small></div><label class="switch"><input type="checkbox" name="changed" aria-label="Skip if nothing changed" ${plan.onlyChanged ? "checked" : ""}><i></i></label></div>
+      <div class="setting wide"><div><b>Also after the server stops</b><small>Only after a clean stop.</small></div><label class="switch"><input type="checkbox" name="onStop" aria-label="Also after the server stops" ${plan.onStop ? "checked" : ""}><i></i></label></div>
       <label class="field"><span>Automatic backups kept</span><input class="input" name="keep" type="number" min="1" max="100" value="${plan.keep}"></label>
       <label class="field"><span>What to save</span><select class="input" name="scope"><option value="full" ${plan.scope === "full" ? "selected" : ""}>Whole server</option><option value="world" ${plan.scope === "world" ? "selected" : ""}>Worlds only</option></select></label>
     </div></section>
@@ -49,11 +60,27 @@ export function backupsPage(root, id) {
     if (alive) draw();
   }
 
+  /** Shows only the controls that matter for what is switched on. */
+  function layout() {
+    const on = q('[name="auto"]').checked;
+    page.querySelectorAll("[data-more]").forEach((x) => { x.hidden = !on; });
+    q("[data-window]").hidden = !on || !q('[name="windowed"]').checked;
+  }
+  layout();
   page.addEventListener("change", (e) => {
-    if (!e.target.name) return;
-    const v = (n) => q(`[name="${n}"]`).value;
-    const next = { intervalHours: +v("interval"), keep: Math.max(1, +v("keep") || 1), scope: v("scope"), lastAuto: 0 };
-    attempt(() => invoke("update_server", { id, patch: { backups: next } }), "Schedule saved");
+    if (!e.target.name || !e.target.closest(".bv-plan")) return;
+    layout();
+    const v = (n) => q(`[name="${n}"]`);
+    const days = [...page.querySelectorAll('[name="day"]:checked')].map((x) => +x.value);
+    const minutes = v("auto").checked ? Math.max(5, Math.round((+v("amount").value || 1) * +v("unit").value)) : 0;
+    const windowed = v("windowed").checked;
+    const next = {
+      intervalHours: 0, everyMins: minutes, keep: Math.max(1, +v("keep").value || 1), scope: v("scope").value, lastAuto: 0,
+      days: days.length === 7 || !days.length ? [] : days,
+      from: windowed ? v("from").value : "", to: windowed ? v("to").value : "",
+      players: v("players").value, onlyChanged: v("changed").checked, onStop: v("onStop").checked,
+    };
+    attempt(() => invoke("update_server", { id, patch: { backups: next } }), "Backup schedule saved");
   });
 
   actions(page, {
