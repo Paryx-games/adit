@@ -152,6 +152,11 @@ pub async fn runner(core: Arc<Core>) {
                                     "err",
                                     format!("Schedule \"{}\" failed: {e}", s.label),
                                 );
+                                core.alert(
+                                    &id,
+                                    "has a failed schedule",
+                                    format!("{}: {e}", s.label),
+                                );
                             }
                         });
                     }

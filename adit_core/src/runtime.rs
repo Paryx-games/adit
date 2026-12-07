@@ -240,6 +240,13 @@ pub async fn start(core: &Arc<Core>, id: &str) -> R<()> {
     result
 }
 
+/// A start nobody is watching, so a failure has to find them.
+async fn start_unattended(core: &Arc<Core>, id: &str) {
+    if let Err(e) = start(core, id).await {
+        core.alert(id, "did not start", e);
+    }
+}
+
 async fn launch(core: &Arc<Core>, server: &Server, run: u64, busy: &mut Busy) -> R<()> {
     let id = server.id.as_str();
     if !server.dir.is_dir() {
@@ -549,6 +556,10 @@ fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
     match next {
         Some(delay) => {
             let attempt = core.live(id, |l| l.crashes.len());
+            // one alert for the first crash, and another only if restarting does not help
+            if failed && attempt == 1 {
+                core.alert(id, "crashed", "Adit is starting it again.");
+            }
             core.log(
                 id,
                 "warn",
@@ -563,11 +574,16 @@ fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
                 sleep(delay).await;
                 let still_down = core.live(&id, |l| l.run == run && l.status == Status::Stopped);
                 if still_down && core.is_wanted(&id) {
-                    let _ = start(&core, &id).await;
+                    start_unattended(&core, &id).await;
                 }
             });
         }
         None => {
+            if gave_up {
+                core.alert(id, "is stopped", "Adit gave up restarting it.");
+            } else if failed {
+                core.alert(id, "crashed", "It is not running.");
+            }
             if gave_up {
                 core.log(
                     id,
@@ -1086,7 +1102,8 @@ pub async fn startup(core: &Arc<Core>) {
     for id in launch {
         let core = core.clone();
         tokio::spawn(async move {
-            let _ = start_user(&core, &id).await;
+            core.live(&id, |l| l.crashes.clear());
+            start_unattended(&core, &id).await;
         });
     }
 }

@@ -1,11 +1,12 @@
 //! Adit's window. It shows what the background service reports and forwards what you ask of it.
 
 mod link;
+mod tray;
 
 use link::Link;
 use serde_json::{json, Value};
 use std::sync::Arc;
-use tauri::{Emitter, Manager, State, WindowEvent};
+use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
 type L<'a> = State<'a, Arc<Link>>;
 
@@ -65,7 +66,7 @@ async fn reveal(link: L<'_>, id: Option<String>, what: String, path: String) -> 
     }
 }
 
-/// Closes the window and leaves the service, and so the servers, running.
+/// Closes the window and leaves the tray icon and the servers running.
 #[tauri::command]
 async fn close_window(app: tauri::AppHandle, running: Option<String>) {
     // closing the window leaves the servers going, which is easy to forget, so say so
@@ -75,10 +76,13 @@ async fn close_window(app: tauri::AppHandle, running: Option<String>) {
             .notification()
             .builder()
             .title("Adit is still running")
-            .body(format!("{names} keeps running in the background."))
+            .body(format!("{names} keeps running. Adit stays in the tray."))
             .show();
     }
-    app.exit(0);
+    // the window goes, the process stays for the tray icon and its alerts
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.destroy();
+    }
 }
 
 /// Stops every server cleanly, ends the service, then closes the window.
@@ -114,14 +118,13 @@ async fn update_install(app: tauri::AppHandle, link: L<'_>, version: String) -> 
     Ok(())
 }
 
-pub fn run() {
+pub fn run(in_tray: bool) {
     let mut builder = tauri::Builder::default();
     // a second window would only be a second view of the same service, but test runs use their own data
     if std::env::var_os("ADIT_DATA_DIR").is_none() {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.set_focus();
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|a| a == "--tray") {
+                tray::open_window(app);
             }
         }));
     }
@@ -129,11 +132,16 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
-        .setup(|app| {
+        .setup(move |app| {
             let root = adit_core::paths::data_dir()?;
             let exe = std::env::current_exe()?;
             let link = Arc::new(Link::new(root, exe));
+            adit_core::autostart::upgrade(&link.exe);
             app.manage(link.clone());
+            tray::build(app.handle())?;
+            if !in_tray {
+                tray::build_window(app.handle())?;
+            }
             tauri::async_runtime::spawn(link::supervise(app.handle().clone(), link));
             Ok(())
         })
@@ -151,6 +159,15 @@ pub fn run() {
             quit,
             update_install
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Adit");
+        .build(tauri::generate_context!())
+        .expect("error while running Adit")
+        .run(|_, event| {
+            // closing the last window is not quitting, only an explicit exit carries a code
+            if let RunEvent::ExitRequested {
+                code: None, api, ..
+            } = event
+            {
+                api.prevent_exit();
+            }
+        });
 }

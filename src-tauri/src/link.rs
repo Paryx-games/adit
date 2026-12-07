@@ -1,5 +1,6 @@
 //! Keeps the interface connected to the service, starting or restarting it when needed.
 
+use crate::tray;
 use adit_core::client::{connect_or_start, Client};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -57,10 +58,20 @@ pub async fn supervise(app: AppHandle, link: Arc<Link>) {
                     "service-status",
                     json!({ "connected": true, "pid": client.pid, "version": client.version }),
                 );
+                if let Ok(snapshot) = client.call("snapshot", json!({})).await {
+                    tray::state(&app, &snapshot);
+                }
                 loop {
                     tokio::select! {
                         event = feed.recv() => match event {
-                            Ok(e) => { let _ = app.emit(&e.name, e.payload); }
+                            Ok(e) => {
+                                match e.name.as_str() {
+                                    "state" => tray::state(&app, &e.payload),
+                                    "alert" => tray::alert(&app, &e.payload),
+                                    _ => {}
+                                }
+                                let _ = app.emit(&e.name, e.payload);
+                            }
                             Err(RecvError::Lagged(_)) => {}
                             Err(RecvError::Closed) => break,
                         },

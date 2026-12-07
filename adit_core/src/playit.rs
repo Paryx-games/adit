@@ -1264,9 +1264,13 @@ fn notice_moves(core: &Arc<Core>) {
                     t.host, t.port, plan.domain
                 ),
             );
-            core.events.emit(
-                "public-address",
-                json!({ "id": server.id, "name": server.name, "host": t.host, "port": t.port, "domain": plan.domain }),
+            core.alert(
+                &server.id,
+                "has a new playit address",
+                format!(
+                    "{}:{}. Update the SRV record for {}.",
+                    t.host, t.port, plan.domain
+                ),
             );
             core.changed();
         }

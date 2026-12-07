@@ -5,5 +5,6 @@ fn main() {
     if std::env::args().any(|a| a == "--service") {
         std::process::exit(adit_lib::run_service());
     }
-    adit_lib::run()
+    // `--tray` is how signing in starts Adit: no window until someone asks for one
+    adit_lib::run(std::env::args().any(|a| a == "--tray"))
 }

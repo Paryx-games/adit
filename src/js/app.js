@@ -226,8 +226,8 @@ function onState(snapshot) {
 async function events() {
   await listen("state", onState);
   await listen("playit", () => page?.playit?.());
-  await listen("public-address", ({ name, host, port, domain }) => {
-    toast(`The playit address for ${name} changed to ${host}:${port}. Update the SRV record for ${domain}.`, true);
+  await listen("alert", ({ id, title, body }) => {
+    toast(`${title}. ${body}`, true, { label: "Show", run: () => { location.hash = `#/server/${id}/overview`; } });
   });
   await listen("console", ({ id, line }) => {
     pushLine(id, line);

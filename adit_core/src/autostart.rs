@@ -1,4 +1,4 @@
-//! Starting the service when you sign in to Windows, without administrator rights.
+//! Starting Adit in the tray when you sign in to Windows, without administrator rights.
 
 use crate::util::R;
 use std::path::Path;
@@ -13,13 +13,26 @@ mod imp {
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     const NAME: &str = "Adit";
 
+    fn command(exe: &Path, flag: &str) -> String {
+        format!("\"{}\" {flag}", exe.display())
+    }
+
+    pub fn upgrade(exe: &Path) {
+        let current = RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey_with_flags(RUN, KEY_READ)
+            .and_then(|k| k.get_value::<String, _>(NAME));
+        if current.is_ok_and(|c| c == command(exe, "--service")) {
+            let _ = set(true, exe);
+        }
+    }
+
     pub fn set(enabled: bool, exe: &Path) -> R<()> {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         let (key, _) = hkcu
             .create_subkey_with_flags(RUN, KEY_WRITE)
             .ctx("Could not open the startup list")?;
         if enabled {
-            let command = format!("\"{}\" --service", exe.display());
+            let command = command(exe, "--tray");
             key.set_value(NAME, &command)
                 .ctx("Could not add Adit to startup")
         } else {
@@ -51,6 +64,8 @@ mod imp {
         }
     }
 
+    pub fn upgrade(_: &Path) {}
+
     pub fn is_enabled() -> bool {
         false
     }
@@ -62,6 +77,13 @@ pub fn set(enabled: bool, exe: &Path) -> R<()> {
         return Ok(());
     }
     imp::set(enabled, exe)
+}
+
+/// Moves a startup entry written by an older Adit, for this same copy, to the one with the tray icon.
+pub fn upgrade(exe: &Path) {
+    if !crate::paths::is_sandboxed() {
+        imp::upgrade(exe);
+    }
 }
 
 pub fn is_enabled() -> bool {

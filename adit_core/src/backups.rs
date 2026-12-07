@@ -500,6 +500,7 @@ pub async fn scheduler(core: Arc<Core>) {
             if let Err(e) = create(&core, &server.id, "Automatic backup", &plan.scope, "auto").await
             {
                 core.log(&server.id, "err", format!("Automatic backup failed: {e}"));
+                core.alert(&server.id, "was not backed up", e.clone());
                 core.live(&server.id, |l| {
                     l.error = Some(format!("Automatic backup failed: {e}"))
                 });
@@ -521,6 +522,7 @@ pub fn after_stop(core: &Arc<Core>, id: &str) {
         sleep(Duration::from_secs(2)).await;
         if let Err(e) = create(&core, &id, "Backup after stop", &scope, "auto").await {
             core.log(&id, "err", format!("Backup after stop failed: {e}"));
+            core.alert(&id, "was not backed up", e);
         }
     });
 }

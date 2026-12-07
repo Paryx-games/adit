@@ -325,6 +325,20 @@ impl Core {
         self.events.emit("state", self.snapshot());
     }
 
+    /// Something that happened on its own and that the person should hear about, even with the
+    /// window closed. `what` completes the server's name.
+    pub fn alert(&self, id: &str, what: &str, body: impl Into<String>) {
+        let Ok(server) = self.server(id) else { return };
+        self.events.emit(
+            "alert",
+            serde_json::json!({
+                "id": id,
+                "title": format!("{} {what}", server.name),
+                "body": body.into(),
+            }),
+        );
+    }
+
     pub fn log(&self, id: &str, level: &'static str, text: impl Into<String>) {
         let line = self.live(id, |l| {
             l.seq += 1;
