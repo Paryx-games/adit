@@ -2,29 +2,38 @@
 
 ## v0.2.0
 
-- Adit lives in the tray. Closing the window leaves running servers going, and starting with Windows opens
-  no window.
-- The computer stays awake while a server runs.
-- Alerts for crashes, failed schedules and backups, and a changed playit address.
-- A server that fails says why in plain words and offers a fix: more memory, another Java or port, a
-  missing mod, turning a broken file off, or accepting the EULA.
-- New backups can also be copied to a second folder, such as one that syncs online.
-- Duplicate a server.
-- Installing content shows what comes with it. Adit warns about missing dependencies and before risky
-  changes, such as removing something another mod needs or changing the Minecraft version.
-- Create a server from a modpack on Modrinth or from a `.mrpack` file.
-- Let Bedrock players join Paper, Purpur, Fabric and NeoForge servers with one switch.
-- Each server software shows its mark in its own colour, presets have icons, and "All icons" opens many
-  more server pictures to choose from.
-- Right-click a server in the sidebar for its actions, and hover it to see its software.
-- Choose which tab servers open on.
+### Your own servers
+
 - Add a server Adit does not manage: give it a script (`.bat`, `.cmd`, `.ps1`, `.sh`) or a command and a
   folder. It gets start, stop and restart, the console, players, memory and CPU, connection details,
   public access, the file browser, crash recovery and start with the service. Adit never changes or deletes
   its files.
 - The folder the script changes into is found, so the port and files are the server's own. A playit program
   kept there, or one you point to, can be run with the server.
+
+### Servers and content
+
+- Create a server from a modpack on Modrinth or from a `.mrpack` file.
+- Let Bedrock players join Paper, Purpur, Fabric and NeoForge servers with one switch.
+- Installing content shows what comes with it. Adit warns about missing dependencies and before risky
+  changes, such as removing something another mod needs or changing the Minecraft version.
+- A server that fails says why in plain words and offers a fix: more memory, another Java or port, a
+  missing mod, turning a broken file off, or accepting the EULA.
+- Duplicate a server.
+- New backups can also be copied to a second folder, such as one that syncs online.
 - The Overview shows playit: its tunnel address, and for your own servers whether it runs with them.
+
+### Interface
+
+- Adit lives in the tray. Closing the window leaves running servers going, and starting with Windows opens
+  no window.
+- The computer stays awake while a server runs.
+- Alerts for crashes, failed schedules and backups, and a changed playit address.
+- Right-click a server in the sidebar for its actions, and hover it to see its software.
+- Choose which tab servers open on.
+- Each server software shows its mark in its own colour, presets have icons, and "All icons" opens many
+  more server pictures to choose from.
+- Sidebar tooltips sit beside the sidebar instead of covering it.
 
 ## v0.1.0
 

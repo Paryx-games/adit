@@ -84,14 +84,16 @@ A Windows panel for running Minecraft servers on your own PC. Create Paper, Vani
 
 ## Features
 
-- **Quick setup** - Create a server from a preset, or import an existing folder. Java is detected, and a Temurin runtime is downloaded when none fits
+- **Quick setup** - Create a server from a preset or a Modrinth modpack, or import an existing folder. Java is detected, and a Temurin runtime is downloaded when none fits
+- **Your own servers** - Run a server from your own script or command, with the console, players, stats and public access, without Adit changing its files
 - **Live overview** - Players, TPS, memory, CPU, a performance chart and the console in one place
-- **Content** - Install, update, disable and remove plugins, mods and datapacks from Modrinth or CurseForge, or upload a folder
+- **Content** - Install, update, disable and remove plugins, mods and datapacks from Modrinth or CurseForge, or upload a folder, with dependencies shown before installing
+- **Bedrock players** - Let them join Paper, Purpur, Fabric and NeoForge servers with one switch
 - **Players and worlds** - Whitelist, operators and bans (also while offline); create, switch, duplicate and reset worlds
 - **Files and backups** - Browse and edit server files, manual and scheduled zip backups, and restore with an automatic safety copy
 - **Crash recovery and schedules** - Restart after a crash with limits and backoff, and schedule restarts, starts, stops, backups and console commands with chat warnings
 - **Public access** - A per-server guide for port forwarding, UPnP, a connection check, [playit.gg](https://playit.gg) set up inside Adit, and your own domain through an SRV record, with a notice when a tunnel address changes
-- **Interface and service** - A background service keeps servers, schedules and backups running with no window open
+- **Interface and service** - A tray icon and a background service keep servers, schedules and backups running with no window open, with alerts when something fails
 - **Imported servers** - Imports are copied into Adit, marked "Imported from this PC", with optional syncing back to the original folder
 - **Accessible** - Keyboard and screen reader support, and every theme keeps text at a 4.5:1 contrast or better
 
@@ -151,7 +153,7 @@ Report suspicious behaviour or security concerns through [SECURITY.md](SECURITY.
 | Tab | What it does |
 |-----|--------------|
 | Home | All servers with status, totals, quick start and stop |
-| New | Create from presets or import an existing folder |
+| New | Create from presets or a modpack, import an existing folder or run your own script |
 | Overview | Live players, TPS, memory, CPU, console, chart, addresses, backups |
 | Console | Full log, filtering, command history, Tab completion |
 | Players | Online players, whitelist, operators and bans |
