@@ -203,6 +203,116 @@ pub fn add_command(core: &Arc<Core>, req: CommandServer) -> R<String> {
     Ok(id)
 }
 
+/// Left out of a duplicate: records of past runs, and half finished restores.
+const NOT_COPIED: [&str; 5] = [
+    "logs",
+    "cache",
+    "crash-reports",
+    ".adit-restore",
+    ".adit-old",
+];
+
+fn files_in(root: &Path, at: &Path, out: &mut Vec<(PathBuf, u64)>) -> R<()> {
+    for entry in std::fs::read_dir(at).ctx("Could not read the server folder")? {
+        let entry = entry.ctx("Could not read the server folder")?;
+        let name = entry.file_name();
+        let kind = entry.file_type().ctx("Could not read the server folder")?;
+        if kind.is_dir() {
+            if at != root || !NOT_COPIED.iter().any(|skip| name == *skip) {
+                files_in(root, &entry.path(), out)?;
+            }
+        } else if name != "session.lock" {
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            let path = entry.path();
+            let relative = path
+                .strip_prefix(root)
+                .ctx("Could not read the server folder")?;
+            out.push((relative.to_path_buf(), size));
+        }
+    }
+    Ok(())
+}
+
+fn copy_server(from: &Path, to: &Path, mut progress: impl FnMut(u64, u64)) -> R<()> {
+    let mut files = Vec::new();
+    files_in(from, from, &mut files)?;
+    let total = files.iter().map(|(_, size)| size).sum();
+    let mut done = 0;
+    for (relative, size) in files {
+        let target = to.join(&relative);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).ctx("Could not create the new folder")?;
+        }
+        std::fs::copy(from.join(&relative), target).ctx("Could not copy a file")?;
+        done += size;
+        progress(done, total);
+    }
+    Ok(())
+}
+
+/// Everything that makes the server reachable or automatic stays with the original.
+fn copy_of(source: &Server, id: String, name: String, dir: PathBuf) -> Server {
+    let mut server = source.clone();
+    server.id = id;
+    server.name = name;
+    server.dir = dir;
+    server.created_at = now_ms();
+    server.public_address.clear();
+    server.public_custom = false;
+    server.public = PublicPlan::default();
+    server.upnp = Upnp::default();
+    server.auto_start = false;
+    server.origin = None;
+    server.imported = false;
+    server.backups.last_auto = 0;
+    for schedule in &mut server.schedules {
+        schedule.enabled = false;
+    }
+    server
+}
+
+/// Makes a second, independent server from a stopped one, world and all.
+pub fn duplicate(core: &Arc<Core>, id: &str, name: &str) -> R<String> {
+    let source = core.server(id)?;
+    let name = check_name(name)?;
+    if source.external() {
+        return Err("A command server cannot be duplicated".into());
+    }
+    if !source.installed {
+        return Err("This server has not finished installing".into());
+    }
+    let mut busy = Busy::begin(core, id, "Duplicating")?;
+    if core.live(id, |l| l.status != Status::Stopped) {
+        return Err("Stop the server first".into());
+    }
+    let dir = folder_for(&core.servers_dir(), &name);
+    if dir.starts_with(&source.dir) {
+        return Err("The folder for new servers is inside this server's folder".into());
+    }
+    let new = new_id();
+    let made = copy_server(&source.dir, &dir, |done, total| {
+        busy.progress("Duplicating", done, Some(total))
+    })
+    .and_then(|()| {
+        let port = crate::api::suggest_port(core)?;
+        let changes = BTreeMap::from([("server-port".to_string(), port.to_string())]);
+        props::update(&dir, &changes)?;
+        let server = copy_of(&source, new.clone(), name, dir.clone());
+        core.edit(|store| {
+            store.servers.push(server);
+            Ok(())
+        })
+    });
+    if let Err(e) = made {
+        // only ever the folder made a moment ago, which nothing else knows about
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err(e);
+    }
+    crate::icons::copy(core, id, &new);
+    core.log(&new, "you", format!("Duplicated from {}", source.name));
+    Ok(new)
+}
+
 pub fn check_name(name: &str) -> R<String> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 40 || name.chars().any(char::is_control) {
@@ -935,6 +1045,28 @@ pub fn delete(core: &Arc<Core>, id: &str, delete_files: bool) -> R<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_duplicate_leaves_logs_and_locks_behind() {
+        let tmp = tempfile::tempdir().unwrap();
+        let from = tmp.path().join("from");
+        for file in [
+            "server.jar",
+            "logs/a.log",
+            "world/session.lock",
+            "world/logs/keep",
+        ] {
+            let path = from.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "x").unwrap();
+        }
+        let to = tmp.path().join("to");
+        copy_server(&from, &to, |_, _| {}).unwrap();
+        assert!(to.join("server.jar").is_file());
+        assert!(to.join("world/logs/keep").is_file());
+        assert!(!to.join("logs").exists());
+        assert!(!to.join("world/session.lock").exists());
+    }
 
     #[test]
     fn a_folder_is_copied_with_everything_in_it() {

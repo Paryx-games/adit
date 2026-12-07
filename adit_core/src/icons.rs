@@ -11,6 +11,16 @@ fn dir(core: &Core) -> PathBuf {
     core.root.join("icons")
 }
 
+/// Gives a duplicated server the same custom picture.
+pub fn copy(core: &Core, from: &str, to: &str) {
+    for ext in ["png", "gif"] {
+        let source = dir(core).join(format!("{from}.{ext}"));
+        if source.is_file() {
+            let _ = std::fs::copy(source, dir(core).join(format!("{to}.{ext}")));
+        }
+    }
+}
+
 fn is_gif(bytes: &[u8]) -> bool {
     bytes.starts_with(b"GIF8")
 }

@@ -1,5 +1,5 @@
 import { motdEditor } from "../motd.js";
-import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, modal, dialog, toast, gb, iconPicker, pickPicture, refreshIcon, banners, bannerActions, powerActions } from "../core.js";
+import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, ask, modal, dialog, toast, gb, iconPicker, pickPicture, refreshIcon, banners, bannerActions, powerActions } from "../core.js";
 
 // settings shown with friendly controls; anything else is in the full list below
 const FIELDS = [
@@ -118,6 +118,10 @@ export function optionsPage(root, id) {
       ${s.origin ? "" : html`<section class="card"><h2>Server folder</h2><div class="body">
         <div class="setting"><div><b class="selectable">${s.dir}</b><small>The server's files. Adit's own settings and backups stay in Adit's data folder.</small></div>
         <div class="row"><button class="btn sm" data-act="openDir">${icon("folder")}Open</button><button class="btn sm" data-act="moveDir" ${s.status !== "stopped" ? "disabled" : ""}>Move...</button></div></div></div></section>`}
+
+      ${s.command ? "" : html`<section class="card"><h2>Copy</h2><div class="body">
+        <div class="setting"><div><b>Duplicate this server</b><small>Makes a second server with the same world, add-ons and settings, for example to try an update.</small></div>
+        <button class="btn sm" data-act="duplicate" ${s.status !== "stopped" || s.task || !s.installed ? "disabled" : ""}>${icon("copy")}Duplicate</button></div></div></section>`}
 
       <section class="card danger-zone"><h2>Danger zone</h2><div class="body">
         <div class="setting"><div><b>Force kill</b><small>Ends a frozen server without saving.</small></div><button class="btn sm stop" data-act="kill" data-id="${id}" ${s.status === "stopped" ? "disabled" : ""}>Force kill</button></div>
@@ -392,6 +396,14 @@ export function optionsPage(root, id) {
       if (!to) return;
       if (!(await confirm("Move server", `Move ${server(id).name} into ${to}? Its files are moved and it keeps its settings and backups.`, "Move"))) return;
       await attempt(() => invoke("move_server", { id, folder: to }), "Server moved");
+    },
+    duplicate: async () => {
+      const name = await ask("Duplicate server", "Name for the copy", `${server(id).name.slice(0, 33)} (copy)`, "Duplicate");
+      if (!name) return;
+      await attempt(async () => {
+        const copy = await invoke("duplicate_server", { id, name });
+        location.hash = `#/server/${copy}/overview`;
+      }, "Server duplicated");
     },
     icon: async (t) => {
       const v = t.dataset.iconName;

@@ -496,6 +496,12 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
             core.server(&id)?;
             out(backups::delete(core, &id, &a.get::<String>("backup")?))
         }
+        "duplicate_server" => {
+            let (core, id, name) = (core.clone(), id()?, a.get::<String>("name")?);
+            blocking(move || manage::duplicate(&core, &id, &name))
+                .await
+                .and_then(|new| out(Ok(new)))
+        }
         "move_server" => {
             let (core, id, parent) = (core.clone(), id()?, a.get::<String>("folder")?);
             blocking(move || manage::relocate(&core, &id, &parent))
