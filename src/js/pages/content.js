@@ -7,6 +7,14 @@ const SOURCE = { modrinth: "Modrinth", curseforge: "CurseForge" };
 const NOUN = { paper: "plugin", purpur: "plugin", fabric: "mod", quilt: "mod", forge: "mod", neoforge: "mod", vanilla: "datapack" };
 
 export function contentPage(root, id) {
+  /** Mods and plugins are only read when the server starts, so a running one has to be restarted to use them. */
+  async function offerRestart(what) {
+    const s = server(id);
+    if (s.status !== "running" && s.status !== "starting") return;
+    if (await confirm("Restart needed", `${what} loads the next time ${s.name} starts. Restart it now? Players are disconnected.`, "Restart now"))
+      await attempt(() => invoke("restart_server", { id }), "Restarting");
+    else toast(`${s.name} needs a restart to use ${what}`);
+  }
   let source = "modrinth", hasKey = null;
   let tab = "installed", listing = null, error = "", checked = false, alive = true;
   let query = "", sort = "relevance", hits = [], total = 0, searching = false, searchError = "", searchRun = 0, timer;
@@ -190,6 +198,8 @@ export function contentPage(root, id) {
       if (await attempt(async () => (added = await invoke("content_install", { id, source, project: t.dataset.project })))) {
         pulse(t);
         toast(added.length > 1 ? `Installed ${t.dataset.title} and ${added.length - 1} dependencies` : `Installed ${t.dataset.title}`);
+        load();
+        return offerRestart(t.dataset.title);
       }
       load();
     },
@@ -219,13 +229,16 @@ export function contentPage(root, id) {
     if ((await importFolder(id, path)) && alive) load();
   }
   async function addFiles(paths) {
+    let added = 0;
     // a single dropped item without a known extension is treated as a folder
     if (paths.length === 1 && !/\.(jar|zip)$/i.test(paths[0])) return fromFolder(paths[0]);
     await attempt(async () => {
       const n = await invoke("content_add", { id, paths });
       toast(`Added ${n} file${n === 1 ? "" : "s"}`);
+      added = n;
     });
     load();
+    if (added) offerRestart(added === 1 ? "The new file" : "The new files");
   }
 
   drawInstalled();

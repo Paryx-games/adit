@@ -65,7 +65,7 @@ export function optionsPage(root, id) {
           ${[["autoStart", "Start with the service", "Starts this server whenever the Adit service starts, which is when you sign in if that is switched on in Settings."], ["monitoring", "Live monitoring", "TPS and player locations over RCON, protected by a random password. Applies on the next start."]].map(([k, l, h]) => html`<div class="setting"><div><b>${l}</b><small>${h}</small></div><label class="switch"><input type="checkbox" data-key="${k}" aria-label="${l}" ${s[k] ? "checked" : ""}><i></i></label></div>`)}
         </div></div></section>
 
-      <section class="card"><h2>Message of the day</h2><div class="body ob-motd"></div></section>
+      <section class="card"><h2>Message of the day <button class="btn sm" data-act="uploadIcon">${icon("upload")}Upload icon</button></h2><div class="body ob-motd"></div></section>
 
       ${s.origin ? html`<section class="card"><h2>Original folder <span class="chip">${icon("folder")}Imported from this PC</span></h2><div class="body form">
         <p class="muted wide">Adit runs its own copy of this server. The folder it was imported from, <b class="mono">${s.origin.path}</b>, is left alone unless you sync. A sync only adds or replaces newer files and never deletes anything.</p>
@@ -173,10 +173,11 @@ export function optionsPage(root, id) {
         list.appendChild(row);
       });
     }
-    box.onchange = (e) => {
+    const onRotation = (e) => {
       const t = e.target.closest("[data-mrot]");
       if (!t) return;
       if (t.dataset.mrot === "enabled") {
+        if (e.type === "input") return;
         rot.enabled = t.checked;
         if (!rot.anchor) rot.anchor = Date.now();
         // the message already in use becomes the first of the list
@@ -190,6 +191,8 @@ export function optionsPage(root, id) {
         touch();
       }
     };
+    box.onchange = onRotation;
+    box.oninput = onRotation;
     box.querySelector('[data-act="motdAdd"]')?.addEventListener("click", () => { if (rot.entries.length < 20) { rot.entries.push(""); touch(); motdCard(); } });
   }
 
@@ -363,21 +366,25 @@ export function optionsPage(root, id) {
     return ok;
   }
 
+  /** Picks a picture, makes it the server's icon at once, and shows it in the preview and the icon list. */
+  async function uploadIcon() {
+    const file = await pickPicture();
+    if (!file) return;
+    if (!(await attempt(() => invoke("server_icon_set", { id, data: file.data }), "Icon changed"))) return;
+    delete changedServer.icon;
+    page.querySelectorAll(".mc-icon").forEach((c) => { c.dataset.icon = "file"; c.dataset.sid = id; });
+    refreshIcon(id);
+    page.querySelectorAll(".iconpick button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.iconName === "file"));
+    bar();
+  }
+
   actions(page, {
     ...bannerActions,
     kill: powerActions.kill,
+    uploadIcon: () => uploadIcon(),
     icon: async (t) => {
       const v = t.dataset.iconName;
-      if (v === "file") {
-        const file = await pickPicture();
-        if (!file) return;
-        if (!(await attempt(() => invoke("server_icon_set", { id, data: file.data }), "Icon changed"))) return;
-        refreshIcon(id);
-        delete changedServer.icon;
-        bar();
-        page.querySelectorAll(".iconpick button").forEach((b) => b.setAttribute("aria-pressed", b === t));
-        return;
-      }
+      if (v === "file") return uploadIcon();
       if (v === "server" && !(await invoke("folder_icon", { path: server(id).dir }))) return toast("This server has no server-icon.png yet. Start it once, or add one in Files.", true);
       page.querySelectorAll(".iconpick button").forEach((b) => b.setAttribute("aria-pressed", b === t));
       v === server(id).icon ? delete changedServer.icon : (changedServer.icon = v);
@@ -471,7 +478,14 @@ export function optionsPage(root, id) {
     },
     task: refresh,
     async canLeave() {
-      return !dirty() || confirm("Discard changes", "Your unsaved options will be lost.", "Discard", true);
+      if (!dirty()) return true;
+      const choice = await modal({
+        title: "Unsaved changes",
+        body: html`<p>You changed these options but have not saved them.</p>`,
+        buttons: [{ label: "Stay", value: null }, { label: "Discard", cls: "danger", value: "discard" }, { label: "Save changes", cls: "go", value: "save" }],
+      });
+      if (choice === "save") return save();
+      return choice === "discard";
     },
     destroy() { alive = false; },
   };
