@@ -358,7 +358,7 @@ export function newPage(root, route = {}) {
     choosePack: (t) => choose({ project: t.dataset.project, path: "", title: t.dataset.title }),
     pickPack: async () => {
       const path = await dialog.open({ title: "Choose a modpack", filters: [{ name: "Modrinth modpack", extensions: ["mrpack"] }] });
-      if (path) choose({ project: "", path, title: path.split(/[\/]/).pop().replace(/\.mrpack$/i, "") });
+      if (path) choose({ project: "", path, title: path.split(/[\\/]/).pop().replace(/\.mrpack$/i, "") });
     },
   });
   create.elsewhere.onchange = () => { q(".nw-where").hidden = !create.elsewhere.checked; if (create.elsewhere.checked) create.folder.focus(); };
