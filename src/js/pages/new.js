@@ -41,7 +41,7 @@ export function newPage(root, route = {}) {
   let mode = ["import", "command"].includes(route.mode) ? route.mode : "create", preset = "survival", extra = BASE, kind = "paper", picked = "grass", pickedFile = null, versions = [], versionError = "", run = 0, found = null, folder = "", alive = true;
   const page = el(html`<div style="display:contents">
     <div class="head"><div class="grow"><h1 class="title">New server</h1><p>Create one, bring in a folder you already have, or run your own script.</p></div></div>
-    <div class="row"><div class="seg"><button data-act="mode" data-k="create" aria-pressed="true">Create</button><button data-act="mode" data-k="import" aria-pressed="false">Import existing</button><button data-act="mode" data-k="command" aria-pressed="false">Run a command</button></div></div>
+    <div class="row"><div class="seg"><button data-act="mode" data-k="create" aria-pressed="true">Create</button><button data-act="mode" data-k="import" aria-pressed="false">Import existing</button><button data-act="mode" data-k="command" aria-pressed="false">Run a server</button></div></div>
     <form class="nw-command" style="display:none" autocomplete="off">
       <section class="card"><h2>Your own server <small>Adit only starts, stops and watches it.</small></h2><div class="body form">
         <label class="field wide"><span>Name</span><input class="input" name="name" maxlength="40" required></label>
