@@ -77,7 +77,7 @@ export function settingsPage(root) {
     render(q(".st-svc"), html`
       ${y.pid ? html`<p class="wide muted selectable">The service has been running for ${duration(y.startedAt)} (process ${y.pid}).</p>` : ""}
       ${toggle("keepRunning", "Keep servers running when the window closes", "Servers, schedules and backups carry on after you close the window.", s.keepRunning, s.startAtLogin)}
-      ${toggle("startAtLogin", "Start the service when I sign in to Windows", "Starts without a window, so schedules and auto-start servers run.", s.startAtLogin)}
+      ${toggle("startAtLogin", "Start Adit in the tray when I sign in to Windows", "Starts without a window, so schedules and auto-start servers run.", s.startAtLogin)}
       ${toggle("restoreAfterCrash", "Start servers again if Adit stopped unexpectedly", "After a crash or power loss, servers that were running start again.", s.restoreAfterCrash)}`);
   }
   function logs() {
