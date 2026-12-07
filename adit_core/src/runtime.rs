@@ -632,58 +632,13 @@ async fn read_output(
         if line.contains("Thread RCON Client /127.0.0.1") {
             continue;
         }
-        if answer(&core, &id, &line) || tick_line(&core, &id, &line) {
+        if answer(&core, &id, &line) {
             continue;
         }
         core.log(&id, parse::level(&line, stderr), line.clone());
         if let Some(event) = parse::event(&line) {
             handle(&core, &id, run, event);
         }
-    }
-}
-
-/// Reads the answer to a command server's `tick query`, keeping it out of the console.
-fn tick_line(core: &Core, id: &str, line: &str) -> bool {
-    let message = parse::reply(parse::split(line).1);
-    core.live(id, |l| {
-        if now_ms() - l.tick_asked > 2000 {
-            return false;
-        }
-        if message.starts_with("Average time per tick: ") {
-            if let Some((tps, mspt)) = parse::tick_query(message) {
-                l.tps = Some(tps);
-                l.mspt = Some(mspt);
-            }
-            return true;
-        }
-        if message.starts_with("tick query") && message.ends_with("<--[HERE]") {
-            l.no_tick_query = true;
-            return true;
-        }
-        ["The game is ", "Target tick rate:", "Percentiles:"]
-            .iter()
-            .any(|start| message.starts_with(start))
-    })
-}
-
-/// Asks for tick timing through the console, as a command server's files are never changed to
-/// open RCON.
-async fn console_ticks(core: Arc<Core>, id: String, run: u64) {
-    loop {
-        sleep(Duration::from_millis(500)).await;
-        let asked = core.live(&id, |l| {
-            if l.run != run || l.status != Status::Running || l.no_tick_query {
-                return false;
-            }
-            l.tick_asked = now_ms();
-            l.stdin
-                .as_ref()
-                .is_some_and(|stdin| stdin.send("tick query".into()).is_ok())
-        });
-        if !asked {
-            break;
-        }
-        sleep(Duration::from_secs(5)).await;
     }
 }
 
@@ -776,7 +731,7 @@ fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
     match event {
         Event::Ready => {
             dev!("server", "{id}: ready");
-            // a command server already counts as running, and this line shows it is Minecraft
+            // a command server already counts as running, and this line says it is open to players
             let external = core.server(id).is_ok_and(|s| s.external());
             let ready = core.live(id, |l| {
                 let expected =
@@ -794,9 +749,7 @@ fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
                     let (core, id) = (core.clone(), id.to_string());
                     tokio::spawn(async move { net::open_for(&core, &id).await });
                 }
-                if external {
-                    tokio::spawn(console_ticks(core.clone(), id.to_string(), run));
-                } else if core.server(id).is_ok_and(|s| s.monitoring) {
+                if core.server(id).is_ok_and(|s| s.monitoring) {
                     tokio::spawn(monitor(core.clone(), id.to_string(), run));
                 }
             }

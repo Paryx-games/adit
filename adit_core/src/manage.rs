@@ -1038,7 +1038,6 @@ mod tests {
                 "set x=",
                 "set /p x=",
                 "if \"%x%\"==\"stop\" goto end",
-                "if \"%x%\"==\"tick query\" echo [12:00:00] [Server thread/INFO]: Average time per tick: 25.0ms (Target: 50.0ms)",
                 "goto wait",
                 ":end",
                 "echo [12:00:00] [Server thread/INFO]: Stopping the server",
@@ -1090,7 +1089,7 @@ mod tests {
                 false
             }
         };
-        assert!(wait(|l| l.tps == Some(20.0) && l.mspt == Some(25.0)).await);
+        assert!(wait(|l| l.status == Status::Running).await);
         crate::runtime::stop(&core, &id).unwrap();
         assert!(wait(|l| l.status == Status::Stopped).await);
         assert!(core.live(&id, |l| l.error.is_none()));

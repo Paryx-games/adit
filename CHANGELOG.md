@@ -3,11 +3,12 @@
 ## v0.2.0
 
 - Add a server Adit does not manage: give it a script (`.bat`, `.cmd`, `.ps1`, `.sh`) or a command and a
-  folder. It gets start, stop and restart, the console, players, TPS, memory and CPU, connection details,
+  folder. It gets start, stop and restart, the console, players, memory and CPU, connection details,
   public access, the file browser, crash recovery and start with the service. Adit never changes or deletes
   its files.
 - The folder the script changes into is found, so the port and files are the server's own. A playit program
   kept there, or one you point to, can be run with the server.
+- The Overview shows playit: its tunnel address, and for your own servers whether it runs with them.
 
 ## v0.1.0
 

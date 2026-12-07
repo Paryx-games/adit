@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, copy, duration, gb, when, bytes, STATUS, powerButtons, powerActions, banners, bannerActions } from "../core.js";
+import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, copy, duration, gb, when, dialog, bytes, STATUS, powerButtons, powerActions, banners, bannerActions } from "../core.js";
 import { consoleView } from "../console.js";
 import { chartView } from "../chart.js";
 import { unavailable } from "../na.js";
@@ -19,6 +19,7 @@ export function overview(root, id) {
       <div class="stack">
         <section class="card"><h2>Players <small class="plc"></small></h2><ul class="pl"></ul></section>
         <section class="card ov-connect"></section>
+        <section class="card ov-playit" hidden></section>
         <section class="card ov-saves"><h2>Backups <a class="link" href="#/server/${id}/backups">Manage</a></h2><ul class="rows ov-backups"></ul>
           <div class="body" style="padding-top:0"><button class="btn sm" data-act="backup">${icon("archive")}Back up now</button></div></section>
       </div>
@@ -29,6 +30,10 @@ export function overview(root, id) {
   q(".ov-console").appendChild(term.node);
   q(".cols .stack").appendChild(chart.node);
   q(".ov-saves").hidden = external;
+  if (external) {
+    q('[data-stat="tps"]').hidden = true;
+    q(".stats").style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
+  }
 
   function hero() {
     const s = server(id);
@@ -82,6 +87,39 @@ export function overview(root, id) {
     const toggle = hasMore ? html`<button class="btn sm" data-act="moreAddress" aria-expanded="${showMore}">${icon(showMore ? "chev-d" : "chev-r")}${showMore ? "Fewer details" : "Expand"}</button>` : "";
     render(q(".ov-connect"), html`<h2>Connect ${toggle}</h2>${rows.map(([label, address]) => html`<div class="copy-label">${label}</div><div class="copy"><code title="${address}">${address}</code><button class="btn icon" data-act="copy" data-text="${address}" aria-label="Copy ${label} address" data-tip="Copy address">${icon("copy")}</button></div>`)}<div style="height:10px"></div>`);
   }
+  let tunnels = null, drawnPlayit = "", looked = false;
+  async function loadPlayit() {
+    try {
+      tunnels = await invoke("playit_status");
+      // the agent may not have been asked yet, so the account is read once
+      if (tunnels.linked && !looked) {
+        looked = true;
+        await invoke("playit_refresh");
+        tunnels = await invoke("playit_status");
+      }
+    } catch {}
+    if (page.isConnected) playit();
+  }
+  function playit() {
+    const s = server(id);
+    const box = q(".ov-playit");
+    const mine = (tunnels?.tunnels || []).filter((t) => t.servers.includes(id) && !t.disabled);
+    box.hidden = !external && !(tunnels?.linked);
+    if (box.hidden) return;
+    const state = external ? (s.playitRunning ? "Running" : s.runPlayit ? "Starts with the server" : "Off") : tunnels.running ? "Running" : "Off";
+    const own = !external ? "" : s.playitExe
+      ? html`<div class="setting"><div><b>Run with the server</b><small class="selectable">${s.playitExe.split(/[\\/]/).pop()}</small></div><label class="switch"><input type="checkbox" name="runPlayit" aria-label="Run playit with the server" ${s.runPlayit ? "checked" : ""}><i></i></label></div>`
+      : html`<div class="setting"><div><b>Not found</b><small>No playit program in its folder.</small></div><button class="btn sm" data-act="pickPlayit">${icon("file")}Choose</button></div>`;
+    const addresses = mine.length
+      ? mine.map((t) => html`<div class="copy-label">Tunnel</div><div class="copy"><code title="${t.host}:${t.port}">${t.host}:${t.port}</code><button class="btn icon" data-act="copy" data-text="${t.host}:${t.port}" aria-label="Copy tunnel address" data-tip="Copy address">${icon("copy")}</button></div>`)
+      : html`<p class="muted body" style="margin:0">${tunnels?.linked ? `No tunnel leads to port ${s.port}.` : "Link your playit account in Access to see the tunnel address."}</p>`;
+    const next = String(html`<h2>Playit <small>${state}</small> <a class="link" href="#/server/${id}/access">Manage</a></h2>${own ? html`<div class="body" style="padding-bottom:0">${own}</div>` : ""}${addresses}<div style="height:10px"></div>`);
+    if (next !== drawnPlayit) render(box, (drawnPlayit = next));
+  }
+  page.addEventListener("change", (e) => {
+    if (e.target.name === "runPlayit") attempt(() => invoke("update_server", { id, patch: { runPlayit: e.target.checked } }), "Saved");
+  });
+
   async function backups() {
     let list = [];
     try { list = await invoke("backups_list", { id }); } catch {}
@@ -100,6 +138,7 @@ export function overview(root, id) {
     stats();
     players();
     connect();
+    playit();
     term.refresh();
     if (!external && busy && !s.task) backups();
     busy = !!s.task;
@@ -109,6 +148,10 @@ export function overview(root, id) {
     ...powerActions,
     ...bannerActions,
     copy: (t) => copy(t.dataset.text),
+    pickPlayit: async () => {
+      const path = await dialog.open({ title: "Choose the playit program", filters: [{ name: "Programs", extensions: ["exe"] }] });
+      if (path) await attempt(() => invoke("update_server", { id, patch: { playitPath: path, runPlayit: true } }), "Saved");
+    },
     moreAddress: () => {
       showMore = !showMore;
       localStorage.setItem("adit.overview.more", showMore ? "1" : "0");
@@ -124,10 +167,12 @@ export function overview(root, id) {
 
   update();
   if (!external) backups();
+  loadPlayit();
   const timer = setInterval(() => { stats(); players(); }, 15000);
 
   return {
     state: update,
+    playit: loadPlayit,
     task: update,
     players() { players(); stats(); },
     console: (line) => term.line(line),

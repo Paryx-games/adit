@@ -84,8 +84,6 @@ pub struct Live {
     pub mspt: Option<f32>,
     /// Set once a running server turns out not to know `tick query`.
     pub no_tick_query: bool,
-    /// When a command server was last asked for tick timing, so only its answer is read as one.
-    pub tick_asked: i64,
     /// Dropping this ends the playit that was started with the server.
     pub companion: Option<oneshot::Sender<()>>,
     pub stop_requested: bool,
@@ -117,6 +115,8 @@ pub struct View {
     pub mspt_note: Option<String>,
     /// Where the playit program for a command server is, if one is known.
     pub playit_exe: Option<String>,
+    /// The playit started with this server is still open.
+    pub playit_running: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -310,6 +310,7 @@ impl Core {
             error: l.error.clone(),
             last: l.history.back().copied(),
             playit_exe,
+            playit_running: l.companion.as_ref().is_some_and(|c| !c.is_closed()),
         })
     }
 
@@ -369,10 +370,6 @@ fn has_tick_query(version: &str) -> Option<bool> {
 
 /// The reason tick timing is unreadable. `tps` asks about TPS, otherwise about tick time.
 fn timing_note(server: &Server, refused: bool, tps: bool) -> Option<String> {
-    // a command server is asked through its console, so there is no setting to turn on
-    if server.external() {
-        return refused.then(|| "This server does not report tick timing.".into());
-    }
     if !server.monitoring {
         return Some("Live monitoring is off for this server. Turn it on in Options.".into());
     }
