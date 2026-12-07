@@ -46,7 +46,7 @@ export function trigger(within = 1500) {
 
 /** A short swell that confirms something worked. */
 export function pulse(el) {
-  play(el, [{ scale: 1 }, { scale: 1.04 }, { scale: 1 }], { duration: 280, easing: INOUT });
+  play(el, [{ scale: 1 }, { scale: 1.02 }, { scale: 1 }], { duration: 280, easing: INOUT });
 }
 
 /* ---------- dialogs and popovers: from the trigger and back to it ---------- */

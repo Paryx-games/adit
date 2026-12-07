@@ -121,13 +121,14 @@ export function dropdown(select) {
   new MutationObserver(refresh).observe(select, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "selected", "hidden", "label"] });
   select.addEventListener("change", refresh);
 
-  const choose = (opt) => {
+  /** Picking with the pointer leaves the list open, so several can be tried. Enter closes it. */
+  const choose = (opt, stay = false) => {
     if (!opt || opt.disabled) return;
     const changed = select.value !== opt.value;
     nativeValue.select.set.call(select, opt.value);
     refresh();
-    closeOpen();
-    ctl.focus();
+    if (stay && open?.ctl === ctl) open.layer?.querySelectorAll(".ui-option").forEach((r) => r.setAttribute("aria-selected", options()[+r.dataset.i]?.selected === true));
+    else { closeOpen(); ctl.focus(); }
     if (changed) { say(select, "input"); say(select, "change"); }
   };
 
@@ -179,7 +180,7 @@ export function dropdown(select) {
       },
     });
     layer.onpointermove = (e) => { const r = e.target.closest(".ui-option"); if (r) mark(+r.dataset.i, false); };
-    layer.onclick = (e) => { const r = e.target.closest(".ui-option"); if (r) choose(list[+r.dataset.i]); };
+    layer.onclick = (e) => { const r = e.target.closest(".ui-option"); if (r) choose(list[+r.dataset.i], true); };
     mark(active);
     layer.style.maxHeight = `${Math.min(300, innerHeight - 24)}px`;
     if (!still()) layer.animate([{ opacity: 0, translate: "0 -4px", scale: 0.97 }, { opacity: 1, translate: "0 0", scale: 1 }], { duration: 140, easing: "cubic-bezier(.22, 1, .36, 1)" });

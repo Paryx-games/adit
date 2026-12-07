@@ -6,6 +6,8 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
 ## Unreleased
 
 ### Added
+- Backups can be timed closely: any interval from 5 minutes, only on chosen weekdays, only inside a window of hours (including through midnight), only while players are online or only while nobody is, skipped when nothing has changed, and optionally also after a clean stop. Older hourly settings keep working.
+- Dropdowns stay open after a choice is clicked, so several can be tried. Enter, Escape or a click outside closes them.
 - Each online player shows where they connected from: this computer, the local network, a playit tunnel or a direct address.
 - After installing a mod or plugin on a running server, Adit offers to restart it.
 - The server icon can be uploaded from the MOTD section.
@@ -105,6 +107,9 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
   service starts (this sends the domain to Cloudflare's public DNS), so the guide reflects what is really there.
 
 ### Fixed
+- Some pages could be scrolled sideways far past their content.
+- The message of the day did not ask to be saved when changed, and its server icon preview failed to load.
+- Overshooting and spinning animations (the gamemode icon pop, larger hover scales) are now small and plain.
 - The playit agent now starts with a server when an account is linked, so a tunnel works without switching on start with the service. Before, nothing started it and players could not connect.
 - Items placed in a slot are limited to 1 to 64, and the item picker no longer animates items out of its box while searching.
 

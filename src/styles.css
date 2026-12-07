@@ -82,7 +82,7 @@ body {
   color: var(--text);
   font: 14px/1.5 var(--sans);
   display: grid;
-  grid-template-columns: var(--rail-w) var(--side-w) 1fr;
+  grid-template-columns: var(--rail-w) var(--side-w) minmax(0, 1fr);
   grid-template-rows: 48px 1fr;
   overflow: hidden;
   transition: grid-template-columns 0.2s ease;
@@ -363,7 +363,8 @@ body.side-collapsed .shead {
 main {
   grid-column: 3;
   grid-row: 2;
-  overflow-y: auto;
+  overflow: hidden auto;
+  min-width: 0;
   padding: 20px 24px 40px;
 }
 .wrap {

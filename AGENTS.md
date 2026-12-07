@@ -15,6 +15,7 @@ Adit is meant to be a simple app. The person using it should not have to underst
 - Do the animation on the client straight away, ask the service to do it, then validate against what the service reports. If it failed or does not match, move the interface back to what it was and say why.
 - Use `optimistic()` in `src/js/core.js` for this. Give it `apply`, `request`, `verify` and `undo`, rather than waiting for the service before showing anything.
 - Form controls are drawn by Adit, not the browser. Dropdowns, number boxes, time pickers, sliders and check boxes live in `src/js/ui.js` and apply on their own to plain `select`, `input[type=number]` and `input[type=time]`. Add new shared controls there, never a one-off in a page.
+- Menus and pickers (dropdowns, time editors, theme and rate menus) stay open after something is applied. Default to not closing them. Close one only when that is clearly more convenient, for example a menu of one-off actions, an Enter or Escape press, or a click outside.
 
 ## Stop using
 
