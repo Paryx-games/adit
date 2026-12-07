@@ -362,6 +362,7 @@ export function optionsPage(root, id) {
   }
 
   async function save() {
+    if (changedProps["online-mode"] === "false" && !(await confirm("Turn off account checks", "Anyone who can reach the server can join under any name, including yours with its operator rights.", "Turn off", true))) return false;
     const ok = await attempt(async () => {
       const patch = { ...changedServer };
       if (Object.keys(changedRec).length) patch.recovery = { ...server(id).recovery, ...changedRec };
@@ -455,7 +456,12 @@ export function optionsPage(root, id) {
       const v = q(".ob-version").value, s = server(id);
       if (v === s.mcVersion && s.installed) {
         if (!(await confirm("Reinstall", `Download the latest ${s.kindLabel} build for ${v}?`, "Download"))) return;
-      } else if (!(await confirm("Change version", `Install ${s.kindLabel} ${v}? A backup is made first. Older versions may not load a newer world.`, "Install"))) return;
+      } else {
+        const lost = await invoke("content_without_build", { id, version: v }).catch(() => []);
+        const names = lost.slice(0, 5).join(", ") + (lost.length > 5 ? ` and ${lost.length - 5} more` : "");
+        const warning = lost.length ? ` No build for ${v} yet: ${names}. ${lost.length === 1 ? "It" : "They"} may stop working.` : "";
+        if (!(await confirm("Change version", `Install ${s.kindLabel} ${v}? A backup is made first. Older versions may not load a newer world.${warning}`, "Install"))) return;
+      }
       await attempt(() => invoke("change_version", { id, version: v }), `Now on ${v}`);
       load();
     },

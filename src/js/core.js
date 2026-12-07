@@ -592,6 +592,8 @@ export async function power(id, what) {
   if (!s) return;
   if (what === "start") {
     if (!s.command && !s.eula && !(await acceptEula(s))) return;
+    const free = s.command ? 0 : await invoke("free_memory").catch(() => 0);
+    if (free && free < s.memoryMb && !(await confirm("Not much memory free", `${s.name} is set to use ${gb(s.memoryMb)} GB, but only ${gb(free)} GB is free. Close some programs, or start it anyway.`, "Start anyway"))) return;
     return attempt(() => invoke("start_server", { id }));
   }
   if (what === "kill") {

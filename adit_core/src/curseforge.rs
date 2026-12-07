@@ -1,7 +1,7 @@
 //! CurseForge, through its official API. Needs the person's own API key.
 
 use crate::config::{Kind, Server};
-use crate::content::{Item, Slot, Update};
+use crate::content::{Item, Needed, Plan, Slot, Update};
 use crate::core::{Busy, Core};
 use crate::download::{self, Checksum};
 use crate::util::{valid_file_name, Ctx, R};
@@ -446,6 +446,78 @@ pub async fn install(
         }
     }
     Ok(added)
+}
+
+/// What an install would add, so it can be shown first.
+pub async fn plan(
+    core: &Core,
+    server: &Server,
+    slot: Slot,
+    dir: &Path,
+    present: Vec<String>,
+    project: &str,
+) -> R<Plan> {
+    let have: HashSet<u64> = identify(core, dir, present)
+        .await?
+        .values()
+        .map(|(p, _)| *p)
+        .collect();
+    let top = number(project)?;
+    let (mut required, mut optional, mut clashes) = (Vec::new(), Vec::new(), Vec::new());
+    let mut queue = vec![top];
+    while let Some(id) = queue.pop() {
+        // a dependency with no build is reported properly by the install itself
+        let Some(file) = best_file(core, server, slot, id).await? else {
+            continue;
+        };
+        for dep in file["dependencies"].as_array().into_iter().flatten() {
+            let Some(other) = dep["modId"].as_u64() else {
+                continue;
+            };
+            // 2 is optional, 3 required and 5 incompatible
+            match dep["relationType"].as_u64() {
+                Some(3) if !have.contains(&other) && !required.contains(&other) => {
+                    if required.len() < 30 {
+                        required.push(other);
+                        queue.push(other);
+                    }
+                }
+                Some(2) if id == top && !have.contains(&other) => optional.push(other),
+                Some(5) if have.contains(&other) => clashes.push(other),
+                _ => {}
+            }
+        }
+    }
+    optional.retain(|p| !required.contains(p));
+    let all: Vec<u64> = required
+        .iter()
+        .chain(&optional)
+        .chain(&clashes)
+        .copied()
+        .collect();
+    let known = projects(core, &all).await?;
+    let title = |id: u64| {
+        known
+            .iter()
+            .find(|p| p["id"] == id)
+            .map(|p| text(&p["name"]))
+    };
+    let named = |ids: Vec<u64>| {
+        ids.into_iter()
+            .filter_map(|id| {
+                Some(Needed {
+                    project_id: id.to_string(),
+                    title: title(id)?,
+                })
+            })
+            .collect()
+    };
+    let clashes = clashes.into_iter().filter_map(title).collect();
+    Ok(Plan {
+        required: named(required),
+        optional: named(optional),
+        clashes,
+    })
 }
 
 /// Downloads a specific file, used for updates.

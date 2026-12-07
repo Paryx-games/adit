@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, server, invoke, attempt, confirm, dialog, openUrl, bytes, toast, banners, bannerActions } from "../core.js";
+import { html, icon, el, render, actions, server, invoke, attempt, confirm, modal, dialog, openUrl, bytes, toast, banners, bannerActions } from "../core.js";
 import { enterBlocks, pulse } from "../motion.js";
 import { importFolder } from "../folder.js";
 
@@ -33,6 +33,7 @@ export function contentPage(root, id) {
         <button class="btn sm" data-act="check">${icon("redo")}Check for updates</button>
         <button class="btn sm go" data-act="updateAll" hidden>${icon("download")}Update all</button></span></div>
     <div class="ct-installed" style="display:contents">
+      <div class="ct-missing" style="display:contents"></div>
       <div class="row"><span class="grow muted ct-count"></span></div>
       <section class="card"><ul class="rows ct-list"></ul></section>
     </div>
@@ -60,6 +61,8 @@ export function contentPage(root, id) {
       render(q(".ct-list"), html`<li class="muted">${error || "Reading files..."}</li>`);
       return;
     }
+    render(q(".ct-missing"), html`${(listing.missing || []).map((m) => html`<div class="banner" data-mk="missing-${m.projectId}">${icon("alert")}<div class="grow"><b>${m.title} is ${m.disabledFile ? "turned off" : "missing"}</b>${m.neededBy.join(", ")} will not load without it.</div>
+      <button class="btn sm go" data-act="need" data-project="${m.projectId}" data-title="${m.title}" data-file="${m.disabledFile || ""}" ${s.task || (m.disabledFile && locked()) ? "disabled" : ""}>${m.disabledFile ? "Turn on" : "Install"}</button></div>`)}`);
     const items = listing.items;
     const updates = items.filter((i) => i.update);
     q(".ct-count").textContent = `${items.length} installed`
@@ -143,11 +146,37 @@ export function contentPage(root, id) {
     drawHits();
   }
 
+  /** Enabled files that stop loading without this one. */
+  const dependants = (it) => listing.items.filter((o) => o !== it && o.enabled && it.projectId && o.requires?.includes(it.projectId)).map((o) => o.title);
+
+  /** Shows what comes along with a project. Gives the optional ones picked, or null to call it off. */
+  async function review(project, title) {
+    // without the list the install still brings what is required, so a failed lookup is not in the way
+    const plan = await invoke("content_plan", { id, source, project }).catch(() => null);
+    if (!plan || !(plan.required.length || plan.optional.length || plan.clashes.length)) return [];
+    return modal({
+      title: `Install ${title}`,
+      body: html`${plan.clashes.length ? html`<p><b>Does not work with ${plan.clashes.join(", ")}</b>, which you have installed.</p>` : ""}
+        ${plan.required.length ? html`<p>Also installs what it needs: <b>${plan.required.map((d) => d.title).join(", ")}</b>.</p>` : ""}
+        ${plan.optional.length ? html`<p class="muted">Optional extras:</p>${plan.optional.map((d) => html`<label class="check"><input type="checkbox" value="${d.projectId}"><span><b>${d.title}</b></span></label>`)}` : ""}`,
+      buttons: [
+        { label: "Cancel", value: null },
+        { label: plan.clashes.length ? "Install anyway" : "Install", cls: "go", submit: true, value: (n) => [...n.querySelectorAll("input:checked")].map((box) => box.value) },
+      ],
+    });
+  }
+
   const update = (it) => invoke("content_update", { id, file: it.file, source: it.source, project: it.projectId, version: it.update.versionId });
 
   page.addEventListener("change", async (e) => {
     const box = e.target.closest(".ct-list input[type=checkbox]");
     if (!box) return;
+    const it = listing.items.find((i) => i.file === box.dataset.file);
+    const others = !box.checked && it ? dependants(it) : [];
+    if (others.length && !(await confirm("Turn off", `${others.join(", ")} will not load without ${it.title}.`, "Turn off anyway"))) {
+      box.checked = true;
+      return;
+    }
     await attempt(() => invoke("content_toggle", { id, file: box.dataset.file }));
     load();
   });
@@ -182,18 +211,45 @@ export function contentPage(root, id) {
       load(true);
     },
     updateAll: async () => {
-      for (const it of listing.items.filter((i) => i.update)) if (!(await attempt(() => update(it)))) break;
+      const due = listing.items.filter((i) => i.update);
+      const ok = await modal({
+        title: `Update ${due.length} ${noun()}s`,
+        body: html`${due.map((i) => html`<p><b>${i.title}</b> <span class="muted">${i.version} to ${i.update.number}</span></p>`)}`,
+        buttons: [{ label: "Cancel", value: null }, { label: "Update all", cls: "go", value: true }],
+      });
+      if (!ok) return;
+      for (const it of due) if (!(await attempt(() => update(it)))) break;
       load(true);
     },
     remove: async (t) => {
-      if (!(await confirm("Delete file", `Move ${t.dataset.file} to the Recycle Bin?`, "Delete", true))) return;
+      const it = listing.items.find((i) => i.file === t.dataset.file);
+      const others = it ? dependants(it) : [];
+      const warning = others.length ? ` ${others.join(", ")} will not load without it.` : "";
+      if (!(await confirm("Delete file", `Move ${t.dataset.file} to the Recycle Bin?${warning}`, "Delete", true))) return;
       await attempt(() => invoke("content_remove", { id, file: t.dataset.file }));
+      load();
+    },
+    need: async (t) => {
+      const { project, title, file } = t.dataset;
+      t.disabled = true;
+      if (await attempt(() => (file ? invoke("content_toggle", { id, file }) : invoke("content_install", { id, source: "modrinth", project })))) {
+        offerRestart(title);
+      }
       load();
     },
     install: async (t) => {
       t.disabled = true;
+      const extras = await review(t.dataset.project, t.dataset.title);
+      if (!extras) {
+        t.disabled = false;
+        return;
+      }
       let added = [];
-      if (await attempt(async () => (added = await invoke("content_install", { id, source, project: t.dataset.project })))) {
+      const run = async () => {
+        added = await invoke("content_install", { id, source, project: t.dataset.project });
+        for (const project of extras) added.push(...(await invoke("content_install", { id, source, project })));
+      };
+      if (await attempt(run)) {
         pulse(t);
         toast(added.length > 1 ? `Installed ${t.dataset.title} and ${added.length - 1} dependencies` : `Installed ${t.dataset.title}`);
         load();

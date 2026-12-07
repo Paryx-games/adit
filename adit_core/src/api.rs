@@ -400,6 +400,21 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
             &a.get::<String>("project")?,
         )
         .await),
+        "content_plan" => out(content::plan(
+            core,
+            &id()?,
+            &a.get::<String>("source")?,
+            &a.get::<String>("project")?,
+        )
+        .await),
+        "content_without_build" => {
+            out(content::without_build(core, &id()?, &a.get::<String>("version")?).await)
+        }
+        "free_memory" => {
+            let mut system = sysinfo::System::new();
+            system.refresh_memory();
+            out(Ok(system.available_memory() / 1_048_576))
+        }
         "content_update" => content::upgrade(
             core,
             &id()?,

@@ -100,6 +100,8 @@ pub struct Item {
     pub source: &'static str,
     /// The project page, empty when unknown.
     pub url: String,
+    /// Projects this file cannot load without.
+    pub requires: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -122,6 +124,45 @@ pub struct Listing {
     pub curseforge: bool,
     /// Why CurseForge could not be asked.
     pub curseforge_error: Option<String>,
+    /// Things enabled files need that are not there.
+    pub missing: Vec<Missing>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Missing {
+    pub project_id: String,
+    pub title: String,
+    pub needed_by: Vec<String>,
+    /// Set when it is installed but turned off.
+    pub disabled_file: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Needed {
+    pub project_id: String,
+    pub title: String,
+}
+
+/// What installing a project would bring with it.
+#[derive(Serialize, Default)]
+pub struct Plan {
+    pub required: Vec<Needed>,
+    pub optional: Vec<Needed>,
+    /// Installed things the project says it does not work with.
+    pub clashes: Vec<String>,
+}
+
+/// The project ids a version lists under one kind of dependency.
+fn related(version: &Value, kind: &str) -> Vec<String> {
+    version["dependencies"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|d| d["dependency_type"] == kind)
+        .filter_map(|d| d["project_id"].as_str().map(str::to_string))
+        .collect()
 }
 
 fn scan(dir: &Path, slot: Slot) -> R<Vec<(Item, String)>> {
@@ -321,6 +362,7 @@ async fn describe(
         item.version_id = s(&v["id"]);
         item.project_id = s(&v["project_id"]);
         item.source = "modrinth";
+        item.requires = related(v, "required");
         item.url = format!("{SITE}/project/{}", item.project_id);
         if let Some(p) = projects.iter().find(|p| p["id"] == v["project_id"]) {
             item.title = s(&p["title"]);
@@ -362,15 +404,168 @@ pub async fn list(core: &Core, id: &str, check_updates: bool) -> R<Listing> {
                 .await
                 .err();
     }
+    let items: Vec<Item> = found.into_iter().map(|(i, _)| i).collect();
+    let missing = if slot == Slot::Datapacks {
+        Vec::new()
+    } else {
+        missing(core, &items).await.unwrap_or_default()
+    };
     Ok(Listing {
+        missing,
         noun: slot.noun(),
         folder,
         loaders: loaders(&server, slot),
-        items: found.into_iter().map(|(i, _)| i).collect(),
+        items,
         online,
         curseforge: has_key,
         curseforge_error,
     })
+}
+
+async fn projects(core: &Core, ids: &[String]) -> R<Vec<Value>> {
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    download::json(
+        core.http
+            .get(format!("{API}/projects"))
+            .query(&[("ids", ids_query(ids))]),
+    )
+    .await
+}
+
+/// Required projects that no enabled file provides, with the titles of what needs them.
+fn unmet(items: &[Item]) -> Vec<(String, Vec<String>)> {
+    let have: HashSet<&str> = items
+        .iter()
+        .filter(|i| i.enabled)
+        .map(|i| i.project_id.as_str())
+        .collect();
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    for item in items.iter().filter(|i| i.enabled) {
+        for id in item.requires.iter().filter(|r| !have.contains(r.as_str())) {
+            match out.iter_mut().find(|(p, _)| p == id) {
+                Some((_, needed_by)) => needed_by.push(item.title.clone()),
+                None => out.push((id.clone(), vec![item.title.clone()])),
+            }
+        }
+    }
+    out
+}
+
+async fn missing(core: &Core, items: &[Item]) -> R<Vec<Missing>> {
+    let unmet = unmet(items);
+    let ids: Vec<String> = unmet.iter().map(|(id, _)| id.clone()).collect();
+    let known = projects(core, &ids).await?;
+    Ok(unmet
+        .into_iter()
+        .filter_map(|(project_id, needed_by)| {
+            let project = known.iter().find(|p| p["id"] == project_id.as_str())?;
+            let title = project["title"].as_str()?.to_string();
+            // the same thing from another site, or under another file, counts as being there
+            let provided = items.iter().any(|i| {
+                i.enabled && i.project_id != project_id && i.title.eq_ignore_ascii_case(&title)
+            });
+            let disabled_file = items
+                .iter()
+                .find(|i| !i.enabled && i.project_id == project_id)
+                .map(|i| i.file.clone());
+            (!provided).then_some(Missing {
+                project_id,
+                title,
+                needed_by,
+                disabled_file,
+            })
+        })
+        .collect())
+}
+
+/// What an install would add, so it can be shown first.
+pub async fn plan(core: &Core, id: &str, source: &str, project: &str) -> R<Plan> {
+    let server = core.server(id)?;
+    let slot = Slot::of(&server);
+    let dir = slot.dir(&server)?;
+    let mut found = scan_async(dir.clone(), slot).await?;
+    if source == "curseforge" {
+        let present = found.into_iter().map(|(i, _)| i.file).collect();
+        return curseforge::plan(core, &server, slot, &dir, present, project).await;
+    }
+    describe(core, &server, slot, &mut found, false).await?;
+    let have: HashMap<String, String> = found
+        .into_iter()
+        .filter(|(i, _)| !i.project_id.is_empty())
+        .map(|(i, _)| (i.project_id, i.title))
+        .collect();
+    let top = best_version(core, &server, slot, project).await?;
+    let mut required: Vec<String> = Vec::new();
+    let mut clashes = related(&top, "incompatible");
+    let mut queue = related(&top, "required");
+    while let Some(next) = queue.pop() {
+        if have.contains_key(&next) || required.contains(&next) || required.len() >= 30 {
+            continue;
+        }
+        // a dependency with no build is reported properly by the install itself
+        if let Ok(version) = best_version(core, &server, slot, &next).await {
+            queue.extend(related(&version, "required"));
+            clashes.extend(related(&version, "incompatible"));
+        }
+        required.push(next);
+    }
+    let optional: Vec<String> = related(&top, "optional")
+        .into_iter()
+        .filter(|p| !have.contains_key(p) && !required.contains(p))
+        .collect();
+    let all: Vec<String> = required.iter().chain(&optional).cloned().collect();
+    let known = projects(core, &all).await?;
+    let named = |ids: Vec<String>| {
+        ids.into_iter()
+            .filter_map(|project_id| {
+                let title = known.iter().find(|p| p["id"] == project_id.as_str())?["title"]
+                    .as_str()?
+                    .to_string();
+                Some(Needed { project_id, title })
+            })
+            .collect()
+    };
+    clashes.sort();
+    clashes.dedup();
+    Ok(Plan {
+        required: named(required),
+        optional: named(optional),
+        clashes: clashes
+            .iter()
+            .filter_map(|p| have.get(p).cloned())
+            .collect(),
+    })
+}
+
+/// The installed files that have no build for another Minecraft version.
+pub async fn without_build(core: &Core, id: &str, version: &str) -> R<Vec<String>> {
+    let server = core.server(id)?;
+    let slot = Slot::of(&server);
+    let mut found = scan_async(slot.dir(&server)?, slot).await?;
+    found.retain(|(i, _)| i.enabled);
+    describe(core, &server, slot, &mut found, false).await?;
+    found.retain(|(i, _)| !i.project_id.is_empty());
+    if found.is_empty() {
+        return Ok(vec![]);
+    }
+    let builds: HashMap<String, Value> = download::json(
+        core.http
+            .post(format!("{API}/version_files/update"))
+            .json(&json!({
+                "hashes": found.iter().map(|(_, h)| h).collect::<Vec<_>>(),
+                "algorithm": "sha1",
+                "loaders": loaders(&server, slot),
+                "game_versions": [version],
+            })),
+    )
+    .await?;
+    Ok(found
+        .into_iter()
+        .filter(|(_, hash)| !builds.contains_key(hash))
+        .map(|(i, _)| i.title)
+        .collect())
 }
 
 pub async fn search(
@@ -655,4 +850,30 @@ pub fn add_files(core: &Core, id: &str, paths: &[String]) -> R<u32> {
     }
     reload_datapacks(core, id, slot);
     Ok(added)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_enabled_files_need_and_lack_is_unmet() {
+        let item = |id: &str, enabled, requires: &[&str]| Item {
+            project_id: id.into(),
+            title: id.to_uppercase(),
+            enabled,
+            requires: requires.iter().map(|r| r.to_string()).collect(),
+            ..Default::default()
+        };
+        let items = [
+            item("a", true, &["lib", "api"]),
+            item("b", true, &["lib"]),
+            item("api", true, &[]),
+            item("off", false, &["other"]),
+        ];
+        assert_eq!(
+            unmet(&items),
+            vec![("lib".to_string(), vec!["A".to_string(), "B".to_string()])]
+        );
+    }
 }
