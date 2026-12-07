@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.2.0
 
 - Adit lives in the tray. Closing the window leaves running servers going, and starting with Windows opens
   no window.
@@ -14,9 +14,6 @@
   changes, such as removing something another mod needs or changing the Minecraft version.
 - Create a server from a modpack on Modrinth or from a `.mrpack` file.
 - Let Bedrock players join Paper, Purpur, Fabric and NeoForge servers with one switch.
-
-## v0.2.0
-
 - Add a server Adit does not manage: give it a script (`.bat`, `.cmd`, `.ps1`, `.sh`) or a command and a
   folder. It gets start, stop and restart, the console, players, memory and CPU, connection details,
   public access, the file browser, crash recovery and start with the service. Adit never changes or deletes
