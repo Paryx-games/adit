@@ -73,8 +73,10 @@ pub fn set_file(core: &Core, id: &str, data: &str) -> R<()> {
         .ctx("Could not save the icon")?;
     // Minecraft shows `server-icon.png` (64 by 64) in the multiplayer list, so players see it too.
     // It is read when the server starts.
-    std::fs::write(server.dir.join("server-icon.png"), square_png(&bytes, 64)?)
-        .ctx("Could not save server-icon.png in the server folder")?;
+    if !server.external() {
+        std::fs::write(server.dir.join("server-icon.png"), square_png(&bytes, 64)?)
+            .ctx("Could not save server-icon.png in the server folder")?;
+    }
     core.edit_server(id, |s| s.icon = "file".into())?;
     Ok(())
 }

@@ -106,6 +106,9 @@ fn copy_tree(from: &Path, to: &Path) -> R<()> {
 /// move has to copy, for example across drives.
 pub fn relocate(core: &Arc<Core>, id: &str, parent: &str) -> R<()> {
     let server = core.server(id)?;
+    if server.external() {
+        return Err("Adit does not move a command server's folder".into());
+    }
     if server.origin.is_some() {
         return Err(
             "This server works on a copy of another folder, so it stays where it is".into(),
@@ -143,6 +146,61 @@ pub fn relocate(core: &Arc<Core>, id: &str, parent: &str) -> R<()> {
     core.log(id, "you", format!("Server moved to {}", dir.display()));
     core.changed();
     Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandServer {
+    pub name: String,
+    pub command: String,
+    pub folder: String,
+    #[serde(default)]
+    pub stop_command: String,
+}
+
+fn check_line(text: &str) -> R<String> {
+    let text = text.trim();
+    if text.contains(['\r', '\n']) {
+        return Err("Use a single line".into());
+    }
+    Ok(text.to_string())
+}
+
+/// Adds a server Adit does not manage: something to run, and a folder to run it in.
+pub fn add_command(core: &Arc<Core>, req: CommandServer) -> R<String> {
+    let name = check_name(&req.name)?;
+    let command = check_line(&req.command)?;
+    if command.is_empty() {
+        return Err("Enter what to run".into());
+    }
+    let dir = PathBuf::from(req.folder.trim());
+    if !dir.is_absolute() || !dir.is_dir() {
+        return Err("Pick the folder to run it in".into());
+    }
+    let id = new_id();
+    let server: Server = serde_json::from_value(serde_json::json!({
+        "id": id,
+        "name": name,
+        "kind": Kind::Custom,
+        "mcVersion": "",
+        "dir": dir,
+        "jar": "",
+        "javaMajor": 0,
+        "memoryMb": 0,
+        "icon": "grass",
+        "monitoring": false,
+        "imported": true,
+        "createdAt": now_ms(),
+        "command": command,
+        "stopCommand": check_line(&req.stop_command)?,
+    }))
+    .ctx("Could not add the server")?;
+    core.edit(|s| {
+        s.servers.push(server);
+        Ok(())
+    })?;
+    core.changed();
+    Ok(id)
 }
 
 pub fn check_name(name: &str) -> R<String> {
@@ -253,6 +311,8 @@ pub async fn create(core: &Arc<Core>, req: NewServer) -> R<String> {
         upnp: Default::default(),
         schedules: Vec::new(),
         monitoring: true,
+        command: String::new(),
+        stop_command: String::new(),
         imported: false,
         origin: None,
         public: Default::default(),
@@ -533,6 +593,8 @@ pub async fn import(core: &Arc<Core>, req: Import) -> R<String> {
         upnp: Default::default(),
         schedules: Vec::new(),
         monitoring: true,
+        command: String::new(),
+        stop_command: String::new(),
         imported: true,
         public: Default::default(),
         motd_rotation: Default::default(),
@@ -608,6 +670,8 @@ pub struct Patch {
     pub upnp: Option<Upnp>,
     pub schedules: Option<Vec<Schedule>>,
     pub monitoring: Option<bool>,
+    pub command: Option<String>,
+    pub stop_command: Option<String>,
     pub jar: Option<String>,
     pub backups: Option<BackupPlan>,
     pub sync: Option<SyncPlan>,
@@ -761,6 +825,16 @@ pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
                 origin.sync = v;
             }
         }
+        if s.external() {
+            if let Some(v) = p.command.as_deref().and_then(|v| check_line(v).ok()) {
+                if !v.is_empty() {
+                    s.command = v;
+                }
+            }
+            if let Some(v) = p.stop_command.as_deref().and_then(|v| check_line(v).ok()) {
+                s.stop_command = v;
+            }
+        }
         if let Some(mut v) = p.backups {
             v.keep = v.keep.clamp(1, 100);
             v.interval_hours = v.interval_hours.min(24 * 30);
@@ -815,7 +889,8 @@ pub fn delete(core: &Arc<Core>, id: &str, delete_files: bool) -> R<()> {
     if core.live(id, |l| l.status != Status::Stopped) {
         return Err("Stop the server first".into());
     }
-    if delete_files {
+    // a command server's folder belongs to the person, so it always stays
+    if delete_files && !server.external() {
         // everything goes to the Recycle Bin so a mistake can be undone
         if server.dir.exists() {
             trash::delete(&server.dir).ctx("Could not move the folder to the Recycle Bin")?;
@@ -922,6 +997,51 @@ mod tests {
         let f = inspect(d.path()).unwrap();
         assert_eq!((f.kind, f.mc_version.as_str()), (Kind::NeoForge, "1.21.1"));
         assert!(installed_target(d.path(), Kind::Quilt, "26.2", "0.30.2").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_command_server_runs_stops_and_keeps_its_files() {
+        let data = tempfile::tempdir().unwrap();
+        let core = Arc::new(Core::new(
+            data.path().to_path_buf(),
+            crate::config::Store::default(),
+        ));
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("keep.txt"), "x").unwrap();
+        let waits = if cfg!(windows) {
+            "echo hello && ping -n 60 127.0.0.1 >nul"
+        } else {
+            "echo hello && sleep 60"
+        };
+        let id = add_command(
+            &core,
+            CommandServer {
+                name: "Scripted".into(),
+                command: waits.into(),
+                folder: folder.path().to_string_lossy().into_owned(),
+                stop_command: String::new(),
+            },
+        )
+        .unwrap();
+
+        runtime::start(&core, &id).await.unwrap();
+        assert!(core.live(&id, |l| l.status == Status::Running));
+        for _ in 0..100 {
+            if core.live(&id, |l| l.console.iter().any(|x| x.text.contains("hello"))) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        assert!(core.live(&id, |l| l.console.iter().any(|x| x.text.contains("hello"))));
+
+        // with no stop command, stopping ends the whole process tree
+        runtime::stop(&core, &id).unwrap();
+        runtime::wait_stopped(&core, &id, std::time::Duration::from_secs(10))
+            .await
+            .unwrap();
+
+        delete(&core, &id, true).unwrap();
+        assert!(folder.path().join("keep.txt").is_file());
     }
 
     /// Everything the Options page can send at once, as the page sends it.

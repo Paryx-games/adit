@@ -359,6 +359,19 @@ pub struct Server {
     pub created_at: i64,
     #[serde(default)]
     pub backups: BackupPlan,
+    /// A script or command line that runs the server. When set, Adit only starts, stops and watches
+    /// it: it installs nothing and never changes or deletes the folder's files.
+    #[serde(default)]
+    pub command: String,
+    /// What is typed into a command server to stop it. Empty ends its processes instead.
+    #[serde(default)]
+    pub stop_command: String,
+}
+
+impl Server {
+    pub fn external(&self) -> bool {
+        !self.command.is_empty()
+    }
 }
 
 fn yes() -> bool {

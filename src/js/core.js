@@ -591,7 +591,7 @@ export async function power(id, what) {
   const s = server(id);
   if (!s) return;
   if (what === "start") {
-    if (!s.eula && !(await acceptEula(s))) return;
+    if (!s.command && !s.eula && !(await acceptEula(s))) return;
     return attempt(() => invoke("start_server", { id }));
   }
   if (what === "kill") {
@@ -599,7 +599,7 @@ export async function power(id, what) {
     return attempt(() => invoke("kill_server", { id }));
   }
   if (state.settings.confirmStop || s.players.length) {
-    const who = s.players.length ? `${s.players.length} player${s.players.length > 1 ? "s are" : " is"} online and will be disconnected.` : "The world will be saved first.";
+    const who = s.players.length ? `${s.players.length} player${s.players.length > 1 ? "s are" : " is"} online and will be disconnected.` : server(id).command ? "Its stop command runs first." : "The world will be saved first.";
     if (!(await confirm(what === "stop" ? "Stop server" : "Restart server", who, what === "stop" ? "Stop" : "Restart"))) return;
   }
   return attempt(() => invoke(what === "stop" ? "stop_server" : "restart_server", { id }));
@@ -612,7 +612,7 @@ export function powerButtons(s, small = false) {
     return html`<button class="btn go ${sm}" data-mk="start-${s.id}" data-act="start" data-id="${s.id}" ${busy ? "disabled" : ""} data-tip="Start server">${icon("play")}Start</button>`;
   if (s.status === "running")
     return html`<button class="btn ${sm}" data-mk="restart-${s.id}" data-act="restart" data-id="${s.id}" data-tip="Stops it, then starts it again">${icon("redo")}Restart</button>
-      <button class="btn stop ${sm}" data-mk="stop-${s.id}" data-act="stop" data-id="${s.id}" data-tip="Saves the world and shuts down">${icon("stop")}Stop</button>`;
+      <button class="btn stop ${sm}" data-mk="stop-${s.id}" data-act="stop" data-id="${s.id}" data-tip="${s.command ? "Shuts the server down" : "Saves the world and shuts down"}">${icon("stop")}Stop</button>`;
   return html`${s.status === "starting" ? html`<button class="btn stop ${sm}" data-mk="stop-${s.id}" data-act="stop" data-id="${s.id}">${icon("stop")}Stop</button>` : ""}
     <button class="btn ${sm}" data-mk="kill-${s.id}" data-act="kill" data-id="${s.id}" data-tip="Ends the process without saving">Force kill</button>`;
 }

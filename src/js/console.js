@@ -56,12 +56,13 @@ export function consoleView(id, { full = false, filter = () => true, limit = 300
     const s = server(id);
     const online = s && s.status !== "stopped";
     input.disabled = !online;
-    input.placeholder = online ? "Send a command, Tab to complete" : "Server is offline";
+    input.placeholder = !online ? "Server is offline" : s.command ? "Send a command" : "Send a command, Tab to complete";
   }
 
   function candidates() {
     const v = input.value.replace(/^\//, "");
-    if (!v) return [];
+    // Minecraft's commands mean nothing to someone's own script
+    if (!v || server(id)?.command) return [];
     const players = (server(id)?.players || []).map((p) => p.name);
     const cut = v.lastIndexOf(" ");
     const word = v.slice(cut + 1).toLowerCase(), head = v.slice(0, cut + 1);

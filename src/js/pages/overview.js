@@ -4,6 +4,8 @@ import { chartView } from "../chart.js";
 import { unavailable } from "../na.js";
 
 export function overview(root, id) {
+  // a command server is only run and watched, so what needs knowledge of Minecraft is left out
+  const external = !!server(id).command;
   const term = consoleView(id, { limit: 200 });
   const chart = chartView(id);
   const page = el(html`<div style="display:contents">
@@ -26,14 +28,19 @@ export function overview(root, id) {
   const q = (s) => page.querySelector(s);
   q(".ov-console").appendChild(term.node);
   q(".cols .stack").appendChild(chart.node);
+  if (external) {
+    page.querySelectorAll('[data-stat="players"], [data-stat="tps"], .cols > .stack:last-child').forEach((x) => { x.hidden = true; });
+    q(".cols").style.gridTemplateColumns = "minmax(0, 1fr)";
+    q(".stats").style.gridTemplateColumns = "repeat(2, minmax(0, 1fr))";
+  }
 
   function hero() {
     const s = server(id);
     render(q(".hero"), html`<canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas>
       <div class="info"><h1>${s.name}</h1><div class="chips">
         <span class="chip status" data-swap data-s="${s.status}">${STATUS[s.status]}</span>
-        <span class="chip">${icon("box")}${s.kindLabel} ${s.mcVersion}</span>
-        <span class="chip">Java ${s.javaMajor}</span>
+        ${external ? html`<span class="chip">${icon("term")}${s.kindLabel}</span>` : html`<span class="chip">${icon("box")}${s.kindLabel} ${s.mcVersion}</span>
+        <span class="chip">Java ${s.javaMajor}</span>`}
         ${s.origin ? html`<span class="chip" data-tip="Imported from this PC" data-sub="${s.origin.path}">${icon("folder")}Imported</span>` : ""}
         <span class="chip" data-tip="Uptime" data-sub="Time since the last start">${icon("clock")}<span class="up">${s.startedAt ? duration(s.startedAt) : "Offline"}</span></span>
       </div></div>
@@ -52,7 +59,8 @@ export function overview(root, id) {
     set("players", html`${s.players.length} <small>/ ${s.maxPlayers}</small>`, s.players.length / s.maxPlayers);
     set("tps", s.tpsNote ? html`N/A <small>not available</small>` : m?.tps != null ? html`${m.tps.toFixed(1)} <small>${m.mspt != null ? `${m.mspt.toFixed(1)} ms/tick` : ""}</small>` : html`–`, s.tpsNote ? 0 : (m?.tps ?? 0) / 20);
     unavailable(q('[data-stat="tps"]'), "TPS not available", s.tpsNote);
-    set("ram", html`${m ? gb(m.mem) : 0} <small>/ ${gb(s.memoryMb)} GB</small>`, (m?.mem ?? 0) / s.memoryMb);
+    const total = external ? state.system.memoryMb || 16384 : s.memoryMb;
+    set("ram", html`${m ? gb(m.mem) : 0} <small>${external ? "GB" : `/ ${gb(total)} GB`}</small>`, (m?.mem ?? 0) / total);
     set("cpu", html`${m ? Math.round(m.cpu) : 0}%`, (m?.cpu ?? 0) / 100);
     const up = q(".hero .up");
     if (up) up.textContent = s.startedAt ? duration(s.startedAt) : "Offline";
@@ -94,10 +102,12 @@ export function overview(root, id) {
     if (next !== bannerMarkup) render(q(".ov-banners"), (bannerMarkup = next));
     hero();
     stats();
-    players();
-    connect();
+    if (!external) {
+      players();
+      connect();
+    }
     term.refresh();
-    if (busy && !s.task) backups();
+    if (!external && busy && !s.task) backups();
     busy = !!s.task;
   }
 
@@ -119,7 +129,7 @@ export function overview(root, id) {
   });
 
   update();
-  backups();
+  if (!external) backups();
   const timer = setInterval(() => { stats(); players(); }, 15000);
 
   return {

@@ -1,19 +1,22 @@
 // Performance chart: every series is plotted as a percent of its own maximum so lines compare.
 
-import { html, icon, el, feed, peek, store, server } from "./core.js";
+import { html, icon, el, feed, peek, store, server, state } from "./core.js";
 import { unavailable } from "./na.js";
 
 const WINDOW = 60000;
 const RATES = [[500, "0.5 seconds", "120 points"], [1000, "1 second", "60 points"], [2000, "2 seconds", "30 points"], [5000, "5 seconds", "12 points"]];
 
 export function chartView(id) {
-  const memMax = () => server(id)?.memoryMb || 4096;
-  const SERIES = [
-    { k: "mem", name: "Memory", c: "#4f9cff", max: memMax, fmt: (v) => `${(v / 1024).toFixed(2)} / ${(memMax() / 1024).toFixed(1)} GB`, desc: "Memory used by the server process" },
+  // a command server has no memory limit of its own and reports no ticks
+  const external = !!server(id)?.command;
+  const memMax = () => server(id)?.memoryMb || (external && state.system.memoryMb) || 4096;
+  const ALL = [
+    { k: "mem", name: "Memory", c: "#4f9cff", max: memMax, fmt: (v) => `${(v / 1024).toFixed(2)}${external ? "" : ` / ${(memMax() / 1024).toFixed(1)}`} GB`, desc: "Memory used by the server process" },
     { k: "cpu", name: "CPU", c: "#a97bff", max: () => 100, fmt: (v) => `${Math.round(v)}%`, desc: "Server CPU load across all cores" },
     { k: "tps", name: "TPS", c: "#1bd96a", max: () => 20, fmt: (v) => `${v.toFixed(1)} ticks/s`, desc: "Ticks per second, 20 is perfect" },
     { k: "mspt", name: "Tick time", c: "#ff6fae", max: () => 50, fmt: (v) => `${v.toFixed(1)} ms`, desc: "Average time per tick, 50 ms is the limit" },
   ];
+  const SERIES = external ? ALL.slice(0, 2) : ALL;
   let enabled;
   try { enabled = JSON.parse(store.get("q-series3")); } catch {}
   enabled ||= { mem: true, cpu: true, tps: true, mspt: false };

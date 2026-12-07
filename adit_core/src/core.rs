@@ -281,7 +281,11 @@ impl Core {
         let port = props::port(&server.dir);
         let max_players = props::max_players(&server.dir);
         let eula = props::eula_accepted(&server.dir);
-        let kind_label = server.kind.label();
+        let kind_label = if server.external() {
+            "Command"
+        } else {
+            server.kind.label()
+        };
         let id = server.id.clone();
         self.live(&id, |l| View {
             tps_note: timing_note(&server, l.no_tick_query, true),

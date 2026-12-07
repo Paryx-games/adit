@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.0
+
+- Add a server Adit does not manage: give it a script (`.bat`, `.cmd`, `.ps1`, `.sh`) or a command and a
+  folder. It gets start, stop and restart, the console, live memory and CPU, the file browser, crash
+  recovery and start with the service. Adit never changes or deletes its files.
+
 ## v0.1.0
 
 First release of Adit, a Windows panel for running Minecraft servers.

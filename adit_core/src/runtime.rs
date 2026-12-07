@@ -248,6 +248,20 @@ async fn launch(core: &Arc<Core>, server: &Server, run: u64, busy: &mut Busy) ->
             server.dir.display()
         ));
     }
+    if server.external() {
+        core.log(id, "you", format!("Running {}", server.command));
+        let cmd = shell_command(&server.command, &server.dir);
+        supervise(core, id, run, cmd, "Could not run the command")?;
+        // there is no known line that says it is ready, so a started process counts as running
+        core.live(id, |l| {
+            if l.run == run && l.status == Status::Starting {
+                l.status = Status::Running;
+                l.started_at = Some(now_ms());
+            }
+        });
+        core.changed();
+        return Ok(());
+    }
     if !server.jar.starts_with('@') && !server.dir.join(&server.jar).is_file() {
         return Err(format!("{} is missing from the server folder", server.jar));
     }
@@ -284,16 +298,79 @@ async fn launch(core: &Arc<Core>, server: &Server, run: u64, busy: &mut Busy) ->
         crate::devlog::shorten(&args.join(" "), 300)
     );
     let mut cmd = tokio::process::Command::new(&java);
-    cmd.args(&args)
-        .current_dir(&server.dir)
-        .stdin(Stdio::piped())
+    cmd.args(&args).current_dir(&server.dir);
+    supervise(core, id, run, cmd, "Could not start Java")
+}
+
+/// The process for a command server: a `.ps1` or `.sh` file goes to its shell, anything else is
+/// run as a command line.
+fn shell_command(command: &str, dir: &std::path::Path) -> tokio::process::Command {
+    let bare = command.trim_matches('"');
+    let script = dir.join(bare);
+    let ends = |ext: &str| bare.to_ascii_lowercase().ends_with(ext) && script.is_file();
+    let mut cmd = if ends(".ps1") {
+        let mut c = tokio::process::Command::new("powershell");
+        c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&script);
+        c
+    } else if ends(".sh") {
+        let mut c = tokio::process::Command::new("bash");
+        c.arg(&script);
+        c
+    } else {
+        line_command(command)
+    };
+    cmd.current_dir(dir);
+    cmd
+}
+
+#[cfg(windows)]
+fn line_command(command: &str) -> tokio::process::Command {
+    let mut c = tokio::process::Command::new("cmd");
+    // passed raw so the quotes the person typed reach the shell unchanged
+    c.raw_arg(format!("/d /s /c \"{command}\""));
+    c
+}
+
+#[cfg(not(windows))]
+fn line_command(command: &str) -> tokio::process::Command {
+    let mut c = tokio::process::Command::new("sh");
+    c.args(["-c", command]);
+    c
+}
+
+/// Ends a process and everything it started, which a script's server is part of.
+fn kill_tree(pid: u32) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &pid.to_string()])
+            .creation_flags(0x0800_0000)
+            .output();
+    }
+    #[cfg(not(windows))]
+    let _ = std::process::Command::new("pkill")
+        .args(["-KILL", "-P", &pid.to_string()])
+        .output();
+}
+
+/// Runs a server process and wires its console, kill switch and exit into the live state.
+fn supervise(
+    core: &Arc<Core>,
+    id: &str,
+    run: u64,
+    mut cmd: tokio::process::Command,
+    failure: &str,
+) -> R<()> {
+    cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
-    let mut child = cmd.spawn().ctx("Could not start Java")?;
-    dev!("server", "{id}: Java started, pid {:?}", child.id());
+    let mut child = cmd.spawn().ctx(failure)?;
+    dev!("server", "{id}: process started, pid {:?}", child.id());
     core.job.adopt(&child);
 
     let mut stdin = child.stdin.take().ok_or("No input pipe")?;
@@ -327,11 +404,17 @@ async fn launch(core: &Arc<Core>, server: &Server, run: u64, busy: &mut Busy) ->
     });
 
     let (core, id) = (core.clone(), id.to_string());
+    let tree = core.server(&id).is_ok_and(|s| s.external());
     tokio::spawn(async move {
         let status = loop {
             tokio::select! {
                 s = child.wait() => break s,
-                _ = kill.notified() => { let _ = child.start_kill(); }
+                _ = kill.notified() => {
+                    if let Some(pid) = child.id().filter(|_| tree) {
+                        kill_tree(pid);
+                    }
+                    let _ = child.start_kill();
+                }
             }
         };
         for r in readers {
@@ -442,7 +525,7 @@ fn wait_text(delay: Duration) -> String {
 
 /// Keeps a server's own log folder inside the size cap once it has let go of its files.
 fn logs_after_stop(core: &Arc<Core>, id: &str) {
-    if let Ok(server) = core.server(id) {
+    if let Some(server) = core.server(id).ok().filter(|s| !s.external()) {
         let cap = u64::from(core.settings().server_log_mb) << 20;
         let (removed, _) = logs::prune_server_logs(&server.dir, cap);
         if removed > 0 {
@@ -798,13 +881,25 @@ pub fn stop(core: &Arc<Core>, id: &str) -> R<()> {
         core.changed();
         return Ok(());
     }
+    let server = core.server(id)?;
+    let word = if server.external() {
+        server.stop_command
+    } else {
+        "stop".to_string()
+    };
     let (run, kill) = core.live(id, |l| match (l.status, &l.stdin) {
         (Status::Stopped, _) => Err("The server is not running".to_string()),
         (_, None) => Err("The server is still preparing, try again in a moment".to_string()),
         (_, Some(tx)) => {
             l.stop_requested = true;
             l.status = Status::Stopping;
-            let _ = tx.send("stop".into());
+            if word.is_empty() {
+                if let Some(k) = &l.kill {
+                    k.notify_one();
+                }
+            } else {
+                let _ = tx.send(word.clone());
+            }
             Ok((l.run, l.kill.clone()))
         }
     })?;

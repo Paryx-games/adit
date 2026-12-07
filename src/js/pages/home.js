@@ -32,8 +32,8 @@ export function home(root) {
     totals();
     const markup = String(state.servers.length
       ? html`<div class="grid">${state.servers.map((s) => html`<article class="card scard" data-mk="${s.id}">
-          <a href="#/server/${s.id}/overview"><canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas><div><b>${s.name}</b><span class="muted">${s.kindLabel} ${s.mcVersion} · port ${s.port}</span></div></a>
-          <div class="chips" style="margin:0"><span class="chip status" data-swap data-s="${s.status}">${STATUS[s.status]}</span>${s.origin ? html`<span class="chip" data-tip="Imported from this PC" data-sub="${s.origin.path}">${icon("folder")}Imported</span>` : ""}<span class="chip">${icon("users")}${s.players.length} / ${s.maxPlayers}</span>
+          <a href="#/server/${s.id}/overview"><canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas><div><b>${s.name}</b><span class="muted">${s.command ? "Runs your own command" : `${s.kindLabel} ${s.mcVersion} · port ${s.port}`}</span></div></a>
+          <div class="chips" style="margin:0"><span class="chip status" data-swap data-s="${s.status}">${STATUS[s.status]}</span>${s.origin ? html`<span class="chip" data-tip="Imported from this PC" data-sub="${s.origin.path}">${icon("folder")}Imported</span>` : ""}${s.command ? "" : html`<span class="chip">${icon("users")}${s.players.length} / ${s.maxPlayers}</span>`}
           ${s.task ? html`<span class="chip">${s.task.label}${s.task.progress != null ? ` ${Math.round(s.task.progress * 100)}%` : ""}</span>` : ""}${s.error ? html`<span class="chip" style="color:var(--red)" data-tip="${s.error}">${icon("alert")}Problem</span>` : ""}</div>
           <div class="actions">${!s.installed && !s.task ? html`<button class="btn sm go" data-act="retry" data-id="${s.id}">Retry install</button>` : powerButtons(s, true)}</div>
         </article>`)}</div>`

@@ -17,6 +17,7 @@ import { contentPage } from "./pages/content.js";
 import { filesPage } from "./pages/files.js";
 import { backupsPage } from "./pages/backups.js";
 import { optionsPage } from "./pages/options.js";
+import { commandOptions } from "./pages/command.js";
 import { worldsPage } from "./pages/worlds.js";
 import { playerPage } from "./pages/player.js";
 
@@ -34,16 +35,19 @@ const TABS = [
   ["options", "Options", "gear", optionsPage],
 ];
 
+/** A command server has only the tabs that work without knowing what it runs. */
+const tabsFor = (s) => (s?.command ? TABS.filter((t) => ["overview", "console", "files", "options"].includes(t[0])) : TABS);
+
 /* ---------- routing ---------- */
 
 let route = null, page = null, currentHash = null, navigating = false;
 
 function parse(hash) {
   const p = hash.replace(/^#\/?/, "").split("/");
-  if (p[0] === "new") return { name: "new", mode: p[1] === "import" ? "import" : "create" };
+  if (p[0] === "new") return { name: "new", mode: ["import", "command"].includes(p[1]) ? p[1] : "create" };
   if (p[0] === "settings") return { name: "settings" };
   if (p[0] === "server" && server(p[1])) {
-    const tab = TABS.some((t) => t[0] === p[2]) ? p[2] : "overview";
+    const tab = tabsFor(server(p[1])).some((t) => t[0] === p[2]) ? p[2] : "overview";
     const player = tab === "players" && /^\.?[A-Za-z0-9_]{1,16}$/.test(p[3] || "") ? p[3] : "";
     return { name: "server", id: p[1], tab, player };
   }
@@ -89,6 +93,7 @@ function mount(next) {
   swapPage(root, fresh, () => {
     shell();
     if (route.player) page = playerPage(fresh, route.id, route.player);
+    else if (route.name === "server" && route.tab === "options" && server(route.id)?.command) page = commandOptions(fresh, route.id);
     else if (route.name === "server") page = TABS.find((t) => t[0] === route.tab)[3](fresh, route.id);
     else page = { home, new: newPage, settings: settingsPage }[route.name](fresh, route);
     paint(fresh);
@@ -124,7 +129,7 @@ function shell() {
   document.body.classList.toggle("no-side", !s);
   if (s) {
     set("sideHead", html`<canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas><div><b>${s.name}</b><small>${s.kindLabel} ${s.mcVersion}</small></div>`);
-    set("sideNav", html`${TABS.map(([k, label, ic]) => html`<a class="item ${route.tab === k ? "on" : ""} ${k === "access" && s.public?.stale ? "alert" : ""}" data-mk="${k}" href="#/server/${s.id}/${k}" data-tip="${label}" data-when="side" data-pos="right" ${route.tab === k ? html`aria-current="page"` : ""}>${icon(ic)}<span class="lbl">${label}</span>${k === "access" && s.public?.stale ? html`<span class="sr-only"> (the address changed)</span>` : ""}</a>`)}`);
+    set("sideNav", html`${tabsFor(s).map(([k, label, ic]) => html`<a class="item ${route.tab === k ? "on" : ""} ${k === "access" && s.public?.stale ? "alert" : ""}" data-mk="${k}" href="#/server/${s.id}/${k}" data-tip="${label}" data-when="side" data-pos="right" ${route.tab === k ? html`aria-current="page"` : ""}>${icon(ic)}<span class="lbl">${label}</span>${k === "access" && s.public?.stale ? html`<span class="sr-only"> (the address changed)</span>` : ""}</a>`)}`);
     const tab = TABS.find((t) => t[0] === route.tab)[1];
     set("crumb", html`<a href="#/">Servers</a>${icon("chev-r")}<a href="#/server/${s.id}/overview">${s.name}</a>${route.tab !== "overview" ? html`${icon("chev-r")}${route.player ? html`<a href="#/server/${s.id}/players">${tab}</a>${icon("chev-r")}${route.player}` : tab}` : ""}`);
   } else {
