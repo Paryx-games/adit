@@ -1,6 +1,10 @@
 <a id="readme-top"></a>
 
 <div align="center">
+  <a href="https://github.com/Paryx-games/adit">
+    <img src="src-tauri/icons/128x128@2x.png" alt="Adit" width="128">
+  </a>
+
   <h3 align="center">Adit</h3>
 
   <p align="center">
