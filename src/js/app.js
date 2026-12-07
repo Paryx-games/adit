@@ -4,7 +4,7 @@ import { html, icon, render, state, server, invoke, listen, store, toast, modal,
 import { THEMES, applyTheme, setTheme, onTheme } from "./theme.js";
 import { tooltips } from "./tooltips.js";
 import { watchControls } from "./ui.js";
-import { motion, swapPage, reveal, dismiss, play, OUT, still } from "./motion.js";
+import { motion, swapPage, reveal, dismiss, play, enterBlocks, OUT, still } from "./motion.js";
 import { home } from "./pages/home.js";
 import { newPage } from "./pages/new.js";
 import { settingsPage } from "./pages/settings.js";
@@ -76,7 +76,11 @@ function mount(next) {
   page?.destroy?.();
   page = null;
   // going from one server to another is a change of place, so it is shown
-  const switching = route?.name === "server" && next.name === "server" && route.id !== next.id;
+  const prev = route;
+  const sameServer = prev?.name === "server" && next.name === "server" && prev.id === next.id;
+  // moving between tabs of a server slides sideways, towards the tab that was chosen
+  const along = sameServer ? Math.sign(TABS.findIndex((t) => t[0] === next.tab) - TABS.findIndex((t) => t[0] === prev.tab)) : 0;
+  const changed = !!prev && (prev.name !== next.name || prev.id !== next.id || prev.tab !== next.tab || prev.player !== next.player);
   route = next;
   document.querySelectorAll(".pop").forEach((m) => dismiss(m));
   const root = $("page");
@@ -89,8 +93,11 @@ function mount(next) {
     else page = { home, new: newPage, settings: settingsPage }[route.name](fresh, route);
     paint(fresh);
   });
-  // it slides in from slightly below but never starts invisible, so there is no empty frame
-  if (switching && !still()) play(fresh, [{ opacity: 0.6, translate: "0 8px" }, { opacity: 1, translate: "0 0" }], { duration: 180, easing: OUT });
+  // every change of page slides in without ever starting invisible, then its blocks settle one after another
+  if (changed && !still()) {
+    play(fresh, [{ opacity: 0.5, translate: `${along * 20}px ${along ? 0 : 10}px` }, { opacity: 1, translate: "0 0" }], { duration: 220, easing: OUT });
+    enterBlocks(fresh, ".card, .scard, .banner, .tbl, .stat, .mc, .set-nav");
+  }
   // a page change has to be noticed without sight: say it, retitle the window and move focus to it
   const s = route.name === "server" ? server(route.id) : null;
   const where = s ? `${s.name}, ${TABS.find((t) => t[0] === route.tab)[1]}` : LABELS[route.name];
