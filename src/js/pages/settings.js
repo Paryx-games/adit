@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, state, invoke, attempt, confirm, dialog, gb, openUrl, duration, announce, SERVER_TABS } from "../core.js";
+import { html, icon, el, render, actions, state, invoke, attempt, confirm, dialog, gb, openUrl, duration, announce, SERVER_TABS, releaseNotes, installUpdate, offerUpdate, actionsForLinks } from "../core.js";
 import { THEMES, themePref, setTheme } from "../theme.js";
 import { reveal, enterBlocks } from "../motion.js";
 
@@ -104,7 +104,7 @@ export function settingsPage(root) {
     render(q(".st-upd"), html`
       <div class="setting"><div><b>Adit ${state.system.version}</b><small>${u ? (u.newer ? `Version ${u.latest} is available.` : "You are on the latest version.") : "Not checked yet."}</small></div>
         <button class="btn sm" data-act="checkUpdate" ${checking ? "disabled" : ""}>${icon("redo")}${checking ? "Checking..." : "Check for updates"}</button></div>
-      ${u?.newer ? html`<div class="update-box"><b>What is new in ${u.latest}</b><pre class="notes selectable" tabindex="0">${u.notes || "No notes were published for this release."}</pre>
+      ${u?.newer ? html`<div class="update-box"><b>What is new in ${u.latest}</b>${releaseNotes(u)}
         <div class="row"><button class="btn go" data-act="installUpdate">${icon("download")}Install and restart</button><button class="btn" data-act="viewUpdate">${icon("external")}View release</button></div>
         <small class="muted">Installing stops your servers cleanly first. The installer is checked against the checksum published with the release.</small></div>` : ""}
       ${toggle("checkUpdates", "Check for updates when Adit opens", "Asks GitHub for the newest release. Nothing is installed without you pressing the button.", state.settings.checkUpdates)}`);
@@ -149,6 +149,7 @@ export function settingsPage(root) {
     else if (e.target.name && e.target.name !== "cfkey") save();
   });
   page.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.name === "cfkey" && e.target.value.trim()) setKey(e.target.value, "CurseForge key saved"); });
+  actionsForLinks(q(".st-upd"));
   actions(page, {
     sec: (t) => {
       if (lastSection === t.dataset.sec) return;
@@ -183,13 +184,14 @@ export function settingsPage(root) {
       await attempt(async () => { state.update = await invoke("update_check"); });
       checking = false;
       if (alive) { updates(); announce(state.update?.newer ? `Version ${state.update.latest} is available` : "You are on the latest version"); }
+      offerUpdate();
     },
     viewUpdate: () => state.update?.url?.startsWith("https://github.com/") && openUrl(state.update.url),
     installUpdate: async () => {
       const u = state.update;
       if (!u?.newer) return;
       if (!(await confirm("Install update", `Adit ${u.latest} will download, then Adit stops your servers, closes, installs and reopens. Players are disconnected.`, "Install and restart"))) return;
-      await attempt(() => invoke("update_install", { version: u.latest }));
+      await installUpdate(u.latest);
     },
   });
   sections();

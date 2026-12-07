@@ -661,6 +661,68 @@ export async function acceptEula(s) {
   return ok ? attempt(() => invoke("accept_eula", { id: s.id })) : false;
 }
 
+/** The small part of Markdown that release notes use. Anything else shows as plain text. */
+export function markdown(text) {
+  const inline = (s) => s.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\(https:\/\/[^)\s]+\))/).map((p, i) => {
+    if (!(i % 2)) return p;
+    if (p[0] === "`") return html`<code>${p.slice(1, -1)}</code>`;
+    if (p[0] === "*") return html`<b>${p.slice(2, -2)}</b>`;
+    const [, label, url] = p.match(/^\[(.+)\]\((.+)\)$/);
+    return html`<a class="link" href="${url}" data-url="${url}">${label}</a>`;
+  });
+  const blocks = [];
+  let open = null;
+  for (const line of text.split(/\r?\n/)) {
+    const t = line.trim();
+    const head = t.match(/^#{1,6}\s+(.*)/), item = t.match(/^[-*]\s+(.*)/);
+    if (!t) open = null;
+    else if (head) { blocks.push({ tag: "h4", text: head[1] }); open = null; }
+    else if (item) blocks.push((open = { tag: "li", text: item[1] }));
+    // a wrapped line carries on the paragraph or list item above it
+    else if (open) open.text += ` ${t}`;
+    else blocks.push((open = { tag: "p", text: t }));
+  }
+  const out = [];
+  for (let i = 0; i < blocks.length; i++) {
+    const { tag, text: body } = blocks[i];
+    if (tag === "h4") out.push(html`<h4>${inline(body)}</h4>`);
+    else if (tag === "p") out.push(html`<p>${inline(body)}</p>`);
+    else {
+      const items = [html`<li>${inline(body)}</li>`];
+      while (blocks[i + 1]?.tag === "li") items.push(html`<li>${inline(blocks[++i].text)}</li>`);
+      out.push(html`<ul>${items}</ul>`);
+    }
+  }
+  return out;
+}
+
+export const releaseNotes = (u) => html`<div class="notes selectable" tabindex="0">${markdown(u.notes || "No notes were published for this release.")}</div>`;
+
+export const installUpdate = (version) => {
+  toast(`Downloading Adit ${version}...`);
+  return attempt(() => invoke("update_install", { version }));
+};
+
+let offering = false;
+/** Shows a newer version and what changed in it, in the middle of the window. */
+export async function offerUpdate(u = state.update) {
+  if (!u?.newer || offering) return;
+  offering = true;
+  const install = await modal({
+    title: `Adit ${u.latest} is available`,
+    body: html`${releaseNotes(u)}<small class="muted">Installing stops your servers cleanly first, which disconnects players.</small>`,
+    setup: (n) => {
+      n.querySelector(".modal").classList.add("wide");
+      actionsForLinks(n);
+      // this opens by itself, so a stray Enter must not install anything
+      queueMicrotask(() => n.querySelector(".foot button").focus());
+    },
+    buttons: [{ label: "Later", value: false }, { label: "Install and restart", cls: "go", value: true }],
+  });
+  offering = false;
+  if (install) await installUpdate(u.latest);
+}
+
 export function actionsForLinks(node) {
   node.addEventListener("click", (e) => {
     const a = e.target.closest("[data-url]");

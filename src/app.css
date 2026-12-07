@@ -286,7 +286,14 @@ fieldset.field > legend { font-weight: 600; color: var(--contrast); font-size: 1
 .svc-banner[hidden] { display: none; }
 .svc-banner .i { color: var(--orange); }
 .update-box { margin-top: 12px; display: grid; gap: 10px; }
-.notes { max-height: 220px; overflow: auto; white-space: pre-wrap; padding: 12px; border-radius: 12px; background: var(--s2); font-family: var(--mono); font-size: 12px; color: var(--text); margin: 0; }
+.notes { max-height: min(48vh, 400px); overflow: auto; overflow-wrap: anywhere; padding: 12px 14px; border-radius: 12px; background: var(--s2); font-size: 13px; line-height: 1.5; color: var(--text); }
+.notes > * + * { margin-top: 8px; }
+.notes h4 { color: var(--contrast); font-size: 14px; }
+.notes > * + h4 { margin-top: 14px; }
+.notes p, .notes ul { margin-bottom: 0; }
+.notes ul { padding-left: 18px; list-style: disc; }
+.notes li + li { margin-top: 4px; }
+.notes code { font-family: var(--mono); font-size: 12px; }
 .field[hidden], fieldset.field[hidden] { display: none; }
 
 /* public access page */

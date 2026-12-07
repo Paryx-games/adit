@@ -1,6 +1,6 @@
 // Window shell, routing and event wiring.
 
-import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, logo, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer } from "./core.js";
+import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, logo, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer, offerUpdate } from "./core.js";
 import { THEMES, applyTheme, setTheme, onTheme } from "./theme.js";
 import { tooltips } from "./tooltips.js";
 import { watchControls } from "./ui.js";
@@ -407,7 +407,7 @@ async function checkUpdate() {
   if (!state.settings.checkUpdates) return;
   try {
     state.update = await invoke("update_check");
-    if (state.update.newer) toast(`Adit ${state.update.latest} is available. Install it from Settings.`);
+    offerUpdate();
   } catch {
     // no network or GitHub is down, which is not worth a message
   }

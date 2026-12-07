@@ -158,6 +158,25 @@ async fn get(client: &reqwest::Client, url: &str, max: usize) -> R<Vec<u8>> {
     bounded(response, max).await
 }
 
+/// The changelog part of a release's description, without the downloads, checksums and scan
+/// results that the release workflow adds around it.
+fn changelog(body: &str, tag: &str) -> String {
+    let mut lines: Vec<&str> = body.lines().collect();
+    let heading = format!("## {tag}");
+    let start = lines.iter().position(|l| l.trim_end() == heading);
+    if let Some(start) = start {
+        lines.drain(..=start);
+    }
+    // a description written by hand may have headings of its own, so only the known extras end it
+    let end = lines.iter().position(|l| {
+        l.starts_with("<details")
+            || l.starts_with("## SHA256")
+            || (start.is_some() && l.starts_with("## "))
+    });
+    lines.truncate(end.unwrap_or(lines.len()));
+    lines.join("\n").trim().chars().take(20_000).collect()
+}
+
 /// Asks GitHub for the newest stable release.
 pub async fn check() -> R<Available> {
     let client = client()?;
@@ -168,12 +187,7 @@ pub async fn check() -> R<Available> {
     if release.draft || release.prerelease {
         return Err("The newest release is not a stable one".into());
     }
-    let notes: String = release
-        .body
-        .unwrap_or_default()
-        .chars()
-        .take(4000)
-        .collect();
+    let notes = changelog(&release.body.unwrap_or_default(), &release.tag_name);
     Ok(Available {
         current: CURRENT.to_string(),
         newer: is_newer_stable_release(&release.tag_name, CURRENT),
@@ -393,6 +407,20 @@ pub fn discard(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_changelog_of_a_release_is_shown() {
+        let body = "## v1.2.0\r\n\r\n### Servers\r\n\r\n- One.\r\n\r\n<details>\r\nx\r\n</details>\r\n\r\n## SHA256";
+        assert_eq!(changelog(body, "v1.2.0"), "### Servers\n\n- One.");
+        assert_eq!(
+            changelog("## v1.2.0\n- One.\n\n## Security", "v1.2.0"),
+            "- One."
+        );
+        assert_eq!(
+            changelog("## New\n- Two.\n\n## SHA256\n- abc", "v1.2.0"),
+            "## New\n- Two."
+        );
+    }
 
     #[test]
     fn only_stable_newer_versions_are_offered() {

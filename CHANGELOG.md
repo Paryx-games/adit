@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A new version pops up with what changed in it, and Settings shows the same notes formatted.
+
 ## v0.2.0
 
 ### Your own servers
