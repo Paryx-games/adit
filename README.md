@@ -291,6 +291,8 @@ The interface is plain ES modules in `src/`. Check syntax with `node --check` on
 
 ## License
 
-[MIT](LICENSE)
+Adit is [MIT](LICENSE). The software icons in [`src/vendor/modrinth`](src/vendor/modrinth) come from
+[Modrinth](https://github.com/modrinth/code) and are [GPL-3.0](src/vendor/modrinth/LICENSE). Other third-party
+files, such as fonts, Lucide icons and the Monaco editor, keep their own licenses.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
