@@ -38,10 +38,10 @@ const memoryField = (value) => {
 const eulaField = html`<label class="check wide"><input type="checkbox" name="eula"><span><b>I agree to the Minecraft EULA</b><small>Required by Mojang to run a server. <a class="link" data-url="${EULA_URL}">Read it</a></small></span></label>`;
 
 export function newPage(root, route = {}) {
-  let mode = ["import", "command"].includes(route.mode) ? route.mode : "create", preset = "survival", extra = BASE, kind = "paper", picked = "grass", pickedFile = null, versions = [], versionError = "", run = 0, found = null, folder = "", alive = true;
+  let mode = ["import", "command", "modpack"].includes(route.mode) ? route.mode : "create", preset = "survival", extra = BASE, kind = "paper", picked = "grass", pickedFile = null, versions = [], versionError = "", run = 0, found = null, folder = "", alive = true;
   const page = el(html`<div style="display:contents">
-    <div class="head"><div class="grow"><h1 class="title">New server</h1><p>Create one, bring in a folder you already have, or run your own script.</p></div></div>
-    <div class="row"><div class="seg"><button data-act="mode" data-k="create" aria-pressed="true">Create</button><button data-act="mode" data-k="import" aria-pressed="false">Import existing</button><button data-act="mode" data-k="command" aria-pressed="false">Run a server</button></div></div>
+    <div class="head"><div class="grow"><h1 class="title">New server</h1><p>Create one, start from a modpack, bring in a folder you already have, or run your own script.</p></div></div>
+    <div class="row"><div class="seg"><button data-act="mode" data-k="create" aria-pressed="true">Create</button><button data-act="mode" data-k="modpack" aria-pressed="false">Modpack</button><button data-act="mode" data-k="import" aria-pressed="false">Import existing</button><button data-act="mode" data-k="command" aria-pressed="false">Run a server</button></div></div>
     <form class="nw-command" style="display:none" autocomplete="off">
       <section class="card"><h2>Your own server <small>Adit only starts, stops and watches it.</small></h2><div class="body form">
         <label class="field wide"><span>Name</span><input class="input" name="name" maxlength="40" required></label>
@@ -77,6 +77,12 @@ export function newPage(root, route = {}) {
       </div></section>
       <div class="row" style="justify-content:flex-end"><button class="btn go" type="submit">${icon("download")}Create server</button></div>
     </form>
+    <div class="nw-modpack" style="display:none">
+      <section class="card"><h2>Modpack <small>From Modrinth, or a .mrpack file.</small></h2>
+        <div class="body"><div class="row"><input class="input grow pk-q" type="search" placeholder="Search modpacks" aria-label="Search modpacks" spellcheck="false" style="width:auto"><button class="btn" data-act="pickPack">${icon("file")}Choose file</button></div></div>
+        <ul class="rows pk-list"></ul></section>
+      <form class="pk-form" style="display:contents" autocomplete="off"></form>
+    </div>
     <div class="nw-import" style="display:none">
       <section class="card"><h2>Server folder</h2><div class="body"><div class="row"><input class="input grow nw-path" placeholder="Folder containing the server jar" aria-label="Server folder" spellcheck="false" style="width:auto"><button class="btn" data-act="browse">${icon("folder")}Browse</button><button class="btn" data-act="scan">Scan</button></div>
       <p class="muted" style="margin-top:10px">Adit copies this folder into its own servers folder and runs the copy, so the original stays exactly as it is. Stop the server first if something else is running it, so the copy is complete.</p></div></section>
@@ -148,6 +154,64 @@ export function newPage(root, route = {}) {
     await attempt(async () => {
       const id = await invoke("create_server", { request });
       if (picked === "file" && pickedFile) await invoke("server_icon_set", { id, data: pickedFile.data });
+      location.hash = `#/server/${id}/overview`;
+    });
+    button.disabled = false;
+  };
+
+  /* ---------- modpacks ---------- */
+
+  let packs = null, pack = null, packRun = 0, packTimer;
+  const packForm = q(".pk-form");
+  function drawPacks(problem = "") {
+    render(q(".pk-list"), packs?.length
+      ? html`${packs.map((p) => html`<li data-mk="pack-${p.project_id}">
+          <span class="bi lg">${p.icon_url ? html`<img src="${p.icon_url}" alt="" loading="lazy">` : icon("box")}</span>
+          <div class="grow"><b>${p.title}</b><small>${p.description}</small><small>by ${p.author}</small></div>
+          <button type="button" class="btn sm ${pack?.project === p.project_id ? "" : "go"}" data-act="choosePack" data-project="${p.project_id}" data-title="${p.title}">${pack?.project === p.project_id ? html`${icon("check")}Chosen` : "Choose"}</button>
+        </li>`)}`
+      : html`<li class="muted">${problem || (packs ? "No modpacks found." : "Searching...")}</li>`);
+  }
+  async function searchPacks() {
+    const mine = ++packRun;
+    packs = null;
+    drawPacks();
+    try {
+      const got = await invoke("modpack_search", { query: q(".pk-q").value, offset: 0 });
+      if (mine !== packRun || !alive) return;
+      packs = got.hits;
+      drawPacks();
+    } catch (e) {
+      if (mine !== packRun || !alive) return;
+      packs = [];
+      drawPacks(String(e));
+    }
+  }
+  q(".pk-q").oninput = () => { clearTimeout(packTimer); packTimer = setTimeout(searchPacks, 350); };
+  function choose(next) {
+    pack = next;
+    const max = state.system.memoryMb || 16384;
+    render(packForm, html`<section class="card"><h2>Details</h2><div class="body form">
+      <label class="field wide"><span>Name</span><input class="input" name="name" maxlength="40" value="${pack.title.slice(0, 40)}" required></label>
+      ${memoryField(Math.max(1024, Math.min(6144, max - 2048)))}
+      ${eulaField}
+    </div></section>
+    <div class="row" style="justify-content:flex-end"><button class="btn go" type="submit">${icon("download")}Create server</button></div>`);
+    // the same form is reused, so a name typed for another pack must not stay
+    packForm.elements.namedItem("name").value = pack.title.slice(0, 40);
+    if (packs) drawPacks();
+    enterBlocks(packForm);
+    packForm.elements.namedItem("name").focus();
+  }
+  packForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const f = packForm;
+    if (!f.eula.checked) return toast("Agree to the Minecraft EULA to create a server", true);
+    const button = f.querySelector('[type="submit"]');
+    button.disabled = true;
+    const request = { name: f.elements.namedItem("name").value, memoryMb: +f.memory.value, acceptEula: true, project: pack.project, path: pack.path };
+    await attempt(async () => {
+      const id = await invoke("create_from_modpack", { request });
       location.hash = `#/server/${id}/overview`;
     });
     button.disabled = false;
@@ -238,8 +302,10 @@ export function newPage(root, route = {}) {
     page.querySelectorAll('[data-act="mode"]').forEach((b) => b.setAttribute("aria-pressed", b.dataset.k === mode));
     create.style.display = mode === "create" ? "contents" : "none";
     q(".nw-import").style.display = mode === "import" ? "contents" : "none";
+    q(".nw-modpack").style.display = mode === "modpack" ? "contents" : "none";
+    if (mode === "modpack" && !packs) searchPacks();
     script.style.display = mode === "command" ? "contents" : "none";
-    if (animate) enterBlocks({ create, import: q(".nw-import"), command: script }[mode]);
+    if (animate) enterBlocks({ create, modpack: q(".nw-modpack"), import: q(".nw-import"), command: script }[mode]);
   }
   setMode(mode, false);
 
@@ -289,10 +355,15 @@ export function newPage(root, route = {}) {
       if (path) script.elements.folder.value = path;
     },
     scan,
+    choosePack: (t) => choose({ project: t.dataset.project, path: "", title: t.dataset.title }),
+    pickPack: async () => {
+      const path = await dialog.open({ title: "Choose a modpack", filters: [{ name: "Modrinth modpack", extensions: ["mrpack"] }] });
+      if (path) choose({ project: "", path, title: path.split(/[\/]/).pop().replace(/\.mrpack$/i, "") });
+    },
   });
   create.elsewhere.onchange = () => { q(".nw-where").hidden = !create.elsewhere.checked; if (create.elsewhere.checked) create.folder.focus(); };
 
   loadVersions();
   invoke("suggest_port").then((p) => { if (alive) create.port.value = p; }).catch(() => {});
-  return { destroy() { alive = false; } };
+  return { destroy() { alive = false; clearTimeout(packTimer); } };
 }

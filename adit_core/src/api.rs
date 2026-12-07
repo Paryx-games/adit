@@ -6,8 +6,8 @@ use crate::diagnose::Fix;
 use crate::util::{Ctx, R};
 use crate::{
     assets, autostart, backups, bedrock, content, curseforge, discover, files, icons, inspect,
-    java, manage, net, players, playit, props, providers, runtime, skins, srv, sync, update,
-    worlds,
+    java, manage, modpack, net, players, playit, props, providers, runtime, skins, srv, sync,
+    update, worlds,
 };
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
@@ -273,6 +273,10 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
         "suggest_port" => out(suggest_port(core)),
         "versions" => out(providers::versions(&core.http, a.get::<Kind>("kind")?).await),
         "create_server" => out(manage::create(core, a.get("request")?).await),
+        "modpack_search" => {
+            out(modpack::search(core, &a.get::<String>("query")?, a.get("offset")?).await)
+        }
+        "create_from_modpack" => out(modpack::create(core, a.get("request")?).await),
         "add_command_server" => out(manage::add_command(core, a.get("request")?)),
         "retry_install" => manage::spawn_install(core, &id()?).and_then(|()| done()),
         "inspect_folder" => {

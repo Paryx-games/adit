@@ -31,6 +31,7 @@ mod java;
 mod job;
 mod logs;
 mod manage;
+mod modpack;
 mod motd;
 mod nbt;
 mod net;

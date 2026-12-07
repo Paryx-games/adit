@@ -44,7 +44,7 @@ let route = null, page = null, currentHash = null, navigating = false;
 
 function parse(hash) {
   const p = hash.replace(/^#\/?/, "").split("/");
-  if (p[0] === "new") return { name: "new", mode: ["import", "command"].includes(p[1]) ? p[1] : "create" };
+  if (p[0] === "new") return { name: "new", mode: ["import", "command", "modpack"].includes(p[1]) ? p[1] : "create" };
   if (p[0] === "settings") return { name: "settings" };
   if (p[0] === "server" && server(p[1])) {
     const tab = tabsFor(server(p[1])).some((t) => t[0] === p[2]) ? p[2] : "overview";

@@ -370,6 +370,11 @@ fn folder_for(root: &Path, name: &str) -> PathBuf {
 }
 
 pub async fn create(core: &Arc<Core>, req: NewServer) -> R<String> {
+    create_with(core, req, None).await
+}
+
+/// Creates a server, leaving a modpack in its folder for the install to unpack.
+pub async fn create_with(core: &Arc<Core>, req: NewServer, pack: Option<&Path>) -> R<String> {
     let name = check_name(&req.name)?;
     if req.kind == Kind::Custom {
         return Err("Pick a server type".into());
@@ -404,6 +409,9 @@ pub async fn create(core: &Arc<Core>, req: NewServer) -> R<String> {
     values.extend(req.properties);
     props::update(&dir, &values)?;
     props::write_eula(&dir)?;
+    if let Some(pack) = pack {
+        std::fs::copy(pack, dir.join(crate::modpack::PACK)).ctx("Could not copy the modpack")?;
+    }
 
     let server = Server {
         id: id.clone(),
@@ -471,7 +479,8 @@ pub fn spawn_install(core: &Arc<Core>, id: &str) -> R<()> {
 async fn install(core: &Arc<Core>, server: Server, version: &str, mut busy: Busy) -> R<()> {
     let id = server.id.clone();
     busy.step("Looking up the download");
-    let jar = providers::jar(&core.http, server.kind, version).await?;
+    let pinned = crate::modpack::loader(&server.dir);
+    let jar = providers::jar(&core.http, server.kind, version, pinned.as_deref()).await?;
     let label = format!("Downloading {} {version}", server.kind.label());
     core.log(&id, "you", label.clone());
     busy.step(&label);
@@ -506,6 +515,10 @@ async fn install(core: &Arc<Core>, server: Server, version: &str, mut busy: Busy
                 .ok_or("The installer finished but left nothing to launch. Check the console.")?
         }
     };
+    // until the pack is in, the server is not installed, so trying again picks it back up
+    if server.dir.join(crate::modpack::PACK).is_file() {
+        crate::modpack::apply(core, &server, &mut busy).await?;
+    }
     // the new software is in place, so record it even if fetching Java fails afterwards
     core.edit_server(&id, |s| {
         s.mc_version = version.into();

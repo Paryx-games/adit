@@ -228,7 +228,13 @@ fn java_of(version: &Value) -> u32 {
     version["javaVersion"]["majorVersion"].as_u64().unwrap_or(8) as u32
 }
 
-pub async fn jar(http: &reqwest::Client, kind: Kind, version: &str) -> R<Jar> {
+/// `pinned` is a loader version to use instead of the newest, as a modpack asks for.
+pub async fn jar(
+    http: &reqwest::Client,
+    kind: Kind,
+    version: &str,
+    pinned: Option<&str>,
+) -> R<Jar> {
     if version.is_empty()
         || !version
             .chars()
@@ -298,7 +304,10 @@ pub async fn jar(http: &reqwest::Client, kind: Kind, version: &str) -> R<Jar> {
                 .find(|l| l["loader"]["stable"] == true)
                 .or_else(|| loaders.first())
                 .ok_or_else(|| format!("Fabric does not support {version}"))?;
-            let loader = text(&loader["loader"]["version"])?;
+            let loader = match pinned {
+                Some(p) => p.to_string(),
+                None => text(&loader["loader"]["version"])?,
+            };
             let installers: Value = download::json(http.get(format!("{FABRIC}/installer"))).await?;
             let installer = list(&installers)?
                 .iter()
@@ -320,11 +329,13 @@ pub async fn jar(http: &reqwest::Client, kind: Kind, version: &str) -> R<Jar> {
                 return Err(format!("Quilt does not support {version}"));
             }
             let loaders: Value = download::json(http.get(format!("{QUILT}/loader"))).await?;
-            let loader = list(&loaders)?
+            let newest = list(&loaders)?
                 .iter()
                 .filter_map(|l| l["version"].as_str())
                 .filter(|v| !v.contains('-'))
-                .max_by_key(|v| version_key(v))
+                .max_by_key(|v| version_key(v));
+            let loader = pinned
+                .or(newest)
                 .ok_or("Quilt has no stable loader")?
                 .to_string();
             let installers: Value = download::json(http.get(format!("{QUILT}/installer"))).await?;
@@ -345,13 +356,18 @@ pub async fn jar(http: &reqwest::Client, kind: Kind, version: &str) -> R<Jar> {
             })
         }
         Kind::Forge => {
-            let promos = forge_promos(http).await?;
-            let build = ["recommended", "latest"]
-                .iter()
-                .find_map(|c| promos.get(&format!("{version}-{c}")))
-                .and_then(Value::as_str)
-                .ok_or_else(|| format!("Forge has no build for {version}"))?
-                .to_string();
+            let build = match pinned {
+                Some(p) => p.to_string(),
+                None => {
+                    let promos = forge_promos(http).await?;
+                    ["recommended", "latest"]
+                        .iter()
+                        .find_map(|c| promos.get(&format!("{version}-{c}")))
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| format!("Forge has no build for {version}"))?
+                        .to_string()
+                }
+            };
             // 1.10 repeats the game version in its file names
             let full = if version_key(version) < vec![1, 11] {
                 format!("{version}-{build}-{version}")
@@ -368,18 +384,23 @@ pub async fn jar(http: &reqwest::Client, kind: Kind, version: &str) -> R<Jar> {
             })
         }
         Kind::NeoForge => {
-            let builds = neoforge_builds(http).await?;
-            let matching = || {
-                builds
-                    .iter()
-                    .filter(|b| neoforge_mc(b).as_deref() == Some(version))
+            let build = match pinned {
+                Some(p) => p.to_string(),
+                None => {
+                    let builds = neoforge_builds(http).await?;
+                    let matching = || {
+                        builds
+                            .iter()
+                            .filter(|b| neoforge_mc(b).as_deref() == Some(version))
+                    };
+                    matching()
+                        .filter(|b| !b.contains('-'))
+                        .max_by_key(|b| version_key(b))
+                        .or_else(|| matching().next_back())
+                        .ok_or_else(|| format!("NeoForge has no build for {version}"))?
+                        .clone()
+                }
             };
-            let build = matching()
-                .filter(|b| !b.contains('-'))
-                .max_by_key(|b| version_key(b))
-                .or_else(|| matching().next_back())
-                .ok_or_else(|| format!("NeoForge has no build for {version}"))?
-                .clone();
             let url = format!("{NEOFORGE_MAVEN}/{build}/neoforge-{build}-installer.jar");
             Ok(Jar {
                 sum: sha1_beside(http, &url).await?,
