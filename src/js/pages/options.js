@@ -65,7 +65,7 @@ export function optionsPage(root, id) {
           ${[["autoStart", "Start with the service", "Starts this server whenever the Adit service starts, which is when you sign in if that is switched on in Settings."], ["monitoring", "Live monitoring", "TPS and player locations over RCON, protected by a random password. Applies on the next start."]].map(([k, l, h]) => html`<div class="setting"><div><b>${l}</b><small>${h}</small></div><label class="switch"><input type="checkbox" data-key="${k}" aria-label="${l}" ${s[k] ? "checked" : ""}><i></i></label></div>`)}
         </div></div></section>
 
-      <section class="card"><h2>Message of the day <button class="btn sm" data-act="uploadIcon">${icon("upload")}Upload icon</button></h2><div class="body ob-motd"></div></section>
+      <section class="card"><h2>Message of the day <button class="btn sm" data-act="uploadIcon">${icon("upload")}Upload server icon</button></h2><div class="body ob-motd"></div></section>
 
       ${s.origin ? html`<section class="card"><h2>Original folder <span class="chip">${icon("folder")}Imported from this PC</span></h2><div class="body form">
         <p class="muted wide">Adit runs its own copy of this server. The folder it was imported from, <b class="mono">${s.origin.path}</b>, is left alone unless you sync. A sync only adds or replaces newer files and never deletes anything.</p>
