@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, state, invoke, attempt, confirm, dialog, gb, openUrl, duration, announce } from "../core.js";
+import { html, icon, el, render, actions, state, invoke, attempt, confirm, dialog, gb, openUrl, duration, announce, SERVER_TABS } from "../core.js";
 import { THEMES, themePref, setTheme } from "../theme.js";
 import { reveal, enterBlocks } from "../motion.js";
 
@@ -47,6 +47,7 @@ export function settingsPage(root) {
     render(q(".st-form"), html`
       <label class="field wide"><span>Default memory for new servers: <b class="st-mem">${gb(s.defaultMemoryMb)} GB</b></span><input type="range" name="mem" min="1024" max="${max - (max % 512)}" step="512" value="${s.defaultMemoryMb}"></label>
       <div class="field wide"><span>Folder for new servers</span><div class="row"><input class="input grow" name="dir" value="${s.serversDir}" placeholder="${state.system.serversDir}" style="width:auto" aria-label="Folder for new servers"><button class="btn" data-act="browse">${icon("folder")}Browse</button></div><small>Existing servers stay where they are.</small></div>
+      <label class="field wide"><span>Open servers on</span><select class="input" name="serverTab" aria-label="Open servers on">${SERVER_TABS.map(([k, label]) => html`<option value="${k}" ${k === s.serverTab ? "selected" : ""}>${label}</option>`)}</select><small>The first time you open a server after starting Adit. After that it opens where you left it.</small></label>
       <div class="setting wide"><div><b>Always confirm stop and restart</b><small>Otherwise Adit only asks while players are online.</small></div><label class="switch"><input type="checkbox" name="confirm" aria-label="Always confirm stop and restart" ${s.confirmStop ? "checked" : ""}><i></i></label></div>
       ${toggle("copyBackups", "Copy backups to a second folder", "A folder that syncs online keeps them safe if this computer fails. Only new backups are copied.", !!copyDir)}
       ${copyDir ? html`<div class="setting wide" data-mk="copy-dir"><div><b>Copies go to</b><small class="selectable">${copyDir}</small></div><button class="btn sm" data-act="copyDir">${icon("folder")}Change</button></div>` : ""}`);
@@ -58,6 +59,7 @@ export function settingsPage(root) {
       defaultMemoryMb: +v("mem").value,
       serversDir: v("dir").value,
       confirmStop: v("confirm").checked,
+      serverTab: v("serverTab").value,
       backupCopyDir: copyDir,
       keepRunning: v("keepRunning").checked,
       startAtLogin: v("startAtLogin").checked,

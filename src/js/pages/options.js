@@ -1,5 +1,5 @@
 import { motdEditor } from "../motd.js";
-import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, ask, modal, dialog, toast, gb, iconPicker, pickPicture, refreshIcon, banners, bannerActions, powerActions, logo } from "../core.js";
+import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, ask, modal, dialog, toast, gb, iconPicker, pickPicture, refreshIcon, banners, bannerActions, powerActions, logo, duplicateServer, removeServer } from "../core.js";
 
 // settings shown with friendly controls; anything else is in the full list below
 const FIELDS = [
@@ -398,14 +398,7 @@ export function optionsPage(root, id) {
       if (!(await confirm("Move server", `Move ${server(id).name} into ${to}? Its files are moved and it keeps its settings and backups.`, "Move"))) return;
       await attempt(() => invoke("move_server", { id, folder: to }), "Server moved");
     },
-    duplicate: async () => {
-      const name = await ask("Duplicate server", "Name for the copy", `${server(id).name.slice(0, 33)} (copy)`, "Duplicate");
-      if (!name) return;
-      await attempt(async () => {
-        const copy = await invoke("duplicate_server", { id, name });
-        location.hash = `#/server/${copy}/overview`;
-      }, "Server duplicated");
-    },
+    duplicate: () => duplicateServer(id),
     icon: async (t) => {
       const v = t.dataset.iconName;
       if (v === "file") return uploadIcon();
@@ -465,25 +458,9 @@ export function optionsPage(root, id) {
       await attempt(() => invoke("change_version", { id, version: v }), `Now on ${v}`);
       load();
     },
-    delete: async () => {
-      const s = server(id);
-      const choice = await modal({
-        title: `Remove ${s.name}`,
-        body: html`<p>Type the server name to confirm.</p><input class="input" name="n" autocomplete="off" aria-label="Server name">
-          <label class="check" style="margin-top:12px"><input type="checkbox" name="files" ${s.imported && !s.origin ? "" : "checked"}><span><b>Also delete files and backups</b><small>${s.origin ? "Adit's copy goes to the Recycle Bin. The original folder stays." : "They are moved to the Recycle Bin."}</small></span></label>`,
-        buttons: [{ label: "Cancel", value: null }, { label: "Remove", cls: "danger", submit: true, value: (n) => {
-          if (n.querySelector("[name=n]").value.trim() !== s.name) { toast("The name does not match", true); return undefined; }
-          return { deleteFiles: n.querySelector("[name=files]").checked };
-        } }],
-      });
-      if (!choice) return;
-      for (const k in changedProps) delete changedProps[k];
-      for (const k in changedServer) delete changedServer[k];
-      for (const k in changedRec) delete changedRec[k];
-      for (const k in changedUpnp) delete changedUpnp[k];
-      for (const k in changedSync) delete changedSync[k];
-      if (await attempt(() => invoke("delete_server", { id, deleteFiles: choice.deleteFiles }), "Server removed")) location.hash = "#/";
-    },
+    delete: () => removeServer(id, () => {
+      for (const set of [changedProps, changedServer, changedRec, changedUpnp, changedSync]) for (const k in set) delete set[k];
+    }),
   });
 
   let status = s0.status, task = !!s0.task;

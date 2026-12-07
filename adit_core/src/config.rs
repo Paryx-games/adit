@@ -485,6 +485,8 @@ pub struct Settings {
     pub server_log_mb: u32,
     /// A second folder new backups are copied to, for example one that syncs online. Empty is off.
     pub backup_copy_dir: String,
+    /// The tab a server is first opened on. The interface falls back to the overview.
+    pub server_tab: String,
 }
 
 impl Default for Settings {
@@ -502,6 +504,7 @@ impl Default for Settings {
             log_files: 5,
             server_log_mb: 200,
             backup_copy_dir: String::new(),
+            server_tab: "overview".into(),
         }
     }
 }
@@ -517,6 +520,13 @@ impl Settings {
         self.backup_copy_dir = self.backup_copy_dir.trim().to_string();
         if !self.backup_copy_dir.is_empty() && !Path::new(&self.backup_copy_dir).is_absolute() {
             return Err("Choose a whole folder path for the backup copies".into());
+        }
+        const TABS: [&str; 9] = [
+            "overview", "console", "players", "content", "worlds", "files", "backups", "access",
+            "options",
+        ];
+        if !TABS.contains(&self.server_tab.as_str()) {
+            self.server_tab = "overview".into();
         }
         // signing in starts the service on its own, so it has to be allowed to outlive the window
         if self.start_at_login {

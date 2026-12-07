@@ -1,4 +1,6 @@
-// Custom tooltips driven by data-tip, data-sub, data-pos and data-when.
+// Custom tooltips driven by data-tip, data-sub, data-pos and data-when. A server's also has data-kind.
+
+import { html, el as build, logo } from "./core.js";
 
 const tt = document.createElement("div");
 tt.className = "ttip";
@@ -26,12 +28,21 @@ function show(el) {
     s.textContent = el.dataset.sub;
     tt.appendChild(s);
   }
+  const { kind, kindlabel, command } = el.dataset;
+  if (kind) tt.appendChild(build(html`<small class="tt-kind" style="color: var(--sw-${kind}, #f2f4f7)">${logo(kind, command !== undefined)}${kindlabel}</small>`));
   tt.classList.add("show");
   const r = el.getBoundingClientRect(), tw = tt.offsetWidth, th = tt.offsetHeight;
+  // beside a sidebar item, so the card never covers the neighbouring ones
+  if (el.dataset.pos === "right" && r.right + 8 + tw <= innerWidth - 8) {
+    tt.classList.remove("below");
+    tt.style.left = r.right + 8 + "px";
+    tt.style.top = Math.min(innerHeight - th - 8, Math.max(8, r.top + r.height / 2 - th / 2)) + "px";
+    return;
+  }
   const below = r.top - th - 8 < 8;
   const x = Math.min(innerWidth - tw - 8, Math.max(8, r.left + r.width / 2 - tw / 2));
   tt.classList.toggle("below", below);
-    tt.style.left = x + "px";
+  tt.style.left = x + "px";
   tt.style.top = (below ? r.bottom + 8 : r.top - th - 8) + "px";
 }
 

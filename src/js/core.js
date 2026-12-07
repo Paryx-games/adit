@@ -33,6 +33,18 @@ export const appWindow = () => tauri.window.getCurrentWindow();
 
 export const EULA_URL = "https://aka.ms/MinecraftEULA";
 
+export const SERVER_TABS = [
+  ["overview", "Overview", "grid"],
+  ["console", "Console", "term"],
+  ["players", "Players", "users"],
+  ["content", "Content", "box"],
+  ["worlds", "Worlds", "globe"],
+  ["files", "Files", "folder"],
+  ["backups", "Backups", "archive"],
+  ["access", "Public access", "globe"],
+  ["options", "Options", "gear"],
+];
+
 export const state = { servers: [], settings: {}, system: {}, update: null };
 export const server = (id) => state.servers.find((s) => s.id === id);
 
@@ -289,14 +301,17 @@ export function ask(title, label, value = "", ok = "OK") {
   });
 }
 
-/** A popup list under `anchor`. Items are {label, run, danger}. */
-export function popup(anchor, items) {
+/**
+ * A popup list under `anchor`. Items are {label, run, danger}, or {sep: true} for a divider.
+ * `start` opens it rightwards from the anchor, as a context menu does.
+ */
+export function popup(anchor, items, { start = false, cls = "" } = {}) {
   document.querySelectorAll(".pop").forEach((m) => dismiss(m));
-  const menu = el(html`<div class="menu pop open" role="menu">${items.map((it, i) => html`<button role="menuitem" data-i="${i}" style="${it.danger ? "color:var(--red)" : ""}">${it.label}</button>`)}</div>`);
+  const menu = el(html`<div class="menu pop open ${cls}" role="menu">${items.map((it, i) => it.sep ? html`<hr>` : html`<button role="menuitem" data-i="${i}" style="${it.danger ? "color:var(--red)" : ""}">${it.label}</button>`)}</div>`);
   document.body.appendChild(menu);
   const r = anchor.getBoundingClientRect();
   const above = r.bottom + 4 + menu.offsetHeight > innerHeight;
-  const left = Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, r.right - menu.offsetWidth));
+  const left = Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, start ? r.left : r.right - menu.offsetWidth));
   menu.style.top = (above ? Math.max(8, r.top - menu.offsetHeight - 4) : r.bottom + 4) + "px";
   menu.style.left = left + "px";
   // grows out of the button that opened it
@@ -674,6 +689,38 @@ export async function power(id, what) {
     if (!(await confirm(what === "stop" ? "Stop server" : "Restart server", who, what === "stop" ? "Stop" : "Restart"))) return;
   }
   return attempt(() => invoke(what === "stop" ? "stop_server" : "restart_server", { id }));
+}
+
+/** The address to hand to someone else: your domain, then the tunnel, then this computer's. */
+export function shareAddress(s) {
+  const domain = s.public?.domain && s.public.detected && !s.public.stale ? s.public.domain : "";
+  return domain || s.publicAddress || `${state.system.lanIp || "localhost"}:${s.port}`;
+}
+
+export async function duplicateServer(id) {
+  const name = await ask("Duplicate server", "Name for the copy", `${server(id).name.slice(0, 33)} (copy)`, "Duplicate");
+  if (!name) return;
+  await attempt(async () => {
+    const copy = await invoke("duplicate_server", { id, name });
+    location.hash = `#/server/${copy}/overview`;
+  }, "Server duplicated");
+}
+
+/** Asks for the server's name, then removes it. `before` runs once it is certain. */
+export async function removeServer(id, before) {
+  const s = server(id);
+  const choice = await modal({
+    title: `Remove ${s.name}`,
+    body: html`<p>Type the server name to confirm.</p><input class="input" name="n" autocomplete="off" aria-label="Server name">
+      <label class="check" style="margin-top:12px"><input type="checkbox" name="files" ${s.imported && !s.origin ? "" : "checked"}><span><b>Also delete files and backups</b><small>${s.origin ? "Adit's copy goes to the Recycle Bin. The original folder stays." : "They are moved to the Recycle Bin."}</small></span></label>`,
+    buttons: [{ label: "Cancel", value: null }, { label: "Remove", cls: "danger", submit: true, value: (n) => {
+      if (n.querySelector("[name=n]").value.trim() !== s.name) { toast("The name does not match", true); return undefined; }
+      return { deleteFiles: n.querySelector("[name=files]").checked };
+    } }],
+  });
+  if (!choice) return;
+  before?.();
+  if (await attempt(() => invoke("delete_server", { id, deleteFiles: choice.deleteFiles }), "Server removed") && location.hash.startsWith(`#/server/${id}`)) location.hash = "#/";
 }
 
 export function powerButtons(s, small = false) {

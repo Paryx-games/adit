@@ -16,6 +16,8 @@
 - Let Bedrock players join Paper, Purpur, Fabric and NeoForge servers with one switch.
 - Each server software shows its mark in its own colour, presets have icons, and "All icons" opens many
   more server pictures to choose from.
+- Right-click a server in the sidebar for its actions, and hover it to see its software.
+- Choose which tab servers open on.
 - Add a server Adit does not manage: give it a script (`.bat`, `.cmd`, `.ps1`, `.sh`) or a command and a
   folder. It gets start, stop and restart, the console, players, memory and CPU, connection details,
   public access, the file browser, crash recovery and start with the service. Adit never changes or deletes

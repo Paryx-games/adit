@@ -1,6 +1,6 @@
 // Window shell, routing and event wiring.
 
-import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, logo } from "./core.js";
+import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, logo, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer } from "./core.js";
 import { THEMES, applyTheme, setTheme, onTheme } from "./theme.js";
 import { tooltips } from "./tooltips.js";
 import { watchControls } from "./ui.js";
@@ -23,17 +23,8 @@ import { playerPage } from "./pages/player.js";
 
 const $ = (id) => document.getElementById(id);
 
-const TABS = [
-  ["overview", "Overview", "grid", overview],
-  ["console", "Console", "term", consolePage],
-  ["players", "Players", "users", playersPage],
-  ["content", "Content", "box", contentPage],
-  ["worlds", "Worlds", "globe", worldsPage],
-  ["files", "Files", "folder", filesPage],
-  ["backups", "Backups", "archive", backupsPage],
-  ["access", "Public access", "globe", accessPage],
-  ["options", "Options", "gear", optionsPage],
-];
+const PAGES = { overview, console: consolePage, players: playersPage, content: contentPage, worlds: worldsPage, files: filesPage, backups: backupsPage, access: accessPage, options: optionsPage };
+const TABS = SERVER_TABS.map((t) => [...t, PAGES[t[0]]]);
 
 /** A command server has only the tabs that work without knowing what it runs. */
 const tabsFor = (s) => (s?.command ? TABS.filter((t) => ["overview", "console", "files", "access", "options"].includes(t[0])) : TABS);
@@ -41,13 +32,17 @@ const tabsFor = (s) => (s?.command ? TABS.filter((t) => ["overview", "console", 
 /* ---------- routing ---------- */
 
 let route = null, page = null, currentHash = null, navigating = false;
+// the tab each server was left on, so that opening it again goes back there until Adit is closed
+const leftOn = new Map();
 
 function parse(hash) {
   const p = hash.replace(/^#\/?/, "").split("/");
   if (p[0] === "new") return { name: "new", mode: ["import", "command", "modpack"].includes(p[1]) ? p[1] : "create" };
   if (p[0] === "settings") return { name: "settings" };
   if (p[0] === "server" && server(p[1])) {
-    const tab = tabsFor(server(p[1])).some((t) => t[0] === p[2]) ? p[2] : "overview";
+    // an address without a tab is "open this server": where you left it, or your chosen first tab
+    const wanted = p[2] || leftOn.get(p[1]) || state.settings.serverTab;
+    const tab = tabsFor(server(p[1])).some((t) => t[0] === wanted) ? wanted : "overview";
     const player = tab === "players" && /^\.?[A-Za-z0-9_]{1,16}$/.test(p[3] || "") ? p[3] : "";
     return { name: "server", id: p[1], tab, player };
   }
@@ -57,6 +52,12 @@ function parse(hash) {
 async function navigate() {
   const hash = location.hash || "#/";
   if (hash === currentHash || navigating) return;
+  // asking to open the server you are already on keeps the tab you are looking at
+  const asked = /^#\/server\/([^/]+)\/?$/.exec(hash)?.[1];
+  if (asked && route?.id === asked) {
+    history.replaceState(null, "", currentHash);
+    return;
+  }
   navigating = true;
   try {
     const gone = route?.name === "server" && !server(route.id);
@@ -65,7 +66,12 @@ async function navigate() {
       return;
     }
     currentHash = location.hash || "#/";
-    mount(parse(currentHash));
+    const next = parse(currentHash);
+    if (asked && next.name === "server") {
+      currentHash = `#/server/${next.id}/${next.tab}`;
+      history.replaceState(null, "", currentHash);
+    }
+    mount(next);
   } finally {
     navigating = false;
   }
@@ -86,6 +92,7 @@ function mount(next) {
   const along = sameServer ? Math.sign(TABS.findIndex((t) => t[0] === next.tab) - TABS.findIndex((t) => t[0] === prev.tab)) : 0;
   const changed = !!prev && (prev.name !== next.name || prev.id !== next.id || prev.tab !== next.tab || prev.player !== next.player);
   route = next;
+  if (next.name === "server") leftOn.set(next.id, next.tab);
   document.querySelectorAll(".pop").forEach((m) => dismiss(m));
   const root = $("page");
   // a fresh container drops every listener the previous page attached
@@ -123,7 +130,7 @@ function set(id, markup) {
 }
 
 function shell() {
-  set("railServers", html`${state.servers.map((s) => html`<a class="item ${route?.id === s.id ? "on" : ""} ${s.public?.stale ? "alert" : ""}" data-mk="${s.id}" href="#/server/${s.id}/overview" data-tip="${s.name}" data-sub="${STATUS[s.status]}" data-when="rail" data-pos="right"><canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas><span class="lbl">${s.name}</span><span class="dot" data-s="${s.status}" role="img" aria-label="${STATUS[s.status]}"></span></a>`)}`);
+  set("railServers", html`${state.servers.map((s) => html`<a class="item ${route?.id === s.id ? "on" : ""} ${s.public?.stale ? "alert" : ""}" data-mk="${s.id}" href="#/server/${s.id}" data-server="${s.id}" data-tip="${s.name}" data-sub="${STATUS[s.status]}" data-kind="${s.kind}" data-kindlabel="${s.kindLabel}" ${s.command ? html`data-command` : ""} data-pos="right"><canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas><span class="lbl">${s.name}</span><span class="dot" data-s="${s.status}" role="img" aria-label="${STATUS[s.status]}"></span></a>`)}`);
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === route?.name));
   const s = route?.name === "server" ? server(route.id) : null;
   document.body.classList.toggle("no-side", !s);
@@ -137,6 +144,36 @@ function shell() {
   }
 }
 
+/** What a right click on a server in the sidebar offers. */
+function serverMenu(id, at) {
+  const s = server(id);
+  if (!s) return;
+  const idle = s.status === "stopped" && !s.task && s.installed;
+  const item = (ic, label, run, extra) => ({ label: html`${icon(ic)}${label}`, run, ...extra });
+  const open = (tab) => () => { location.hash = `#/server/${id}/${tab}`; };
+  const save = (patch, done) => attempt(() => invoke("update_server", { id, patch }), done);
+  const controls = s.status === "stopped" ? (s.installed && !s.task ? [item("play", "Start", () => power(id, "start"))] : [])
+    : s.status === "running" ? [item("stop", "Stop", () => power(id, "stop")), item("redo", "Restart", () => power(id, "restart"))]
+    : [item("x", "Force kill", () => power(id, "kill"), { danger: true })];
+  const tabs = tabsFor(s).filter(([k]) => ["console", "players", "content", "files", "backups", "options"].includes(k));
+  popup(at, [
+    ...controls,
+    ...(controls.length ? [{ sep: true }] : []),
+    ...tabs.map(([k, label, ic]) => item(ic, label, open(k))),
+    { sep: true },
+    ...(s.command ? [] : [item("archive", "Back up now", () => attempt(() => invoke("backup_create", { id, name: "Manual backup", scope: "full" }), "Backup created"))]),
+    item("copy", "Copy address", () => copy(shareAddress(s))),
+    item("folder", "Open folder", () => attempt(() => invoke("reveal", { id, what: "server", path: "" }))),
+    item(s.autoStart ? "check" : "play", s.autoStart ? "Starts with Adit" : "Start with Adit", () => save({ autoStart: !s.autoStart }, s.autoStart ? "No longer starts with Adit" : "Starts with Adit")),
+    item("file", "Rename", async () => {
+      const name = (await ask("Rename server", "Name", s.name, "Rename"))?.trim();
+      if (name && name !== s.name) await save({ name }, "Renamed");
+    }),
+    ...(idle && !s.command ? [item("copy", "Duplicate", () => duplicateServer(id))] : []),
+    ...(s.status === "stopped" ? [{ sep: true }, item("trash", "Remove", () => removeServer(id), { danger: true })] : []),
+  ], { start: true, cls: "server-menu" });
+}
+
 function layout() {
   document.body.classList.toggle("rail-open", store.get("q-rail") === "open");
   document.body.classList.toggle("side-collapsed", store.get("q-side") === "collapsed");
@@ -148,6 +185,15 @@ function chrome() {
   $("railTog").onclick = () => { store.set("q-rail", document.body.classList.contains("rail-open") ? "closed" : "open"); layout(); };
   $("sideTog").onclick = () => { store.set("q-side", document.body.classList.contains("side-collapsed") ? "open" : "collapsed"); layout(); };
   $("navBack").onclick = () => history.back();
+  $("railServers").addEventListener("contextmenu", (e) => {
+    const a = e.target.closest("[data-server]");
+    if (!a) return;
+    e.preventDefault();
+    // the menu key gives no pointer position, so the menu opens beside the server instead
+    const r = a.getBoundingClientRect();
+    const [x, y] = e.clientX || e.clientY ? [e.clientX, e.clientY] : [r.right, r.top];
+    serverMenu(a.dataset.server, { getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 }) });
+  });
   $("navFwd").onclick = () => history.forward();
   $("winMin").onclick = () => appWindow().minimize();
   $("winMax").onclick = () => appWindow().toggleMaximize();
@@ -174,7 +220,7 @@ function search() {
   const input = $("serverSearch"), menu = $("searchMenu");
   let hits = [], sel = 0;
   const close = () => menu.classList.remove("open");
-  const go = (s) => { close(); input.value = ""; input.blur(); location.hash = `#/server/${s.id}/overview`; };
+  const go = (s) => { close(); input.value = ""; input.blur(); location.hash = `#/server/${s.id}`; };
   function draw() {
     const n = input.value.trim().toLowerCase();
     hits = state.servers.filter((s) => `${s.name} ${s.kindLabel} ${s.mcVersion}`.toLowerCase().includes(n)).slice(0, 8);
