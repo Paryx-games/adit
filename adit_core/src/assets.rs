@@ -69,7 +69,7 @@ fn catalog_of(jar: &mut Jar) -> R<Vec<Entry>> {
     let lang = json(jar, "assets/minecraft/lang/en_us.json")
         .ok_or("This version is too old to list its items")?;
     let mut ids = BTreeSet::new();
-    for file in jar.file_names() {
+    for file in jar.file_names().flatten() {
         // newer versions describe every item, older ones only have the models
         for prefix in ["assets/minecraft/items/", "assets/minecraft/models/item/"] {
             if let Some(id) = file

@@ -197,8 +197,8 @@ fn read_jar(path: &Path) -> Found {
 fn read_zip(path: &Path) -> Option<&'static str> {
     let file = std::fs::File::open(path).ok()?;
     let zip = zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
-    let names: Vec<&str> = zip.file_names().collect();
-    let has = |n: &str| names.contains(&n);
+    let names: Vec<String> = zip.file_names().flatten().map(|n| n.into_owned()).collect();
+    let has = |n: &str| names.iter().any(|x| x == n);
     let under = |p: &str| names.iter().any(|n| n.starts_with(p));
     if has("pack.mcmeta") && under("data/") {
         Some("datapack")

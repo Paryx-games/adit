@@ -115,9 +115,10 @@ fn version_in_jar(path: &Path) -> Option<String> {
     }
     newest(
         zip.file_names()
-            .filter_map(|n| n.strip_prefix("META-INF/versions/"))
-            .filter_map(|rest| rest.split('/').next())
-            .filter_map(find)
+            .flatten()
+            .filter_map(|n| n.strip_prefix("META-INF/versions/").map(str::to_string))
+            .filter_map(|rest| rest.split('/').next().map(str::to_string))
+            .filter_map(|v| find(&v))
             .collect::<Vec<_>>()
             .into_iter(),
     )

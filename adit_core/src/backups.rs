@@ -685,7 +685,7 @@ mod tests {
         write(&server, "plugins/a.jar", "p");
         pack(&server, &zip, "world", |_, _| {}).unwrap();
         let z = zip::ZipArchive::new(std::fs::File::open(&zip).unwrap()).unwrap();
-        assert!(z.file_names().all(|n| n.starts_with("home")));
+        assert!(z.file_names().flatten().all(|n| n.starts_with("home")));
     }
 
     #[test]
