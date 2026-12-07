@@ -56,8 +56,8 @@ export function html(strings, ...values) {
 }
 export const icon = (name, cls = "") => html`<svg class="i ${cls}"><use href="#${name}"/></svg>`;
 /** A server software's mark in its own colour. Your own scripts and unknown software have none. */
-export const logo = (kind, command) => command ? icon("square-terminal", "sw")
-  : kind === "custom" ? icon("file-cog", "sw") : html`<span class="sw" data-sw="${kind}" aria-hidden="true"></span>`;
+export const logo = (kind, command) => command ? icon("square-terminal", "mark")
+  : kind === "custom" ? icon("file-cog", "mark") : html`<span class="mark" data-sw="${kind}" aria-hidden="true"></span>`;
 // the markup is Lucide's, shipped with the app, so it is safe to leave unescaped
 export const glyph = (name) => html`<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${new Safe(GLYPHS[name][1])}</svg>`;
 
