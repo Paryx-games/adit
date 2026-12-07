@@ -366,12 +366,75 @@ pub struct Server {
     /// What is typed into a command server to stop it. Empty ends its processes instead.
     #[serde(default)]
     pub stop_command: String,
+    /// Run the playit program kept beside a command server whenever that server runs.
+    #[serde(default)]
+    pub run_playit: bool,
 }
 
 impl Server {
     pub fn external(&self) -> bool {
         !self.command.is_empty()
     }
+
+    /// Where the server itself runs. A command server's script often sits in a folder of its own and
+    /// changes into the real one, which is where the settings and files are.
+    pub fn game_dir(&self) -> PathBuf {
+        let here = |d: &Path| d.join("server.properties").is_file();
+        if !self.external() || here(&self.dir) {
+            return self.dir.clone();
+        }
+        let script = self.dir.join(self.command.trim_matches('"'));
+        let readable = script
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| ["bat", "cmd", "ps1", "sh"].contains(&&*e.to_ascii_lowercase()))
+            && script.metadata().is_ok_and(|m| m.len() < 64 * 1024);
+        let text = readable
+            .then(|| std::fs::read_to_string(&script).ok())
+            .flatten()
+            .unwrap_or_default();
+        text.lines()
+            .filter_map(|line| changes_into(line, &self.dir))
+            .chain(self.dir.parent().map(Path::to_path_buf))
+            .find(|d| here(d))
+            .unwrap_or_else(|| self.dir.clone())
+    }
+
+    /// The playit program someone keeps with their command server, if there is one.
+    pub fn playit_exe(&self) -> Option<PathBuf> {
+        if !self.external() {
+            return None;
+        }
+        [self.game_dir(), self.dir.clone()].iter().find_map(|dir| {
+            let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+                .ok()?
+                .flatten()
+                .filter(|e| {
+                    let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+                    name.starts_with("playit") && name.ends_with(".exe")
+                })
+                .map(|e| e.path())
+                .collect();
+            found.sort();
+            found.into_iter().next()
+        })
+    }
+}
+
+/// The folder a script line changes into, with `%~dp0` and `$PSScriptRoot` meaning the script's own.
+fn changes_into(line: &str, own: &Path) -> Option<PathBuf> {
+    let line = line.trim().trim_start_matches('@');
+    let lower = line.to_ascii_lowercase();
+    let command = ["cd /d ", "cd ", "pushd ", "set-location "]
+        .iter()
+        .find(|c| lower.starts_with(**c))?;
+    let here = format!("{}{}", own.display(), std::path::MAIN_SEPARATOR);
+    let target = line[command.len()..]
+        .trim()
+        .trim_matches('"')
+        .replace("%~dp0", &here)
+        .replace("$PSScriptRoot", &here);
+    std::path::absolute(own.join(target)).ok()
 }
 
 fn yes() -> bool {

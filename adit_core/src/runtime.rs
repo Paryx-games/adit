@@ -260,6 +260,12 @@ async fn launch(core: &Arc<Core>, server: &Server, run: u64, busy: &mut Busy) ->
             }
         });
         core.changed();
+        // their own playit replaces Adit's, as two of them would knock each other off
+        if server.run_playit {
+            start_own_playit(core, server);
+        } else {
+            crate::playit::start_for_server(core);
+        }
         return Ok(());
     }
     if !server.jar.starts_with('@') && !server.dir.join(&server.jar).is_file() {
@@ -302,6 +308,53 @@ async fn launch(core: &Arc<Core>, server: &Server, run: u64, busy: &mut Busy) ->
     supervise(core, id, run, cmd, "Could not start Java")
 }
 
+/// Runs the playit kept with a command server, in a window of its own so its links can be read. It
+/// ends with the server, and one already running from the same file is left alone.
+fn start_own_playit(core: &Arc<Core>, server: &Server) {
+    let id = server.id.clone();
+    let Some(exe) = server.playit_exe() else {
+        return core.log(&id, "warn", "No playit program was found with this server");
+    };
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_exe(sysinfo::UpdateKind::Always),
+    );
+    if sys.processes().values().any(|p| p.exe() == Some(&exe)) {
+        return core.log(&id, "you", "Playit is already running");
+    }
+    let mut cmd = line_command(&format!("start \"Playit\" /wait \"{}\"", exe.display()));
+    if let Some(dir) = exe.parent() {
+        cmd.current_dir(dir);
+    }
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000);
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => return core.log(&id, "warn", format!("Could not start playit: {e}")),
+    };
+    core.job.adopt(&child);
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+    core.live(&id, |l| l.companion = Some(tx));
+    core.log(&id, "you", "Started playit in its own window");
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = child.wait() => {}
+            _ = rx => {
+                if let Some(pid) = child.id() {
+                    kill_tree(pid);
+                }
+                let _ = child.kill().await;
+            }
+        }
+    });
+}
+
 /// The process for a command server: a `.ps1` or `.sh` file goes to its shell, anything else is
 /// run as a command line.
 fn shell_command(command: &str, dir: &std::path::Path) -> tokio::process::Command {
@@ -318,10 +371,25 @@ fn shell_command(command: &str, dir: &std::path::Path) -> tokio::process::Comman
         c.arg(&script);
         c
     } else {
-        line_command(command)
+        line_command(&located(command, dir))
     };
     cmd.current_dir(dir);
     cmd
+}
+
+/// Says where a script in the run folder is, as `cmd` does not always look in the current folder.
+fn located(command: &str, dir: &std::path::Path) -> String {
+    if !cfg!(windows) {
+        return command.to_string();
+    }
+    let whole = dir.join(command.trim_matches('"'));
+    if whole.is_file() {
+        return format!("\"{}\"", whole.display());
+    }
+    match command.split_whitespace().next() {
+        Some(first) if dir.join(first).is_file() => format!(".\\{command}"),
+        _ => command.to_string(),
+    }
 }
 
 #[cfg(windows)]
@@ -438,6 +506,7 @@ fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
         l.pid = None;
         l.stdin = None;
         l.kill = None;
+        l.companion = None;
         l.started_at = None;
         l.players.clear();
         l.history.clear();
@@ -563,12 +632,74 @@ async fn read_output(
         if line.contains("Thread RCON Client /127.0.0.1") {
             continue;
         }
-        if answer(&core, &id, &line) {
+        if answer(&core, &id, &line) || tick_line(&core, &id, &line) {
             continue;
         }
         core.log(&id, parse::level(&line, stderr), line.clone());
         if let Some(event) = parse::event(&line) {
             handle(&core, &id, run, event);
+        }
+    }
+}
+
+/// Reads the answer to a command server's `tick query`, keeping it out of the console.
+fn tick_line(core: &Core, id: &str, line: &str) -> bool {
+    let message = parse::reply(parse::split(line).1);
+    core.live(id, |l| {
+        if now_ms() - l.tick_asked > 2000 {
+            return false;
+        }
+        if message.starts_with("Average time per tick: ") {
+            if let Some((tps, mspt)) = parse::tick_query(message) {
+                l.tps = Some(tps);
+                l.mspt = Some(mspt);
+            }
+            return true;
+        }
+        if message.starts_with("tick query") && message.ends_with("<--[HERE]") {
+            l.no_tick_query = true;
+            return true;
+        }
+        ["The game is ", "Target tick rate:", "Percentiles:"]
+            .iter()
+            .any(|start| message.starts_with(start))
+    })
+}
+
+/// Asks for tick timing through the console, as a command server's files are never changed to
+/// open RCON.
+async fn console_ticks(core: Arc<Core>, id: String, run: u64) {
+    loop {
+        sleep(Duration::from_millis(500)).await;
+        let asked = core.live(&id, |l| {
+            if l.run != run || l.status != Status::Running || l.no_tick_query {
+                return false;
+            }
+            l.tick_asked = now_ms();
+            l.stdin
+                .as_ref()
+                .is_some_and(|stdin| stdin.send("tick query".into()).is_ok())
+        });
+        if !asked {
+            break;
+        }
+        sleep(Duration::from_secs(5)).await;
+    }
+}
+
+/// Scripts often end in `pause`, which would hold a stopped server open. Empty lines let it finish.
+async fn release_pause(core: Arc<Core>, id: String, run: u64) {
+    loop {
+        sleep(Duration::from_secs(3)).await;
+        let waiting = core.live(&id, |l| {
+            l.run == run
+                && l.status != Status::Stopped
+                && l.stdin
+                    .as_ref()
+                    .is_some_and(|stdin| stdin.send(String::new()).is_ok())
+        });
+        if !waiting {
+            break;
         }
     }
 }
@@ -645,12 +776,16 @@ fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
     match event {
         Event::Ready => {
             dev!("server", "{id}: ready");
+            // a command server already counts as running, and this line shows it is Minecraft
+            let external = core.server(id).is_ok_and(|s| s.external());
             let ready = core.live(id, |l| {
-                if l.run != run || l.status != Status::Starting {
+                let expected =
+                    l.status == Status::Starting || (external && l.status == Status::Running);
+                if l.run != run || !expected {
                     return false;
                 }
                 l.status = Status::Running;
-                l.started_at = Some(now_ms());
+                l.started_at.get_or_insert_with(now_ms);
                 true
             });
             if ready {
@@ -659,7 +794,9 @@ fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
                     let (core, id) = (core.clone(), id.to_string());
                     tokio::spawn(async move { net::open_for(&core, &id).await });
                 }
-                if core.server(id).is_ok_and(|s| s.monitoring) {
+                if external {
+                    tokio::spawn(console_ticks(core.clone(), id.to_string(), run));
+                } else if core.server(id).is_ok_and(|s| s.monitoring) {
                     tokio::spawn(monitor(core.clone(), id.to_string(), run));
                 }
             }
@@ -672,6 +809,9 @@ fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
                 }
             });
             core.changed();
+            if core.server(id).is_ok_and(|s| s.external()) {
+                tokio::spawn(release_pause(core.clone(), id.to_string(), run));
+            }
         }
         Event::Join(name) => {
             dev!("server", "{id}: {name} joined");

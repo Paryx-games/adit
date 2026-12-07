@@ -248,7 +248,10 @@ fn parse_listed(core: &Core, body: &Value) -> Vec<Listed> {
             let serving = servers
                 .iter()
                 .filter(|s| {
-                    local && tcp && local_port != 0 && crate::props::port(&s.dir) == local_port
+                    local
+                        && tcp
+                        && local_port != 0
+                        && crate::props::port(&s.game_dir()) == local_port
                 })
                 .map(|s| s.id.clone())
                 .collect();
@@ -295,7 +298,7 @@ fn tunnels_of(
             let tcp = t.proto == "tcp" || t.proto == "both";
             let serving = servers
                 .iter()
-                .filter(|s| local && tcp && crate::props::port(&s.dir) == t.local_port)
+                .filter(|s| local && tcp && crate::props::port(&s.game_dir()) == t.local_port)
                 .map(|s| s.id.clone())
                 .collect();
             Tunnel {
@@ -1328,7 +1331,7 @@ pub async fn create_tunnel(core: &Arc<Core>, id: &str, force: bool) -> R<()> {
     plog!(
         "tunnel wanted for {} (port {})",
         server.name,
-        crate::props::port(&server.dir)
+        crate::props::port(&server.game_dir())
     );
     refresh(core).await?;
     let agent_id = rt()
@@ -1348,7 +1351,7 @@ pub async fn create_tunnel(core: &Arc<Core>, id: &str, force: bool) -> R<()> {
         );
         return Ok(());
     }
-    let port = crate::props::port(&server.dir);
+    let port = crate::props::port(&server.game_dir());
     // an automatic request never adds to tunnels the account already has, whatever the agent happens to be
     // reporting at that moment, because the person is offered those first
     if !force {
@@ -1435,7 +1438,7 @@ pub async fn use_tunnel(core: &Arc<Core>, id: &str, tunnel_id: &str) -> R<()> {
         )
     };
     let theirs = theirs.ok_or("That tunnel is not on this account any more")?;
-    let port = crate::props::port(&server.dir);
+    let port = crate::props::port(&server.game_dir());
     plog!(
         "pointing tunnel {tunnel_id} at port {port} for {}",
         server.name

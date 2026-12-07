@@ -84,6 +84,10 @@ pub struct Live {
     pub mspt: Option<f32>,
     /// Set once a running server turns out not to know `tick query`.
     pub no_tick_query: bool,
+    /// When a command server was last asked for tick timing, so only its answer is read as one.
+    pub tick_asked: i64,
+    /// Dropping this ends the playit that was started with the server.
+    pub companion: Option<oneshot::Sender<()>>,
     pub stop_requested: bool,
     pub crashes: Vec<i64>,
     pub task: Option<Task>,
@@ -111,6 +115,8 @@ pub struct View {
     pub tps_note: Option<String>,
     /// Why tick time can never be read.
     pub mspt_note: Option<String>,
+    /// The playit program found with a command server.
+    pub playit_exe: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -278,11 +284,15 @@ impl Core {
     }
 
     pub fn view(&self, server: Server) -> View {
-        let port = props::port(&server.dir);
-        let max_players = props::max_players(&server.dir);
-        let eula = props::eula_accepted(&server.dir);
+        let game = server.game_dir();
+        let port = props::port(&game);
+        let max_players = props::max_players(&game);
+        let eula = props::eula_accepted(&game);
+        let playit_exe = server
+            .playit_exe()
+            .and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()));
         let kind_label = if server.external() {
-            "Command"
+            "Available locally"
         } else {
             server.kind.label()
         };
@@ -301,6 +311,7 @@ impl Core {
             task: l.task.clone(),
             error: l.error.clone(),
             last: l.history.back().copied(),
+            playit_exe,
         })
     }
 
@@ -360,6 +371,10 @@ fn has_tick_query(version: &str) -> Option<bool> {
 
 /// The reason tick timing is unreadable. `tps` asks about TPS, otherwise about tick time.
 fn timing_note(server: &Server, refused: bool, tps: bool) -> Option<String> {
+    // a command server is asked through its console, so there is no setting to turn on
+    if server.external() {
+        return refused.then(|| "This server does not report tick timing.".into());
+    }
     if !server.monitoring {
         return Some("Live monitoring is off for this server. Turn it on in Options.".into());
     }

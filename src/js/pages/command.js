@@ -11,6 +11,7 @@ export function commandOptions(root, id) {
       <label class="field"><span>Stop command</span><input class="input mono" name="stopCommand" value="${s.stopCommand}" placeholder="Leave empty to end the process" spellcheck="false"></label>
       <div class="field"><span>Folder</span><div class="row"><span class="grow selectable">${s.dir}</span><button class="btn sm" data-act="open">${icon("folder")}Open</button></div></div>
       <div class="setting wide"><div><b>Start with the service</b><small>Runs it when Adit's service starts.</small></div><label class="switch"><input type="checkbox" name="autoStart" aria-label="Start with the service" ${s.autoStart ? "checked" : ""}><i></i></label></div>
+      ${s.playitExe ? html`<div class="setting wide"><div><b>Run playit with the server</b><small>Opens ${s.playitExe} from its folder, and closes it when the server stops.</small></div><label class="switch"><input type="checkbox" name="runPlayit" aria-label="Run playit with the server" ${s.runPlayit ? "checked" : ""}><i></i></label></div>` : ""}
       <div class="setting wide"><div><b>Restart after a crash</b><small>Starts it again if it ends on its own with an error.</small></div><label class="switch"><input type="checkbox" name="recovery" aria-label="Restart after a crash" ${s.recovery.enabled ? "checked" : ""}><i></i></label></div>
     </div></section>
     <section class="card danger-zone"><h2>Danger zone</h2><div class="body">

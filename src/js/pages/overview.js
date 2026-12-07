@@ -4,7 +4,7 @@ import { chartView } from "../chart.js";
 import { unavailable } from "../na.js";
 
 export function overview(root, id) {
-  // a command server is only run and watched, so what needs knowledge of Minecraft is left out
+  // Adit does not manage a command server, so it has no backups or version to show
   const external = !!server(id).command;
   const term = consoleView(id, { limit: 200 });
   const chart = chartView(id);
@@ -19,7 +19,7 @@ export function overview(root, id) {
       <div class="stack">
         <section class="card"><h2>Players <small class="plc"></small></h2><ul class="pl"></ul></section>
         <section class="card ov-connect"></section>
-        <section class="card"><h2>Backups <a class="link" href="#/server/${id}/backups">Manage</a></h2><ul class="rows ov-backups"></ul>
+        <section class="card ov-saves"><h2>Backups <a class="link" href="#/server/${id}/backups">Manage</a></h2><ul class="rows ov-backups"></ul>
           <div class="body" style="padding-top:0"><button class="btn sm" data-act="backup">${icon("archive")}Back up now</button></div></section>
       </div>
     </div>
@@ -28,18 +28,14 @@ export function overview(root, id) {
   const q = (s) => page.querySelector(s);
   q(".ov-console").appendChild(term.node);
   q(".cols .stack").appendChild(chart.node);
-  if (external) {
-    page.querySelectorAll('[data-stat="players"], [data-stat="tps"], .cols > .stack:last-child').forEach((x) => { x.hidden = true; });
-    q(".cols").style.gridTemplateColumns = "minmax(0, 1fr)";
-    q(".stats").style.gridTemplateColumns = "repeat(2, minmax(0, 1fr))";
-  }
+  q(".ov-saves").hidden = external;
 
   function hero() {
     const s = server(id);
     render(q(".hero"), html`<canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas>
       <div class="info"><h1>${s.name}</h1><div class="chips">
         <span class="chip status" data-swap data-s="${s.status}">${STATUS[s.status]}</span>
-        ${external ? html`<span class="chip">${icon("term")}${s.kindLabel}</span>` : html`<span class="chip">${icon("box")}${s.kindLabel} ${s.mcVersion}</span>
+        ${external ? html`<span class="chip">${icon("globe")}${s.kindLabel}</span>` : html`<span class="chip">${icon("box")}${s.kindLabel} ${s.mcVersion}</span>
         <span class="chip">Java ${s.javaMajor}</span>`}
         ${s.origin ? html`<span class="chip" data-tip="Imported from this PC" data-sub="${s.origin.path}">${icon("folder")}Imported</span>` : ""}
         <span class="chip" data-tip="Uptime" data-sub="Time since the last start">${icon("clock")}<span class="up">${s.startedAt ? duration(s.startedAt) : "Offline"}</span></span>
@@ -102,10 +98,8 @@ export function overview(root, id) {
     if (next !== bannerMarkup) render(q(".ov-banners"), (bannerMarkup = next));
     hero();
     stats();
-    if (!external) {
-      players();
-      connect();
-    }
+    players();
+    connect();
     term.refresh();
     if (!external && busy && !s.task) backups();
     busy = !!s.task;

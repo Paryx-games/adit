@@ -313,6 +313,7 @@ pub async fn create(core: &Arc<Core>, req: NewServer) -> R<String> {
         monitoring: true,
         command: String::new(),
         stop_command: String::new(),
+        run_playit: false,
         imported: false,
         origin: None,
         public: Default::default(),
@@ -595,6 +596,7 @@ pub async fn import(core: &Arc<Core>, req: Import) -> R<String> {
         monitoring: true,
         command: String::new(),
         stop_command: String::new(),
+        run_playit: false,
         imported: true,
         public: Default::default(),
         motd_rotation: Default::default(),
@@ -672,6 +674,7 @@ pub struct Patch {
     pub monitoring: Option<bool>,
     pub command: Option<String>,
     pub stop_command: Option<String>,
+    pub run_playit: Option<bool>,
     pub jar: Option<String>,
     pub backups: Option<BackupPlan>,
     pub sync: Option<SyncPlan>,
@@ -833,6 +836,9 @@ pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
             }
             if let Some(v) = p.stop_command.as_deref().and_then(|v| check_line(v).ok()) {
                 s.stop_command = v;
+            }
+            if let Some(v) = p.run_playit {
+                s.run_playit = v;
             }
         }
         if let Some(mut v) = p.backups {
@@ -997,6 +1003,75 @@ mod tests {
         let f = inspect(d.path()).unwrap();
         assert_eq!((f.kind, f.mc_version.as_str()), (Kind::NeoForge, "1.21.1"));
         assert!(installed_target(d.path(), Kind::Quilt, "26.2", "0.30.2").is_none());
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_command_server_is_read_from_the_folder_its_script_runs_in() {
+        use crate::core::Status;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("my server & more");
+        let scripts = root.join("scripts");
+        std::fs::create_dir_all(&scripts).unwrap();
+        std::fs::write(root.join("server.properties"), "server-port=25599\n").unwrap();
+        std::fs::write(root.join("playit-windows.exe"), "").unwrap();
+        // answers like a Minecraft console, and ends in `pause` as many start scripts do
+        std::fs::write(
+            scripts.join("run.bat"),
+            [
+                "@echo off",
+                "cd /d \"%~dp0..\"",
+                "echo [12:00:00] [Server thread/INFO]: Done (1.0s)! For help",
+                ":wait",
+                "set x=",
+                "set /p x=",
+                "if \"%x%\"==\"stop\" goto end",
+                "if \"%x%\"==\"tick query\" echo [12:00:00] [Server thread/INFO]: Average time per tick: 25.0ms (Target: 50.0ms)",
+                "goto wait",
+                ":end",
+                "echo [12:00:00] [Server thread/INFO]: Stopping the server",
+                "pause",
+            ]
+            .join("\r\n"),
+        )
+        .unwrap();
+        let core = Arc::new(Core::new(
+            tmp.path().join("data"),
+            crate::config::Store::default(),
+        ));
+        let id = add_command(
+            &core,
+            CommandServer {
+                name: "Mine".into(),
+                command: "run.bat".into(),
+                folder: scripts.display().to_string(),
+                stop_command: "stop".into(),
+            },
+        )
+        .unwrap();
+
+        let view = core.view(core.server(&id).unwrap());
+        assert_eq!(view.port, 25599);
+        assert_eq!(view.playit_exe.as_deref(), Some("playit-windows.exe"));
+        assert_eq!(view.kind_label, "Available locally");
+
+        crate::runtime::start(&core, &id).await.unwrap();
+        let wait = |what: fn(&mut crate::core::Live) -> bool| {
+            let (core, id) = (core.clone(), id.clone());
+            async move {
+                for _ in 0..200 {
+                    if core.live(&id, what) {
+                        return true;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                }
+                false
+            }
+        };
+        assert!(wait(|l| l.tps == Some(20.0) && l.mspt == Some(25.0)).await);
+        crate::runtime::stop(&core, &id).unwrap();
+        assert!(wait(|l| l.status == Status::Stopped).await);
+        assert!(core.live(&id, |l| l.error.is_none()));
     }
 
     #[tokio::test]

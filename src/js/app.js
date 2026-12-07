@@ -36,7 +36,7 @@ const TABS = [
 ];
 
 /** A command server has only the tabs that work without knowing what it runs. */
-const tabsFor = (s) => (s?.command ? TABS.filter((t) => ["overview", "console", "files", "options"].includes(t[0])) : TABS);
+const tabsFor = (s) => (s?.command ? TABS.filter((t) => ["overview", "console", "files", "access", "options"].includes(t[0])) : TABS);
 
 /* ---------- routing ---------- */
 

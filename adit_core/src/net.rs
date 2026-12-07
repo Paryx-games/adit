@@ -86,7 +86,7 @@ pub async fn close(port: u16) -> R<()> {
 /// Opens the game port for a server and remembers it. Failure is reported, never fatal.
 pub async fn open_for(core: &Arc<Core>, id: &str) {
     let Ok(server) = core.server(id) else { return };
-    let port = props::port(&server.dir);
+    let port = props::port(&server.game_dir());
     match open(port).await {
         Ok(ip) => {
             core.mappings
@@ -194,7 +194,7 @@ struct Pinged {
 /// service to connect to the server, which sends it the address being tested.
 pub async fn report(core: &Arc<Core>, id: &str, internet: bool) -> R<Report> {
     let server = core.server(id)?;
-    let port = props::port(&server.dir);
+    let port = props::port(&server.game_dir());
     let running = core.live(id, |l| l.status) == Status::Running;
     let mut findings = Vec::new();
     let lan = lan_ip();

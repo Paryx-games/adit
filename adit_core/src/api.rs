@@ -109,7 +109,11 @@ fn system_info(core: &Core) -> System {
 }
 
 fn suggest_port(core: &Core) -> R<u16> {
-    let taken: Vec<u16> = core.servers().iter().map(|s| props::port(&s.dir)).collect();
+    let taken: Vec<u16> = core
+        .servers()
+        .iter()
+        .map(|s| props::port(&s.game_dir()))
+        .collect();
     (25565..25665)
         .find(|p| !taken.contains(p) && std::net::TcpListener::bind(("0.0.0.0", *p)).is_ok())
         .ok_or_else(|| "No free port found".into())
@@ -118,7 +122,7 @@ fn suggest_port(core: &Core) -> R<u16> {
 /// The folder a "show in file manager" request refers to. The interface opens it itself.
 fn reveal_target(core: &Core, id: Option<String>, what: &str, path: &str) -> R<PathBuf> {
     match (what, id) {
-        ("server", Some(id)) => crate::util::safe_join(&core.server(&id)?.dir, path),
+        ("server", Some(id)) => crate::util::safe_join(&core.server(&id)?.game_dir(), path),
         ("backup", Some(id)) => backups::path(core, &id, path),
         ("console", Some(id)) => {
             core.server(&id)?;
@@ -280,7 +284,7 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
         }
         "accept_eula" => {
             let id = id()?;
-            props::write_eula(&core.server(&id)?.dir)?;
+            props::write_eula(&core.server(&id)?.game_dir())?;
             core.live(&id, |l| l.error = None);
             core.changed();
             done()
@@ -299,7 +303,7 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
         "send_command" => {
             runtime::send(core, &id()?, &a.get::<String>("command")?).and_then(|()| done())
         }
-        "get_properties" => out(Ok(props::read(&core.server(&id()?)?.dir))),
+        "get_properties" => out(Ok(props::read(&core.server(&id()?)?.game_dir()))),
         "set_properties" => {
             let id = id()?;
             let changes: BTreeMap<String, String> = a.get("changes")?;
@@ -308,7 +312,7 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
                     return Err("The port must be between 1 and 65535".into());
                 }
             }
-            props::update(&core.server(&id)?.dir, &changes)?;
+            props::update(&core.server(&id)?.game_dir(), &changes)?;
             core.changed();
             done()
         }
@@ -375,17 +379,17 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
             .await
             .and_then(|()| done()),
         "files_list" => {
-            let root = core.server(&id()?)?.dir;
+            let root = core.server(&id()?)?.game_dir();
             let path: String = a.get("path")?;
             out(blocking(move || files::list(&root, &path)).await)
         }
         "files_read" => {
-            let root = core.server(&id()?)?.dir;
+            let root = core.server(&id()?)?.game_dir();
             let path: String = a.get("path")?;
             out(blocking(move || files::read(&root, &path)).await)
         }
         "files_write" => {
-            let root = core.server(&id()?)?.dir;
+            let root = core.server(&id()?)?.game_dir();
             let (path, content, expected): (String, String, Option<i64>) =
                 (a.get("path")?, a.get("content")?, a.get("expected")?);
             let written = blocking(move || files::write(&root, &path, &content, expected)).await?;
@@ -394,23 +398,23 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
             out(Ok(written))
         }
         "files_create" => out(files::create(
-            &core.server(&id()?)?.dir,
+            &core.server(&id()?)?.game_dir(),
             &a.get::<String>("path")?,
             &a.get::<String>("name")?,
             a.get("folder")?,
         )),
         "files_rename" => out(files::rename(
-            &core.server(&id()?)?.dir,
+            &core.server(&id()?)?.game_dir(),
             &a.get::<String>("path")?,
             &a.get::<String>("name")?,
         )),
         "files_delete" => {
-            let root = core.server(&id()?)?.dir;
+            let root = core.server(&id()?)?.game_dir();
             let paths: Vec<String> = a.get("paths")?;
             out(blocking(move || files::delete(&root, &paths)).await)
         }
         "files_import" => {
-            let root = core.server(&id()?)?.dir;
+            let root = core.server(&id()?)?.game_dir();
             let (path, sources): (String, Vec<String>) = (a.get("path")?, a.get("sources")?);
             out(blocking(move || files::import(&root, &path, &sources)).await)
         }
@@ -475,7 +479,7 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
         "item_catalog" => out(assets::catalog(core, &id()?).await),
         "item_icons" => out(assets::icons(core, &id()?, a.get("items")?).await),
         "worlds_list" => {
-            let dir = core.server(&id()?)?.dir;
+            let dir = core.server(&id()?)?.game_dir();
             out(blocking(move || worlds::list(&dir)).await)
         }
         "world_create" => out(worlds::create(core, &id()?, a.get("world")?)),
