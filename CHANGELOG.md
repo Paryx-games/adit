@@ -6,6 +6,12 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
 ## Unreleased
 
 ### Added
+- Each online player shows where they connected from: this computer, the local network, a playit tunnel or a direct address.
+- After installing a mod or plugin on a running server, Adit offers to restart it.
+- The server icon can be uploaded from the MOTD section.
+- Leaving settings with unsaved changes offers Save changes next to Discard and Stay.
+- Closing the window while servers keep running shows a Windows notification saying which ones.
+- Refresh icons turn when pressed, ticks draw themselves in, buttons scale to 0.97 on press, switch knobs stretch while moving, and the sections of settings settle in one after another.
 - Shared custom controls (`src/js/ui.js`): dropdowns, number boxes with - and + buttons, a time picker, sliders and check boxes are drawn by Adit instead of the browser, and apply to every page without changes.
 - A player's gamemode buttons have icons, and the dimension and the X, Y and Z position are shown separately with their own icons.
 - Changes on a player's page (gamemode, healing, feeding, inventory and ender chest slots) show at once, are checked against what the server reports, and are put back with a message if they did not happen.

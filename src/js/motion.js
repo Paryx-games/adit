@@ -44,7 +44,10 @@ export function trigger(within = 1500) {
   return performance.now() - pressed.at < within ? pressed : { el: null, rect: null };
 }
 
-export function pulse() {}
+/** A short swell that confirms something worked. */
+export function pulse(el) {
+  play(el, [{ scale: 1 }, { scale: 1.04 }, { scale: 1 }], { duration: 280, easing: INOUT });
+}
 
 /* ---------- dialogs and popovers: from the trigger and back to it ---------- */
 
@@ -71,7 +74,11 @@ export function dismiss(el, frames = [{ opacity: 1, scale: 1 }, { opacity: 0, sc
 
 /* ---------- icons ---------- */
 
-export function crossIcon() {}
+/** An icon that changes into another one crossfades with a little blur and scale. */
+export function crossIcon(svg) {
+  if (!svg) return;
+  play(svg, [{ opacity: 0, scale: 0.6, filter: "blur(3px)" }, { opacity: 1, scale: 1, filter: "blur(0px)" }], { duration: T.in, easing: OUT });
+}
 
 /** Shows another icon on a button for a moment, to confirm what it just did. */
 export function flashIcon(button, name, ms = 1300) {
@@ -223,10 +230,41 @@ function blocks(el) {
   });
 }
 
-/** Pages appear at once. Sections used to arrive one after another. */
-export function enterPage() {}
+/** Children of a freshly shown block settle in one after another, 30ms apart. */
+export function enterBlocks(root, selector = ".card, .row, li, .setting") {
+  if (still() || !root) return;
+  [...root.querySelectorAll(selector)].slice(0, 14).forEach((el, i) => enter(el, { delay: stagger(i), y: 6 }));
+}
 
-export const enterBlocks = () => {};
+export const enterPage = enterBlocks;
+
+/* ---------- icons that answer a press ---------- */
+
+const hrefOf = (svg) => svg.querySelector("use")?.getAttribute("href");
+
+/** A refresh icon turns once when its button is pressed. */
+function spinRefresh() {
+  document.addEventListener("click", (e) => {
+    const button = e.target.closest?.("button");
+    const svg = button && !button.disabled && !button.hasAttribute("data-code") ? button.querySelector("svg.i") : null;
+    if (svg && hrefOf(svg) === "#redo") play(svg, [{ rotate: "0deg" }, { rotate: "360deg" }], { duration: 520, easing: INOUT });
+  }, true);
+}
+
+/** A tick that appears draws itself in from the left. Ticks in menus and lists do it in CSS. */
+function drawTicks() {
+  const draw = (svg) => {
+    if (svg.closest(".ck, .ui-check") || hrefOf(svg) !== "#check") return;
+    play(svg, [{ clipPath: "inset(0 100% 0 0)", scale: 0.7 }, { clipPath: "inset(0 0 0 0)", scale: 1 }], { duration: 260, easing: OUT, delay: 60, fill: "backwards" });
+  };
+  new MutationObserver((list) => {
+    for (const m of list) for (const n of m.addedNodes) {
+      if (n.nodeType !== 1) continue;
+      if (n.matches("svg.i")) draw(n);
+      else n.querySelectorAll?.("svg.i").forEach(draw);
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+}
 
 /** Swaps the page with no transition. */
 export function swapPage(old, fresh, mount) {
@@ -270,4 +308,6 @@ function sliders() {
 
 export function motion() {
   sliders();
+  spinRefresh();
+  drawTicks();
 }

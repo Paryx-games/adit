@@ -514,3 +514,18 @@ input[type="checkbox"]:not(.switch input):focus-visible { outline: 2px solid var
 .where b { color: var(--contrast); font-variant-numeric: tabular-nums; }
 .coords { display: flex; gap: 14px; }
 .where > .btn { margin-left: auto; }
+
+/* Presses, ticks and switches: short and ease-out, nothing bounces. */
+.btn, .seg button, .set-link, .pick, .wz-opt, .fmt { transition: scale 0.12s cubic-bezier(.22, 1, .36, 1), background 0.15s, color 0.15s, border-color 0.15s; }
+.btn:active:not(:disabled), .seg button:active, .set-link:active, .pick:active, .wz-opt:active, .fmt:active { scale: 0.97; }
+.switch i::after { transition: transform 0.18s cubic-bezier(.65, 0, .35, 1), width 0.18s cubic-bezier(.65, 0, .35, 1); }
+.switch:active i::after { width: 19px; }
+.switch:active input:checked + i::after { transform: translateX(15px); }
+@keyframes tick-in { from { clip-path: inset(0 100% 0 0); scale: 0.7; } to { clip-path: inset(0 0 0 0); scale: 1; } }
+.menu [aria-checked="true"] .ck, .ui-option[aria-selected="true"] .ui-check .i { animation: tick-in 0.24s cubic-bezier(.22, 1, .36, 1) 0.04s backwards; }
+input[type="checkbox"]:not(.switch input)::after { transition: opacity 0.1s, scale 0.18s cubic-bezier(.22, 1, .36, 1); scale: 0.5; }
+input[type="checkbox"]:not(.switch input):checked::after { scale: 1; }
+.pick[aria-pressed="true"] { animation: pick-in 0.22s cubic-bezier(.22, 1, .36, 1); }
+@keyframes pick-in { from { scale: 0.97; } to { scale: 1; } }
+.set-link { transition: background 0.15s, color 0.15s, scale 0.12s cubic-bezier(.22, 1, .36, 1); }
+@media (prefers-reduced-motion: reduce) { .btn, .seg button, .set-link, .pick, .switch i::after { transition-duration: 0.01s; } .pick[aria-pressed="true"], .menu [aria-checked="true"] .ck, .ui-option[aria-selected="true"] .ui-check .i { animation: none; } }

@@ -15,3 +15,53 @@ Adit is meant to be a simple app. The person using it should not have to underst
 - Do the animation on the client straight away, ask the service to do it, then validate against what the service reports. If it failed or does not match, move the interface back to what it was and say why.
 - Use `optimistic()` in `src/js/core.js` for this. Give it `apply`, `request`, `verify` and `undo`, rather than waiting for the service before showing anything.
 - Form controls are drawn by Adit, not the browser. Dropdowns, number boxes, time pickers, sliders and check boxes live in `src/js/ui.js` and apply on their own to plain `select`, `input[type=number]` and `input[type=time]`. Add new shared controls there, never a one-off in a page.
+
+## Stop using
+
+- Purple gradient
+- Gradient text
+- Glow
+- Glossy blob
+- Emoji in the nav
+- Pill above headline
+- Hype words
+- Centred everything
+- Fake reviews
+- Pill corners
+- Stat banner
+- Tiny ALL CAPS
+- Icon boxes
+- Bouncing
+
+## Preferences
+
+- Brief, clear wording
+- No redundant text
+- No Inter
+- No Instrument Serif
+- Grainy gradients
+- Use OKLCH
+- Snappy animations
+
+## Animations and miscellaneous
+
+- Ease out for entrances
+- Dropdowns at 150-250ms
+- Stagger list rows by 30ms
+- Scale buttons to 0.97 on press
+- Stretch moving knobs 12%
+- Stagger as details settle
+- Arcs for object movement
+- Pulse to confirm success
+- Ease-in-out for moves
+- Start popovers at 0.95
+- Enter from the trigger, not from the centre
+- Exit out to the trigger, not from the centre
+- No bounce on everyday UI
+- Don't tween while held
+- Make exits 20% shorter than entrances
+- Overlap old & new states
+- Masks for reveals & colour
+- Crossfade icons + blur
+- Rubber band past bounds
+- Reuse the same layoutId

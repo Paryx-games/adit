@@ -1,6 +1,6 @@
 import { html, icon, el, render, actions, state, invoke, attempt, confirm, dialog, gb, openUrl, duration, announce } from "../core.js";
 import { THEMES, themePref, setTheme } from "../theme.js";
-import { reveal } from "../motion.js";
+import { reveal, enterBlocks } from "../motion.js";
 
 const SECTIONS = [["appearance", "Appearance", "palette"], ["servers", "Servers", "grid"], ["service", "Background service", "gear"], ["updates", "Updates and about", "download"], ["integrations", "Integrations", "box"]];
 let lastSection = "appearance";
@@ -135,7 +135,12 @@ export function settingsPage(root) {
   page.addEventListener("change", (e) => { if (e.target.name && e.target.name !== "cfkey") save(); });
   page.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.name === "cfkey" && e.target.value.trim()) setKey(e.target.value, "CurseForge key saved"); });
   actions(page, {
-    sec: (t) => { lastSection = t.dataset.sec; sections(); },
+    sec: (t) => {
+      if (lastSection === t.dataset.sec) return;
+      lastSection = t.dataset.sec;
+      sections();
+      enterBlocks(page.querySelector(`.set-sec[data-sec="${lastSection}"]`), ".card, .setting, .pick, li");
+    },
     theme: (t) => reveal(() => { setTheme(t.dataset.id); themes(); }),
     browse: async () => {
       const path = await dialog.open({ directory: true });
