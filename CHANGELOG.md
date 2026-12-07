@@ -1,13 +1,11 @@
 # Changelog
 
-Releases are tagged `vX.Y.Z`. The section for a tag is used as its GitHub release notes, so every
-release needs a `## vX.Y.Z` heading here before it is tagged.
-
 ## v0.1.0
 
 First release of Adit, a Windows panel for running Minecraft servers.
 
 ### Servers
+
 - Create a server (Vanilla, Paper, Fabric, Forge, NeoForge and more) from a preset, or import an existing
   folder. Imports are copied into Adit, can be synced with the original by hand, after a clean stop or
   before a start, and never delete anything. The Minecraft version of an imported folder is detected from
@@ -27,6 +25,7 @@ First release of Adit, a Windows panel for running Minecraft servers.
   optional rotation between several messages.
 
 ### Players and files
+
 - Online players with where they connected from, and a player page with the inventory and ender chest drawn
   like the game's own, plus gamemode, dimension and position. Changes show at once, are checked against the
   server and are put back with a message if they did not happen.
@@ -35,6 +34,7 @@ First release of Adit, a Windows panel for running Minecraft servers.
 - A file browser and editor built on Monaco, with syntax colouring for the formats Minecraft uses.
 
 ### Backups
+
 - Manual and automatic zip backups of the whole server or only its worlds.
 - Timed closely: any interval from 5 minutes, chosen weekdays, a window of hours (also through midnight),
   only while players are online or only while nobody is, skipped when nothing has changed, and optionally
@@ -42,6 +42,7 @@ First release of Adit, a Windows panel for running Minecraft servers.
 - Old automatic backups are pruned by count and age, on a timer or on demand. The newest always stays.
 
 ### Public access
+
 - A setup guide that recommends port forwarding first and playit.gg when forwarding is not possible.
 - playit.gg inside Adit: the official agent is downloaded and verified, an account is linked by browser
   approval, and tunnels are created, reused or removed per server.
@@ -50,6 +51,7 @@ First release of Adit, a Windows panel for running Minecraft servers.
 - UPnP port opening, carrier-grade NAT detection and a connection test from the internet.
 
 ### Interface
+
 - A background service runs servers, schedules and backups, and the window reconnects to it by itself.
 - Light, dark and retro themes, a start-up screen, notifications that stack and can be copied, and
   controls drawn by Adit (dropdowns, number boxes, time pickers, sliders, check boxes) that stay open
