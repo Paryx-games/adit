@@ -304,6 +304,17 @@ pub struct Upnp {
     pub enabled: bool,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Bedrock {
+    /// The port Bedrock players connect to. 0 is off.
+    pub port: u16,
+    /// The jars Adit added, so turning it off removes only those.
+    pub files: Vec<String>,
+    /// What `enforce-secure-profile` was before, to put back.
+    pub secure_profile: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Server {
@@ -372,6 +383,8 @@ pub struct Server {
     /// Where that program is, when it was pointed out rather than found.
     #[serde(default)]
     pub playit_path: String,
+    #[serde(default)]
+    pub bedrock: Bedrock,
 }
 
 impl Server {

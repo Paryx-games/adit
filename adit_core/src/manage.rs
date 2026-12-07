@@ -268,6 +268,8 @@ fn copy_of(source: &Server, id: String, name: String, dir: PathBuf) -> Server {
     for schedule in &mut server.schedules {
         schedule.enabled = false;
     }
+    // assigned again once the copy is known, as two servers cannot share a port
+    server.bedrock.port = 0;
     server
 }
 
@@ -297,7 +299,10 @@ pub fn duplicate(core: &Arc<Core>, id: &str, name: &str) -> R<String> {
         let port = crate::api::suggest_port(core)?;
         let changes = BTreeMap::from([("server-port".to_string(), port.to_string())]);
         props::update(&dir, &changes)?;
-        let server = copy_of(&source, new.clone(), name, dir.clone());
+        let mut server = copy_of(&source, new.clone(), name, dir.clone());
+        if source.bedrock.port != 0 {
+            server.bedrock.port = crate::bedrock::free_port(core)?;
+        }
         core.edit(|store| {
             store.servers.push(server);
             Ok(())
@@ -425,6 +430,7 @@ pub async fn create(core: &Arc<Core>, req: NewServer) -> R<String> {
         stop_command: String::new(),
         run_playit: false,
         playit_path: String::new(),
+        bedrock: Default::default(),
         imported: false,
         origin: None,
         public: Default::default(),
@@ -709,6 +715,7 @@ pub async fn import(core: &Arc<Core>, req: Import) -> R<String> {
         stop_command: String::new(),
         run_playit: false,
         playit_path: String::new(),
+        bedrock: Default::default(),
         imported: true,
         public: Default::default(),
         motd_rotation: Default::default(),

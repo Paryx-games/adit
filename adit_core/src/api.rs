@@ -5,8 +5,9 @@ use crate::core::{Core, Line, Sample};
 use crate::diagnose::Fix;
 use crate::util::{Ctx, R};
 use crate::{
-    assets, autostart, backups, content, curseforge, discover, files, icons, inspect, java, manage,
-    net, players, playit, props, providers, runtime, skins, srv, sync, update, worlds,
+    assets, autostart, backups, bedrock, content, curseforge, discover, files, icons, inspect,
+    java, manage, net, players, playit, props, providers, runtime, skins, srv, sync, update,
+    worlds,
 };
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
@@ -510,6 +511,17 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
             let id = id()?;
             core.server(&id)?;
             out(backups::delete(core, &id, &a.get::<String>("backup")?))
+        }
+        "set_bedrock" => {
+            let id = id()?;
+            if a.get::<bool>("on")? {
+                bedrock::enable(core, &id).await.and_then(|()| done())
+            } else {
+                let core = core.clone();
+                blocking(move || bedrock::disable(&core, &id))
+                    .await
+                    .and_then(|()| done())
+            }
         }
         "duplicate_server" => {
             let (core, id, name) = (core.clone(), id()?, a.get::<String>("name")?);

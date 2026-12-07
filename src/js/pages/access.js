@@ -57,6 +57,7 @@ export function accessPage(root, id) {
     <div class="head"><div class="grow"><h1 class="title">Public access</h1><p class="nw-sub"></p></div><div class="nw-mode"></div></div>
     <div class="nw-stale" style="display:contents"></div>
     <div class="nw-body" style="display:contents"></div>
+    <div class="nw-bedrock" style="display:contents"></div>
   </div>`);
   root.appendChild(page);
   actionsForLinks(page);
@@ -99,6 +100,25 @@ export function accessPage(root, id) {
     render(q(".nw-stale"), html`${s?.public.stale ? html`<div class="banner" role="alert">${icon("alert")}<div class="grow"><b>The address for ${s.name} changed</b>
         ${t ? html`Your playit tunnel is now <code class="selectable">${t.host}:${t.port}</code>.` : "Its tunnel no longer matches."} Update the SRV record for <code class="selectable">${s.public.domain}</code>, then confirm it.</div>
         ${mode === "wizard" ? html`<button class="btn sm go" data-act="settings" data-to="domain">Show the record</button>` : ""}</div>` : ""}`);
+  }
+
+  /* ---------- Bedrock ---------- */
+
+  let switching = false;
+  function bedrock() {
+    const s = current();
+    if (!s || s.command) return;
+    const port = s.bedrock?.port || 0;
+    const fits = ["paper", "purpur", "fabric", "neoforge"].includes(s.kind);
+    const stopped = s.status === "stopped" && !s.task && s.installed;
+    const note = !fits ? "Needs a Paper, Purpur, Fabric or NeoForge server."
+      : !stopped && !switching ? "Stop the server to change this."
+      : "Adds Geyser and Floodgate, so people on phones and consoles can join without a Java account.";
+    render(q(".nw-bedrock"), html`<section class="card"><h2>Bedrock players</h2><div class="body">
+      <div class="setting"><div><b>Let Bedrock players join</b><small>${note}</small></div>
+        <label class="switch"><input type="checkbox" data-act="bedrock" aria-label="Let Bedrock players join" ${port || switching ? "checked" : ""} ${fits && stopped && !switching ? "" : "disabled"}><i></i></label></div>
+      ${port ? html`<p class="muted">On your network they join <code class="selectable">${state.system.lanIp || "this PC"}</code>, port <code class="selectable">${port}</code>. From the internet, that port has to be forwarded for both TCP and UDP${s.upnp.enabled ? ", which Adit asks your router to do" : ""}. A playit tunnel only carries Java players.</p>` : ""}
+    </div></section>`);
   }
 
   /* ---------- port forwarding ---------- */
@@ -387,7 +407,14 @@ export function accessPage(root, id) {
   page.addEventListener("change", async (e) => {
     const t = e.target.closest("input[data-act]");
     if (!t) return;
-    if (t.dataset.act === "upnp") {
+    if (t.dataset.act === "bedrock") {
+      switching = true;
+      const on = t.checked;
+      bedrock();
+      await attempt(() => invoke("set_bedrock", { id: chosen, on }), on ? "Bedrock players can join after the next start" : "Bedrock support removed");
+      switching = false;
+      if (alive) bedrock();
+    } else if (t.dataset.act === "upnp") {
       const s = current();
       await attempt(() => invoke("update_server", { id: chosen, patch: { upnp: { ...s.upnp, enabled: t.checked } } }), "Saved");
     } else if (t.dataset.act === "auto") {
@@ -592,6 +619,7 @@ export function accessPage(root, id) {
     domain();
     cloudflare();
     stale();
+    bedrock();
     // a playit step cannot move on until it has a tunnel
     if (wizard && step === 1 && way === "playit") q(".wz-nav .go")?.toggleAttribute("disabled", !tunnel());
     note();
@@ -609,6 +637,7 @@ export function accessPage(root, id) {
     state() {
       note();
       stale();
+      bedrock();
       navLabel();
       // forms keep what is being typed, only the parts that mirror saved state are redrawn
       if (!q(".nw-domain input:focus")) {

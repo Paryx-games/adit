@@ -84,6 +84,7 @@ export function overview(root, id) {
     if (domain) rows.push(["Public", domain]);
     if (hasMore && showMore) rows.push(["Tunnel", s.publicAddress]);
     if (!domain && s.publicAddress) rows.push(["Public", s.publicAddress]);
+    if (s.bedrock?.port && state.system.lanIp) rows.push(["Bedrock, on your network", `${state.system.lanIp}:${s.bedrock.port}`]);
     const toggle = hasMore ? html`<button class="btn sm" data-act="moreAddress" aria-expanded="${showMore}">${icon(showMore ? "chev-d" : "chev-r")}${showMore ? "Fewer details" : "Expand"}</button>` : "";
     render(q(".ov-connect"), html`<h2>Connect ${toggle}</h2>${rows.map(([label, address]) => html`<div class="copy-label">${label}</div><div class="copy"><code title="${address}">${address}</code><button class="btn icon" data-act="copy" data-text="${address}" aria-label="Copy ${label} address" data-tip="Copy address">${icon("copy")}</button></div>`)}<div style="height:10px"></div>`);
   }

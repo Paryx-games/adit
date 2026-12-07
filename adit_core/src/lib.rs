@@ -16,6 +16,7 @@ pub mod util;
 mod assets;
 mod awake;
 mod backups;
+mod bedrock;
 mod content;
 mod core;
 mod curseforge;

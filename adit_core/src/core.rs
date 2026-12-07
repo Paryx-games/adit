@@ -146,8 +146,8 @@ pub struct Core {
     /// Asked for once the service should exit.
     pub shutdown: Notify,
     pub logs: crate::logs::Logs,
-    /// Game ports opened on the router, by server.
-    pub mappings: Mutex<HashMap<String, u16>>,
+    /// Ports opened on the router, by server, and whether UDP was opened too.
+    pub mappings: Mutex<HashMap<String, Vec<(u16, bool)>>>,
     pub started_at: i64,
 }
 

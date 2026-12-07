@@ -55,63 +55,88 @@ async fn gateway() -> R<igd_next::aio::Gateway<Tokio>> {
         .map_err(|_| "No router answered. UPnP may be switched off on it, or this network has no router you control.".to_string())
 }
 
+const TCP: &[PortMappingProtocol] = &[PortMappingProtocol::TCP];
+/// Bedrock connections use both.
+const BOTH: &[PortMappingProtocol] = &[PortMappingProtocol::TCP, PortMappingProtocol::UDP];
+
+fn protocols(udp: bool) -> &'static [PortMappingProtocol] {
+    if udp {
+        BOTH
+    } else {
+        TCP
+    }
+}
+
 /// Opens `port` on the router and returns the address the router says it has.
-pub async fn open(port: u16) -> R<Option<IpAddr>> {
+pub async fn open(port: u16, udp: bool) -> R<Option<IpAddr>> {
     let lan = match lan_ip() {
         Some(IpAddr::V4(v4)) => v4,
         _ => return Err("Could not tell which network address this PC uses".into()),
     };
     let gateway = gateway().await?;
-    gateway
-        .add_port(
-            PortMappingProtocol::TCP,
-            port,
-            SocketAddr::new(IpAddr::V4(lan), port),
-            LEASE_SECS,
-            NAME,
-        )
-        .await
-        .map_err(|e| format!("The router refused to open port {port}: {e}"))?;
+    for protocol in protocols(udp) {
+        gateway
+            .add_port(
+                *protocol,
+                port,
+                SocketAddr::new(IpAddr::V4(lan), port),
+                LEASE_SECS,
+                NAME,
+            )
+            .await
+            .map_err(|e| format!("The router refused to open port {port}: {e}"))?;
+    }
     Ok(gateway.get_external_ip().await.ok())
 }
 
-pub async fn close(port: u16) -> R<()> {
+pub async fn close(port: u16, udp: bool) -> R<()> {
     let gateway = gateway().await?;
-    gateway
-        .remove_port(PortMappingProtocol::TCP, port)
-        .await
-        .map_err(|e| format!("The router would not close port {port}: {e}"))
+    for protocol in protocols(udp) {
+        gateway
+            .remove_port(*protocol, port)
+            .await
+            .map_err(|e| format!("The router would not close port {port}: {e}"))?;
+    }
+    Ok(())
 }
 
-/// Opens the game port for a server and remembers it. Failure is reported, never fatal.
+/// Opens a server's ports and remembers them. Failure is reported, never fatal.
 pub async fn open_for(core: &Arc<Core>, id: &str) {
     let Ok(server) = core.server(id) else { return };
-    let port = props::port(&server.game_dir());
-    match open(port).await {
-        Ok(ip) => {
-            core.mappings
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(id.to_string(), port);
-            let shown = ip.map_or(String::new(), |ip| format!(" ({ip})"));
-            core.log(
-                id,
-                "you",
-                format!("Opened port {port} on the router{shown}"),
-            );
+    let mut wanted = vec![(props::port(&server.game_dir()), false)];
+    if server.bedrock.port != 0 {
+        wanted.push((server.bedrock.port, true));
+    }
+    for (port, udp) in wanted {
+        match open(port, udp).await {
+            Ok(ip) => {
+                core.mappings
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .entry(id.to_string())
+                    .or_default()
+                    .push((port, udp));
+                let shown = ip.map_or(String::new(), |ip| format!(" ({ip})"));
+                core.log(
+                    id,
+                    "you",
+                    format!("Opened port {port} on the router{shown}"),
+                );
+            }
+            Err(e) => core.log(id, "warn", format!("UPnP: {e}")),
         }
-        Err(e) => core.log(id, "warn", format!("UPnP: {e}")),
     }
 }
 
 pub async fn close_for(core: &Arc<Core>, id: &str) {
-    let port = core
+    let ports = core
         .mappings
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .remove(id);
-    if let Some(port) = port {
-        match close(port).await {
+        .remove(id)
+        .unwrap_or_default();
+    for (port, udp) in ports {
+        match close(port, udp).await {
             Ok(()) => core.log(id, "you", format!("Closed port {port} on the router")),
             Err(e) => core.log(id, "warn", format!("UPnP: {e}")),
         }
@@ -120,18 +145,18 @@ pub async fn close_for(core: &Arc<Core>, id: &str) {
 
 /// Renews every mapping Adit holds, since routers forget them when the lease ends.
 pub async fn renew_all(core: &Arc<Core>) {
-    let held: Vec<(String, u16)> = core
+    let held: Vec<(String, u16, bool)> = core
         .mappings
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .iter()
-        .map(|(id, port)| (id.clone(), *port))
+        .flat_map(|(id, ports)| ports.iter().map(|(port, udp)| (id.clone(), *port, *udp)))
         .collect();
-    for (id, port) in held {
+    for (id, port, udp) in held {
         if core.live(&id, |l| l.status) == Status::Stopped {
             continue;
         }
-        if let Err(e) = open(port).await {
+        if let Err(e) = open(port, udp).await {
             core.log(&id, "warn", format!("UPnP renewal: {e}"));
         }
     }
@@ -225,6 +250,16 @@ pub async fn report(core: &Arc<Core>, id: &str, internet: bool) -> R<Report> {
         findings.push(finding(
             Level::Info,
             format!("Friends on your network connect to {lan}:{port}."),
+        ));
+    }
+
+    if server.bedrock.port != 0 {
+        findings.push(finding(
+            Level::Info,
+            format!(
+                "Bedrock players use port {}. Forwarding it by hand needs both TCP and UDP.",
+                server.bedrock.port
+            ),
         ));
     }
 

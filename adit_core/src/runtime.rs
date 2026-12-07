@@ -321,7 +321,9 @@ async fn launch(core: &Arc<Core>, server: &Server, run: u64, busy: &mut Busy) ->
         crate::devlog::shorten(&args.join(" "), 300)
     );
     let mut cmd = tokio::process::Command::new(&java);
-    cmd.args(&args).current_dir(&server.dir);
+    cmd.args(&args)
+        .envs(crate::bedrock::env(server))
+        .current_dir(&server.dir);
     supervise(core, id, run, cmd, "Could not start Java")
 }
 
