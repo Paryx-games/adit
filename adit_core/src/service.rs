@@ -11,7 +11,7 @@ use crate::protocol::{
     MAX_RESPONSE, PROTOCOL,
 };
 use crate::util::{random_secret, write_atomic, Ctx, R};
-use crate::{api, backups, net, runtime, schedule};
+use crate::{api, awake, backups, net, runtime, schedule};
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -88,6 +88,7 @@ pub async fn run(root: PathBuf) -> R<()> {
     tokio::spawn(backups::scheduler(core.clone()));
     tokio::spawn(schedule::runner(core.clone()));
     tokio::spawn(housekeeping(core.clone()));
+    tokio::spawn(awake::run(core.clone()));
     runtime::startup(&core).await;
 
     let token = Arc::new(info.token.clone());

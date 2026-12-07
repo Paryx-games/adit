@@ -14,6 +14,7 @@ pub mod update;
 pub mod util;
 
 mod assets;
+mod awake;
 mod backups;
 mod content;
 mod core;
