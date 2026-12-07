@@ -27,20 +27,24 @@ fn decode(data: &str) -> R<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Turns any picture the `image` crate understands into a 128 pixel square PNG.
-pub fn convert(data: &str) -> R<String> {
-    let bytes = decode(data)?;
-    let img = image::load_from_memory(&bytes)
+/// A centred square crop of `bytes`, scaled to `side` pixels, as PNG. A GIF gives its first frame.
+fn square_png(bytes: &[u8], side: u32) -> R<Vec<u8>> {
+    let img = image::load_from_memory(bytes)
         .map_err(|_| "That picture format is not supported".to_string())?;
     let (w, h) = (img.width(), img.height());
-    let side = w.min(h);
-    let square = img.crop_imm((w - side) / 2, (h - side) / 2, side, side);
-    let small = square.resize_exact(128, 128, image::imageops::FilterType::Lanczos3);
+    let edge = w.min(h);
+    let square = img.crop_imm((w - edge) / 2, (h - edge) / 2, edge, edge);
+    let small = square.resize_exact(side, side, image::imageops::FilterType::Lanczos3);
     let mut out = std::io::Cursor::new(Vec::new());
     small
         .write_to(&mut out, image::ImageFormat::Png)
         .ctx("Could not convert the picture")?;
-    Ok(STANDARD.encode(out.into_inner()))
+    Ok(out.into_inner())
+}
+
+/// Turns any picture the `image` crate understands into a 128 pixel square PNG.
+pub fn convert(data: &str) -> R<String> {
+    Ok(STANDARD.encode(square_png(&decode(data)?, 128)?))
 }
 
 fn file_for(core: &Core, id: &str) -> Option<PathBuf> {
@@ -65,8 +69,12 @@ pub fn set_file(core: &Core, id: &str, data: &str) -> R<()> {
     for old in ["png", "gif"] {
         let _ = std::fs::remove_file(dir(core).join(format!("{}.{old}", server.id)));
     }
-    std::fs::write(dir(core).join(format!("{}.{ext}", server.id)), bytes)
+    std::fs::write(dir(core).join(format!("{}.{ext}", server.id)), &bytes)
         .ctx("Could not save the icon")?;
+    // Minecraft shows `server-icon.png` (64 by 64) in the multiplayer list, so players see it too.
+    // It is read when the server starts.
+    std::fs::write(server.dir.join("server-icon.png"), square_png(&bytes, 64)?)
+        .ctx("Could not save server-icon.png in the server folder")?;
     core.edit_server(id, |s| s.icon = "file".into())?;
     Ok(())
 }
@@ -121,5 +129,16 @@ mod tests {
         let img = image::load_from_memory(&out).unwrap();
         assert_eq!((img.width(), img.height()), (128, 128));
         assert!(convert(&STANDARD.encode(b"not a picture")).is_err());
+    }
+
+    #[test]
+    fn the_minecraft_icon_is_64_pixels_square() {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(300, 100)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let out = square_png(&png.into_inner(), 64).unwrap();
+        let img = image::load_from_memory(&out).unwrap();
+        assert_eq!((img.width(), img.height()), (64, 64));
     }
 }

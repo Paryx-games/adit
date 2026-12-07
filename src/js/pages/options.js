@@ -115,6 +115,10 @@ export function optionsPage(root, id) {
         <div class="row"><select class="input ob-version" style="width:220px" aria-label="Version"><option>Loading versions...</option></select>
         <button class="btn" data-act="version" disabled>${icon("download")}Install version</button></div></div></section>` : ""}
 
+      ${s.origin ? "" : html`<section class="card"><h2>Server folder</h2><div class="body">
+        <div class="setting"><div><b class="selectable">${s.dir}</b><small>The server's files. Adit's own settings and backups stay in Adit's data folder.</small></div>
+        <div class="row"><button class="btn sm" data-act="openDir">${icon("folder")}Open</button><button class="btn sm" data-act="moveDir" ${s.status !== "stopped" ? "disabled" : ""}>Move...</button></div></div></div></section>`}
+
       <section class="card danger-zone"><h2>Danger zone</h2><div class="body">
         <div class="setting"><div><b>Force kill</b><small>Ends a frozen server without saving.</small></div><button class="btn sm stop" data-act="kill" data-id="${id}" ${s.status === "stopped" ? "disabled" : ""}>Force kill</button></div>
         <div class="setting"><div><b>Remove server</b><small>${s.origin ? "Removes this server from Adit. The original folder it was imported from is never touched." : s.imported ? "Takes it out of Adit. You choose whether the files stay." : "Deletes this server. Files go to the Recycle Bin."}</small></div><button class="btn sm danger" data-act="delete" ${s.status !== "stopped" ? "disabled" : ""}>${icon("trash")}Remove</button></div>
@@ -382,6 +386,13 @@ export function optionsPage(root, id) {
     ...bannerActions,
     kill: powerActions.kill,
     uploadIcon: () => uploadIcon(),
+    openDir: () => attempt(() => invoke("reveal", { id, what: "server", path: "" })),
+    moveDir: async () => {
+      const to = await dialog.open({ directory: true, title: "Move the server into this folder" });
+      if (!to) return;
+      if (!(await confirm("Move server", `Move ${server(id).name} into ${to}? Its files are moved and it keeps its settings and backups.`, "Move"))) return;
+      await attempt(() => invoke("move_server", { id, folder: to }), "Server moved");
+    },
     icon: async (t) => {
       const v = t.dataset.iconName;
       if (v === "file") return uploadIcon();

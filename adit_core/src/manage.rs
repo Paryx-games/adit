@@ -66,6 +66,83 @@ pub struct NewServer {
     pub properties: BTreeMap<String, String>,
     #[serde(default)]
     pub jvm_args: String,
+    /// A folder to put this server in, instead of Adit's servers folder. Empty uses that folder.
+    #[serde(default)]
+    pub folder: String,
+}
+
+/// The folder servers are placed in: `choice` when given, else the one from settings.
+fn parent_for(core: &Core, choice: &str) -> R<PathBuf> {
+    let choice = choice.trim();
+    if choice.is_empty() {
+        return Ok(core.servers_dir());
+    }
+    let path = PathBuf::from(choice);
+    if !path.is_absolute() {
+        return Err("Pick a full folder path".into());
+    }
+    Ok(path)
+}
+
+fn copy_tree(from: &Path, to: &Path) -> R<()> {
+    std::fs::create_dir_all(to).ctx("Could not create the new folder")?;
+    for entry in std::fs::read_dir(from).ctx("Could not read the server folder")? {
+        let entry = entry.ctx("Could not read the server folder")?;
+        let target = to.join(entry.file_name());
+        if entry
+            .file_type()
+            .ctx("Could not read the server folder")?
+            .is_dir()
+        {
+            copy_tree(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), &target).ctx("Could not copy a file")?;
+        }
+    }
+    Ok(())
+}
+
+/// Moves a stopped server's folder into `parent`. The old folder goes to the Recycle Bin when the
+/// move has to copy, for example across drives.
+pub fn relocate(core: &Arc<Core>, id: &str, parent: &str) -> R<()> {
+    let server = core.server(id)?;
+    if server.origin.is_some() {
+        return Err(
+            "This server works on a copy of another folder, so it stays where it is".into(),
+        );
+    }
+    let _busy = Busy::begin(core, id, "Moving")?;
+    if core.live(id, |l| l.status != Status::Stopped) {
+        return Err("Stop the server first".into());
+    }
+    let parent = parent_for(core, parent)?;
+    std::fs::create_dir_all(&parent).ctx("Could not create the folder")?;
+    let real_parent = parent.canonicalize().ctx("Could not resolve the folder")?;
+    let real_old = server
+        .dir
+        .canonicalize()
+        .ctx("Could not find the server folder")?;
+    if real_parent.starts_with(&real_old) {
+        return Err("Pick a folder outside the server's own folder".into());
+    }
+    if real_old.parent() == Some(real_parent.as_path()) {
+        return Ok(());
+    }
+    let dir = folder_for(&parent, &server.name);
+    if std::fs::rename(&server.dir, &dir).is_err() {
+        copy_tree(&server.dir, &dir)?;
+        if trash::delete(&server.dir).is_err() {
+            core.log(
+                id,
+                "err",
+                "The old folder could not be moved to the Recycle Bin",
+            );
+        }
+    }
+    core.edit_server(id, |s| s.dir = dir.clone())?;
+    core.log(id, "you", format!("Server moved to {}", dir.display()));
+    core.changed();
+    Ok(())
 }
 
 pub fn check_name(name: &str) -> R<String> {
@@ -131,7 +208,7 @@ pub async fn create(core: &Arc<Core>, req: NewServer) -> R<String> {
         return Err("Use a port of 1024 or higher".into());
     }
     let memory = check_memory(req.memory_mb)?;
-    let dir = folder_for(&core.servers_dir(), &name);
+    let dir = folder_for(&parent_for(core, &req.folder)?, &name);
     std::fs::create_dir_all(&dir).ctx("Could not create the server folder")?;
     let id = new_id();
 
@@ -765,6 +842,22 @@ pub fn delete(core: &Arc<Core>, id: &str, delete_files: bool) -> R<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_is_copied_with_everything_in_it() {
+        let d = tempfile::tempdir().unwrap();
+        let from = d.path().join("a");
+        std::fs::create_dir_all(from.join("world/region")).unwrap();
+        std::fs::write(from.join("server.properties"), b"x").unwrap();
+        std::fs::write(from.join("world/region/r.0.0.mca"), b"y").unwrap();
+        let to = d.path().join("b");
+        copy_tree(&from, &to).unwrap();
+        assert_eq!(
+            std::fs::read(to.join("world/region/r.0.0.mca")).unwrap(),
+            b"y"
+        );
+        assert!(to.join("server.properties").is_file());
+    }
 
     #[test]
     fn folders_are_safe_and_unique() {

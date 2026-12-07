@@ -6,6 +6,8 @@ release needs a `## vX.Y.Z` heading here before it is tagged.
 ## Unreleased
 
 ### Added
+- Each server can live in its own folder: choose "Store it somewhere else" when creating one, or move an existing stopped server from its options. Adit's own data and backups stay where they are.
+- Uploading a server icon also writes `server-icon.png` (64 by 64) into the server folder, so Minecraft shows it in the multiplayer list after the next start.
 - Old automatic backups can be pruned every so many hours, by count and by age (for example older than 14 days), with a Prune now button. The newest automatic backup always stays.
 - Backups can be timed closely: any interval from 5 minutes, only on chosen weekdays, only inside a window of hours (including through midnight), only while players are online or only while nobody is, skipped when nothing has changed, and optionally also after a clean stop. Older hourly settings keep working.
 - Dropdowns stay open after a choice is clicked, so several can be tried. Enter, Escape or a click outside closes them.

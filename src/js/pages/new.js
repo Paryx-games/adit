@@ -50,6 +50,8 @@ export function newPage(root, route = {}) {
         <div class="field"><span>Minecraft version</span><select class="input" name="version" aria-label="Minecraft version"></select><label class="check"><input type="checkbox" name="snapshots"><small>Show snapshots and pre-releases</small></label></div>
         <div class="field wide"><span>Icon</span>${iconPicker(picked, { server: false })}</div>
         ${memoryField(Math.min(state.settings.defaultMemoryMb || 4096, state.system.memoryMb || 4096))}
+        <div class="field wide"><label class="check"><input type="checkbox" name="elsewhere"><span><b>Store it somewhere else</b><small>Otherwise it goes in ${state.settings.serversDir || state.system.serversDir}.</small></span></label>
+          <div class="row nw-where" hidden style="margin-top:8px"><input class="input grow" name="folder" placeholder="Folder to put the server in" aria-label="Folder to put the server in" spellcheck="false" style="width:auto"><button type="button" class="btn" data-act="pickFolder">${icon("folder")}Browse</button></div></div>
         <label class="field"><span>Port</span><input class="input" name="port" type="number" min="1024" max="65535" value="25565" required></label>
         <label class="field"><span>Player slots</span><input class="input" name="slots" type="number" min="1" max="1000" value="20" required></label>
       </div></section>
@@ -126,7 +128,7 @@ export function newPage(root, route = {}) {
       name: f.elements.name.value, kind, mcVersion: f.version.value, memoryMb: +f.memory.value, port: +f.port.value, icon: picked === "file" ? "grass" : picked,
       motd: f.motd.value, maxPlayers: +f.slots.value, onlineMode: f.online.checked, gamemode: f.gamemode.value,
       difficulty: f.difficulty.value, seed: f.seed.value, levelType: generation(f.level.value, f.version.value).levelType, acceptEula: true,
-      jvmArgs: extra.jvmArgs,
+      jvmArgs: extra.jvmArgs, folder: f.elsewhere.checked ? f.folder.value.trim() : "",
       properties: {
         ...extra.properties,
         "generate-structures": String(f.structures.checked),
@@ -244,8 +246,13 @@ export function newPage(root, route = {}) {
       const path = await dialog.open({ directory: true, title: "Select a server folder" });
       if (path) { q(".nw-path").value = path; scan(); }
     },
+    pickFolder: async () => {
+      const path = await dialog.open({ directory: true, title: "Folder to put the server in" });
+      if (path) create.folder.value = path;
+    },
     scan,
   });
+  create.elsewhere.onchange = () => { q(".nw-where").hidden = !create.elsewhere.checked; if (create.elsewhere.checked) create.folder.focus(); };
 
   loadVersions();
   invoke("suggest_port").then((p) => { if (alive) create.port.value = p; }).catch(() => {});

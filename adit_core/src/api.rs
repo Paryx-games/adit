@@ -433,6 +433,12 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
             core.server(&id)?;
             out(backups::delete(core, &id, &a.get::<String>("backup")?))
         }
+        "move_server" => {
+            let (core, id, parent) = (core.clone(), id()?, a.get::<String>("folder")?);
+            blocking(move || manage::relocate(&core, &id, &parent))
+                .await
+                .and_then(|()| done())
+        }
         "backups_prune" => {
             let id = id()?;
             core.server(&id)?;
