@@ -295,6 +295,9 @@ fieldset.field > legend { font-weight: 600; color: var(--contrast); font-size: 1
 #toasts .toast > .i { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--brand); }
 #toasts .toast.err > .i { color: var(--red); }
 #toasts .toast .msg { flex: 1; min-width: 0; }
+#toasts .toast .act { flex: none; align-self: center; height: 26px; padding: 0 10px; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--brand) 22%, transparent); color: var(--contrast); font: inherit; font-weight: 600; font-size: 12.5px; cursor: pointer; transition: background 0.15s, scale 0.12s cubic-bezier(.22, 1, .36, 1); }
+#toasts .toast .act:hover { background: color-mix(in srgb, var(--brand) 34%, transparent); }
+#toasts .toast .act:active { scale: 0.97; }
 #toasts .toast .x { flex: none; border: 0; background: transparent; color: var(--muted); border-radius: 6px; width: 22px; height: 22px; display: grid; place-items: center; cursor: pointer; padding: 0; }
 #toasts .toast .x:hover { color: var(--contrast); background: var(--s4); }
 #toasts .toast .x .i { width: 14px; height: 14px; }

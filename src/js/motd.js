@@ -104,7 +104,7 @@ const PING = `<svg class="mc-ping" viewBox="0 0 10 8" aria-hidden="true" shape-r
 export function serverListPreview({ name = "Minecraft Server", iconName = "grass", sid = "", max = 20 } = {}) {
   const root = el(html`<div class="mc-list" role="img" aria-label="How the server looks in Minecraft's server list" style="background-image:url(${dirtTile()})">
     <div class="mc-entry">
-      <canvas class="mc-icon" data-icon="${iconName}" ${sid ? `data-sid="${sid}"` : ""}></canvas>
+      <canvas class="mc-icon" data-icon="${iconName}" ${sid ? html`data-sid="${sid}"` : ""}></canvas>
       <div class="mc-name"></div>
       <div class="mc-motd"></div>
       <div class="mc-side"><span class="mc-count">0/${max}</span><span class="mc-ping-box"></span></div>
@@ -128,7 +128,7 @@ export function motdEditor({ value = "", prop = "", label = "Message of the day"
       <button type="button" class="fmt" data-code="r" data-tip="Clear formatting" aria-label="Clear formatting">${icon("x")}</button>
       <button type="button" class="fmt" data-code="nl" data-tip="New line" aria-label="New line">${icon("redo")}</button>
     </div>
-    <textarea class="input mono" rows="2" spellcheck="false" aria-label="${label}" ${prop ? `data-prop="${prop}"` : ""}></textarea>
+    <textarea class="input mono" rows="2" spellcheck="false" aria-label="${label}" ${prop ? html`data-prop="${prop}"` : ""}></textarea>
     <div class="motd-view"></div>
   </div>`);
   root.querySelector(".motd-view").replaceWith(serverListPreview({ name, iconName, sid, max }));

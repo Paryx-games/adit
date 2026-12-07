@@ -120,19 +120,21 @@ export function announce(text) {
   setTimeout(() => { box.textContent = text; }, 50);
 }
 
-export function toast(message, isError = false) {
+export function toast(message, isError = false, action = null) {
   const box = document.getElementById("toasts");
-  const t = el(html`<div class="toast ${isError ? "err" : ""}" role="${isError ? "alert" : "status"}">${icon(isError ? "alert" : "check")}<span class="msg">${message}</span><button class="x" aria-label="Dismiss notification">${icon("x")}</button></div>`);
+  const t = el(html`<div class="toast ${isError ? "err" : ""}" role="${isError ? "alert" : "status"}">${icon(isError ? "alert" : "check")}<span class="msg">${message}</span>${action ? html`<button class="act">${action.label}</button>` : ""}<button class="x" aria-label="Dismiss notification">${icon("x")}</button></div>`);
   const close = () => {
     if (!t.isConnected || t.inert) return;
     dismiss(t, [{ opacity: 1, translate: "0px 0px" }, { opacity: 0, translate: "24px 0px" }]);
     setTimeout(restack, 220);
   };
   t.querySelector(".x").onclick = close;
+  const act = t.querySelector(".act");
+  if (act) act.onclick = () => { close(); action.run(); };
   // a click anywhere else copies the message, which is how an error gets pasted into a report
   t.dataset.tip = "Click to copy";
   t.onclick = async (e) => {
-    if (e.target.closest(".x")) return;
+    if (e.target.closest(".x, .act")) return;
     try {
       await navigator.clipboard.writeText(t.querySelector(".msg").textContent);
       flashIcon(t, "check");
@@ -147,7 +149,7 @@ export function toast(message, isError = false) {
   restack();
   // reading a message should not race its timer
   const later = (ms) => setTimeout(() => (box.matches(":hover, :focus-within") ? later(1500) : close()), ms);
-  later(isError ? 8000 : 4000);
+  later(isError ? 8000 : action ? 12000 : 4000);
 }
 
 /** The newest toast sits in front and older ones peek out behind it until the pointer is over them. */

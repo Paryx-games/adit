@@ -367,8 +367,6 @@ main {
   padding: 20px 24px 40px;
 }
 .wrap {
-  max-width: 1240px;
-  margin: 0 auto;
   display: grid;
   gap: 16px;
 }

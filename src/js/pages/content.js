@@ -8,12 +8,10 @@ const NOUN = { paper: "plugin", purpur: "plugin", fabric: "mod", quilt: "mod", f
 
 export function contentPage(root, id) {
   /** Mods and plugins are only read when the server starts, so a running one has to be restarted to use them. */
-  async function offerRestart(what) {
+  function offerRestart(what) {
     const s = server(id);
     if (s.status !== "running" && s.status !== "starting") return;
-    if (await confirm("Restart needed", `${what} loads the next time ${s.name} starts. Restart it now? Players are disconnected.`, "Restart now"))
-      await attempt(() => invoke("restart_server", { id }), "Restarting");
-    else toast(`${s.name} needs a restart to use ${what}`);
+    toast(`${what} needs a restart to load`, false, { label: "Restart", run: () => attempt(() => invoke("restart_server", { id }), "Restarting") });
   }
   let source = "modrinth", hasKey = null;
   let tab = "installed", listing = null, error = "", checked = false, alive = true;
