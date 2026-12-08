@@ -9,6 +9,8 @@ Do not add code paths for other platforms unless asked.
 **Do not release until I say so.** No version bump, tag, release workflow run or published release, even
 when the changelog and checks are ready. Being asked to commit or push is not being asked to release.
 
+Change the version only with `bump-version.bat`, or `node scripts/version.cjs set X.Y.Z`, never by hand.
+
 ## Custom servers
 
 A custom server, either added with "Run a server" or imported as "Custom", is not managed by Adit. It is

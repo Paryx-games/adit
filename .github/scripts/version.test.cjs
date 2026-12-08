@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { workspaceVersion, check } = require('../../scripts/version.cjs');
+const { workspaceVersion, check, setVersion } = require('../../scripts/version.cjs');
 const { failures } = require('../../scripts/contrast.cjs');
 
 test('version must be a plain release or alpha, beta or rc with Windows-sized numbers', () => {
@@ -39,6 +39,37 @@ test('check compares the manifest, members, tauri config, lockfile and tag', t =
   write('src-tauri/tauri.conf.json', '{}');
   write('adit_core/Cargo.toml', '[package]\nversion = "1.0.0"\n');
   assert.throws(() => check(root), /version\.workspace/);
+});
+
+test('setting the version changes the manifest and lockfile together, or neither', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'adit-bump-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const write = (file, text) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), text);
+  };
+  const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+  const lock = v => `[[package]]\nname = "adit"\nversion = "${v}"\n\n[[package]]\nname = "adit_core"\nversion = "${v}"\n`;
+  const manifest = v => `[workspace.package]\r\nedition = "2021"\r\nversion = "${v}" # the one version\r\n\r\n[dependencies]\r\nversion = "9.9.9"\r\n`;
+  write('Cargo.toml', manifest('1.0.0'));
+  write('Cargo.lock', lock('1.0.0'));
+  write('adit_core/Cargo.toml', '[package]\nversion.workspace = true\n');
+  write('src-tauri/Cargo.toml', '[package]\nversion.workspace = true\n');
+  write('src-tauri/tauri.conf.json', '{}');
+  const untouched = () => {
+    assert.equal(read('Cargo.toml'), manifest('1.0.0'));
+    assert.equal(read('Cargo.lock'), lock('1.0.0'));
+  };
+
+  assert.throws(() => setVersion(root, 'v1.1.0', () => assert.fail('ran cargo')), /MAJOR/);
+  untouched();
+  assert.throws(() => setVersion(root, '1.1.0', () => { throw new Error('cargo broke'); }), /cargo broke/);
+  untouched();
+  assert.throws(() => setVersion(root, '1.1.0', () => write('Cargo.lock', lock('1.0.5'))), /put back/);
+  untouched();
+
+  assert.equal(setVersion(root, '1.1.0-rc.1', () => write('Cargo.lock', lock('1.1.0-rc.1'))), '1.0.0');
+  assert.equal(read('Cargo.toml'), manifest('1.1.0-rc.1'));
 });
 
 test('the shipped version is consistent and every theme keeps readable text', () => {

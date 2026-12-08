@@ -62,8 +62,21 @@ empty ones.
 
 ## Releases
 
-One version number lives in `[workspace.package]` in `Cargo.toml`. Bump it and run
-`cargo update --workspace`, add a `## vX.Y.Z` section to the changelog, merge to `main`, wait for CI to
-pass, then push the tag `vX.Y.Z`. The release workflow checks all of this, builds on the validated commit,
+One version number lives in `[workspace.package]` in `Cargo.toml`. To change it, run this from the
+repository root and answer the two questions:
+
+```powershell
+.\bump-version.bat
+```
+
+It needs Node.js and Cargo, and updates `Cargo.toml` and `Cargo.lock` together; if anything fails, both are
+put back. It does not commit, tag or push. To skip the questions, use `node scripts/version.cjs set X.Y.Z`,
+and use `node scripts/version.cjs check` to confirm that everything agrees. Add `--pause` to the batch file
+to keep its window open when you start it by double clicking.
+
+Versions are `MAJOR.MINOR.PATCH`, optionally followed by `-alpha.N`, `-beta.N` or `-rc.N`, with no `v`.
+
+Then add a `## vX.Y.Z` section to the changelog, merge to `main`, wait for CI to
+pass, and push the tag `vX.Y.Z`. The release workflow checks all of this, builds on the validated commit,
 signs the build provenance, scans with VirusTotal and publishes a draft only once everything has passed.
 Tags with `-alpha.N`, `-beta.N` or `-rc.N` are published as prereleases.
