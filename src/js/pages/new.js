@@ -1,7 +1,8 @@
 import { html, icon, el, render, actions, state, invoke, attempt, dialog, toast, gb, iconPicker, pickPicture, logo, glyph, paint, EULA_URL, actionsForLinks } from "../core.js";
 import { enter, enterBlocks, dismiss } from "../motion.js";
-import { stepRail, reviewSummary } from "../wizard.js";
-import { typeOptions, generation } from "../worldgen.js";
+import { stepRail, reviewSummary, RULES, ruleMenu, setRules, syncRules, chosenRules } from "../wizard.js";
+import { typeOptions, generation, gamemodeOptions, difficultyOptions, readsRuleProperties } from "../worldgen.js";
+import { motdEditor } from "../motd.js";
 
 const TYPES = [
   ["paper", "Paper", "Fast and popular. Runs Bukkit and Spigot plugins."],
@@ -33,8 +34,11 @@ const PRESETS = [
 
 const PRESET_ICONS = { survival: "swords", creative: "hammer", hardcore: "skull", void: "cloud", minigames: "gamepad-2", modded: "puzzle", light: "leaf", busy: "castle" };
 
-const STEPS = ["Preset", "Software", "World", "Server", "Create"];
+const STEPS = ["Preset", "Software", "World", "Customise", "Server", "Create"];
 const LAST = STEPS.length - 1;
+// the step that asks for the name
+const NAMED = STEPS.indexOf("Server");
+const RULE_KEYS = new Set(RULES.flatMap(([, rules]) => rules.map((r) => r[0])));
 const EXPANDED = "adit.new.expanded";
 const title = (word) => word.charAt(0).toUpperCase() + word.slice(1);
 
@@ -66,7 +70,7 @@ export function newPage(root, route = {}) {
     <form class="nw-create" style="display:contents" autocomplete="off" novalidate>
       <section class="card" data-step="0"><h2 tabindex="-1">Preset <small>Fills in the settings below. Change anything afterwards.</small></h2><div class="body"><div class="picks">${PRESETS.map(([k, l, d]) => html`<button type="button" class="pick tint" data-act="preset" data-k="${k}" aria-pressed="${k === preset}"><b>${glyph(PRESET_ICONS[k])}${l}</b><small>${d}</small></button>`)}</div></div></section>
       <section class="card" data-step="1"><h2 tabindex="-1">Software</h2><div class="body"><div class="picks kinds">${TYPES.map(([k, l, d]) => html`<button type="button" class="pick tint" data-act="kind" style="--tint: var(--sw-${k}, var(--contrast))" data-k="${k}" aria-pressed="${k === kind}"><b>${logo(k)}${l}</b><small>${d}</small></button>`)}</div></div></section>
-      <section class="card" data-step="3"><h2 tabindex="-1">Server</h2><div class="body form">
+      <section class="card" data-step="4"><h2 tabindex="-1">Server</h2><div class="body form">
         <label class="field"><span>Name</span><input class="input" name="name" maxlength="40" placeholder="survival-smp" required></label>
         <div class="field"><span>Minecraft version</span><select class="input" name="version" aria-label="Minecraft version"></select><label class="check adv"><input type="checkbox" name="snapshots"><small>Show snapshots and pre-releases</small></label></div>
         <div class="field wide"><span>Icon</span>${iconPicker(picked, { server: false })}</div>
@@ -75,19 +79,23 @@ export function newPage(root, route = {}) {
           <div class="row nw-where" hidden style="margin-top:8px"><input class="input grow" name="folder" placeholder="Folder to put the server in" aria-label="Folder to put the server in" spellcheck="false" style="width:auto"><button type="button" class="btn" data-act="pickFolder">${icon("folder")}Browse</button></div></div>
         <label class="field adv"><span>Port</span><input class="input" name="port" type="number" min="1024" max="65535" value="25565" required></label>
         <label class="field"><span>Player slots</span><input class="input" name="slots" type="number" min="1" max="1000" value="20" required></label>
+        <label class="field wide adv"><span>Extra Java arguments</span><textarea class="input mono" name="jvm" rows="3" spellcheck="false"></textarea></label>
+        <div class="setting wide wz-only"><div><b>Advanced settings</b><small>Snapshots, folder, port and Java arguments.</small></div><label class="switch"><input type="checkbox" name="advanced" aria-label="Advanced settings"><i></i></label></div>
       </div></section>
       <section class="card" data-step="2"><h2 tabindex="-1">World</h2><div class="body form">
-        <label class="field"><span>Gamemode</span><select class="input" name="gamemode"><option>survival</option><option>creative</option><option>adventure</option><option>spectator</option></select></label>
-        <label class="field"><span>Difficulty</span><select class="input" name="difficulty"><option>peaceful</option><option>easy</option><option selected>normal</option><option>hard</option></select></label>
+        <label class="field"><span>Gamemode</span><select class="input" name="gamemode">${gamemodeOptions("survival")}</select></label>
+        <label class="field"><span>Difficulty</span><select class="input" name="difficulty">${difficultyOptions("normal")}</select></label>
         <label class="field"><span>World type</span><select class="input" name="level" aria-label="World type"></select></label>
         <label class="field"><span>Seed</span><input class="input" name="seed" placeholder="Random"></label>
-        <label class="field wide adv"><span>Message of the day</span><input class="input" name="motd" placeholder="A Minecraft Server" maxlength="120"></label>
         <label class="check"><input type="checkbox" name="structures" checked><span><b>Structures</b><small>Villages, temples and more.</small></span></label>
         <label class="check"><input type="checkbox" name="hardcore"><span><b>Hardcore</b><small>Death means spectating.</small></span></label>
-        <label class="check wide adv"><input type="checkbox" name="online" checked><span><b>Verify accounts with Mojang</b><small>Keep this on unless you know you need offline mode.</small></span></label>
-        ${eulaField}
       </div></section>
-      <section class="card wz-only" data-step="4"><h2 tabindex="-1">Ready to create</h2><div class="body"><div class="rv-body"></div><div class="rv-eula"></div></div></section>
+      <section class="card" data-step="3"><h2 tabindex="-1">Customise <small>All of this can be changed later.</small></h2><div class="body rl">
+        <div class="rl-group"><h3>Message of the day</h3><div class="nw-motd"></div></div>
+        ${ruleMenu()}
+        <div class="eula-home">${eulaField}</div>
+      </div></section>
+      <section class="card wz-only" data-step="5"><h2 tabindex="-1">Ready to create</h2><div class="body"><div class="rv-body"></div><div class="rv-eula"></div></div></section>
       <div class="row nw-foot"><button type="button" class="btn nw-back" data-act="wzBack">Back</button><span class="grow"></span><button type="button" class="btn go nw-next" data-act="wzNext">Next</button><button class="btn go nw-submit" type="submit">${icon("download")}Create server</button></div>
     </form>
     </div>
@@ -109,6 +117,12 @@ export function newPage(root, route = {}) {
   const stage = q(".nw-stage");
   const eula = create.querySelector('[name="eula"]').closest("label");
   const eulaHome = eula.parentElement;
+  const message = motdEditor({ name: "Your server", max: BASE.slots });
+  const area = message.querySelector("textarea");
+  area.name = "motd";
+  area.maxLength = 200;
+  q(".nw-motd").appendChild(message);
+  const oldRules = () => readsRuleProperties(create.version.value);
   const section = (i) => create.querySelector(`[data-step="${i}"]`);
   actionsForLinks(page);
 
@@ -120,20 +134,30 @@ export function newPage(root, route = {}) {
     const version = create.version.value || versionError || "Loading...";
     const name = f.namedItem("name").value.trim();
     const world = create.level.selectedOptions[0]?.textContent || "";
-    const values = [PRESETS.find((p) => p[0] === preset)[1], software, title(f.gamemode.value), name];
+    const changed = chosenRules(create, oldRules()).words;
+    const values = [PRESETS.find((p) => p[0] === preset)[1], software, title(f.gamemode.value), changed.length ? `${changed.length} changed` : "Standard", name];
     const rows = [
       [0, "Preset", values[0]],
       [1, "Software", `${software} ${version}`],
       [2, "World", [title(f.gamemode.value), f.hardcore.checked ? "Hardcore" : title(f.difficulty.value), world].filter(Boolean).join(", ")],
-      [3, "Server", `${gb(+f.memory.value)} GB memory, ${f.slots.value} players`],
+      [3, "Customise", changed.join(", ") || "Standard settings"],
+      [NAMED, "Server", `${gb(+f.memory.value)} GB memory, ${f.slots.value} players`],
     ];
-    if (f.elsewhere.checked && f.folder.value.trim()) rows.push([3, "Folder", f.folder.value.trim()]);
+    if (f.elsewhere.checked && f.folder.value.trim()) rows.push([NAMED, "Folder", f.folder.value.trim()]);
     return { values, review: { icon: picked === "file" ? "grass" : picked, picture: picked === "file" ? pickedFile?.data : "", title: name || "Unnamed server", detail: `${software} ${version}`, rows } };
   }
 
   function drawGuide() {
     const guided = !expanded;
     create.classList.toggle("guided", guided);
+    create.classList.toggle("advanced", create.elements.advanced.checked);
+    syncRules(create, oldRules());
+    // the preview of the server list follows the name, icon and slots
+    message.querySelector(".mc-name").textContent = create.elements.namedItem("name").value.trim() || "Your server";
+    message.querySelector(".mc-count").textContent = `0/${create.elements.slots.value}`;
+    const face = message.querySelector(".mc-icon");
+    const look = picked === "file" ? "grass" : picked;
+    if (face.dataset.icon !== look) { face.dataset.icon = look; paint(message); }
     create.querySelectorAll("[data-step]").forEach((s) => s.classList.toggle("on", +s.dataset.step === step));
     const home = guided ? q(".rv-eula") : eulaHome;
     if (eula.parentElement !== home) home.appendChild(eula);
@@ -163,9 +187,9 @@ export function newPage(root, route = {}) {
   function go(to) {
     // the name is the one thing that has no default, so nothing gets past that step without it
     const name = create.elements.namedItem("name");
-    if (to > 3 && !name.value.trim()) {
-      if (step === 3) { name.value = ""; return name.reportValidity(); }
-      to = 3;
+    if (to > NAMED && !name.value.trim()) {
+      if (step === NAMED) { name.value = ""; return name.reportValidity(); }
+      to = NAMED;
     }
     if (to === step) return;
     const direction = Math.sign(to - step);
@@ -175,8 +199,8 @@ export function newPage(root, route = {}) {
     drawGuide();
     const now = section(step);
     enter(now, { x: direction * 24, y: 0 });
-    enterBlocks(now, ".pick, .field, .check, .rv-row");
-    (step === 3 && !name.value ? name : now.querySelector("h2")).focus({ preventScroll: true });
+    enterBlocks(now, ".pick, .field, .check, .setting, .rv-row");
+    (step === NAMED && !name.value ? name : now.querySelector("h2")).focus({ preventScroll: true });
     q(".nw-rail").scrollIntoView({ block: "nearest" });
   }
 
@@ -236,7 +260,7 @@ export function newPage(root, route = {}) {
     const bad = [...f.elements].find((x) => x.willValidate && !x.validity.valid);
     if (bad) {
       // an invalid field the guide is not showing is only reachable with everything open
-      if (!expanded && bad.closest(".adv")) setExpanded(true);
+      if (!expanded && bad.closest(".adv") && !f.elements.advanced.checked) setExpanded(true);
       else if (!expanded) go(+bad.closest("[data-step]").dataset.step);
       return bad.reportValidity();
     }
@@ -244,11 +268,13 @@ export function newPage(root, route = {}) {
     button.disabled = true;
     const request = {
       name: f.elements.name.value, kind, mcVersion: f.version.value, memoryMb: +f.memory.value, port: +f.port.value, icon: picked === "file" ? "grass" : picked,
-      motd: f.motd.value, maxPlayers: +f.slots.value, onlineMode: f.online.checked, gamemode: f.gamemode.value,
+      motd: f.motd.value, maxPlayers: +f.slots.value, onlineMode: f.elements.namedItem("rule-online-mode").checked, gamemode: f.gamemode.value,
       difficulty: f.difficulty.value, seed: f.seed.value, levelType: generation(f.level.value, f.version.value).levelType, acceptEula: true,
-      jvmArgs: extra.jvmArgs, folder: f.elsewhere.checked ? f.folder.value.trim() : "",
+      jvmArgs: f.jvm.value.trim(), folder: f.elsewhere.checked ? f.folder.value.trim() : "",
       properties: {
-        ...extra.properties,
+        // the menu decides everything it offers, so a preset cannot override a switch turned back
+        ...Object.fromEntries(Object.entries(extra.properties).filter(([k]) => !RULE_KEYS.has(k))),
+        ...chosenRules(f, readsRuleProperties(f.version.value)).properties,
         "generate-structures": String(f.structures.checked),
         hardcore: String(f.hardcore.checked),
         ...(generation(f.level.value, f.version.value).generatorSettings ? { "generator-settings": generation(f.level.value, f.version.value).generatorSettings } : {}),
@@ -374,6 +400,8 @@ export function newPage(root, route = {}) {
     f.memory.value = Math.min(wanted, max - (max % 512));
     f.memory.closest("label").querySelector(".mem-label").textContent = `${gb(+f.memory.value)} GB`;
     f.slots.value = extra.slots;
+    f.jvm.value = extra.jvmArgs;
+    setRules(create, extra.properties);
     f.gamemode.value = extra.gamemode;
     f.difficulty.value = extra.difficulty;
     f.structures.checked = extra.structures;
@@ -493,6 +521,7 @@ export function newPage(root, route = {}) {
   });
   create.elsewhere.onchange = () => { q(".nw-where").hidden = !create.elsewhere.checked; if (create.elsewhere.checked) create.folder.focus(); };
 
+  setRules(create, {});
   loadVersions();
   invoke("suggest_port").then((p) => { if (alive) create.port.value = p; }).catch(() => {});
   return { destroy() { alive = false; clearTimeout(packTimer); } };

@@ -1,18 +1,19 @@
 import { motdEditor } from "../motd.js";
+import { gamemodeOptions, difficultyOptions } from "../worldgen.js";
 import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, ask, modal, dialog, toast, gb, iconPicker, pickPicture, refreshIcon, powerActions, duplicateServer, removeServer, software } from "../core.js";
 
 // settings shown with friendly controls; anything else is in the full list below
 const FIELDS = [
   ["server-port", "Port", "number"],
   ["max-players", "Player slots", "number"],
-  ["gamemode", "Default gamemode", ["survival", "creative", "adventure", "spectator"]],
-  ["difficulty", "Difficulty", ["peaceful", "easy", "normal", "hard"]],
+  ["gamemode", "Default gamemode", gamemodeOptions],
+  ["difficulty", "Difficulty", difficultyOptions],
   ["view-distance", "View distance", "number", "Chunks sent to players"],
   ["simulation-distance", "Simulation distance", "number", "Chunks that keep ticking"],
   ["spawn-protection", "Spawn protection", "number", "Radius only operators can edit"],
   ["level-name", "World folder", "text"],
   ["level-seed", "World seed", "text", "Only used when a world is generated"],
-  ["online-mode", "Verify accounts with Mojang", "bool", "Turning this off lets anyone use any name"],
+  ["online-mode", "Verify accounts with Mojang (Online mode)", "bool", "Turning this off lets anyone use any name"],
   ["pvp", "Player versus player", "bool"],
   ["hardcore", "Hardcore", "bool"],
   ["allow-flight", "Allow flight", "bool"],
@@ -44,8 +45,8 @@ export function optionsPage(root, id) {
     const v = props[key] ?? "";
     if (type === "bool")
       return html`<div class="setting"><div><b>${label}</b>${help ? html`<small>${help}</small>` : ""}</div><label class="switch"><input type="checkbox" data-prop="${key}" aria-label="${label}" ${v === "true" ? "checked" : ""}><i></i></label></div>`;
-    const control = Array.isArray(type)
-      ? html`<select class="input" data-prop="${key}">${(v && !type.includes(v) ? [v, ...type] : type).map((o) => html`<option ${o === v ? "selected" : ""}>${o}</option>`)}</select>`
+    const control = typeof type === "function"
+      ? html`<select class="input" data-prop="${key}">${type(v)}</select>`
       : html`<input class="input" type="${type}" data-prop="${key}" value="${v}">`;
     return html`<label class="field ${wide ? "wide" : ""}"><span>${label}</span>${control}${help ? html`<small>${help}</small>` : ""}</label>`;
   }

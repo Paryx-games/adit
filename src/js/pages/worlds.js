@@ -1,5 +1,5 @@
 import { html, icon, el, render, actions, server, invoke, attempt, confirm, ask, modal, popup, bytes, when, copy } from "../core.js";
-import { typeOptions, generation } from "../worldgen.js";
+import { typeOptions, generation, gamemodeOptions, difficultyOptions } from "../worldgen.js";
 
 export function worldsPage(root, id) {
   let worlds = null, error = "", alive = true;
@@ -52,8 +52,8 @@ export function worldsPage(root, id) {
         <label class="field wide"><span>Name</span><input class="input" name="name" maxlength="40" value="${suggestion}" spellcheck="false" required></label>
         <label class="field"><span>World type</span><select class="input" name="type">${typeOptions(version, "normal")}</select></label>
         <label class="field"><span>Seed</span><input class="input" name="seed" placeholder="Random" spellcheck="false"></label>
-        <label class="field"><span>Gamemode</span><select class="input" name="gamemode"><option>survival</option><option>creative</option><option>adventure</option><option>spectator</option></select></label>
-        <label class="field"><span>Difficulty</span><select class="input" name="difficulty"><option>peaceful</option><option>easy</option><option selected>normal</option><option>hard</option></select></label>
+        <label class="field"><span>Gamemode</span><select class="input" name="gamemode">${gamemodeOptions("survival")}</select></label>
+        <label class="field"><span>Difficulty</span><select class="input" name="difficulty">${difficultyOptions("normal")}</select></label>
         <label class="check"><input type="checkbox" name="structures" checked><span><b>Structures</b><small>Villages, temples and more.</small></span></label>
         <label class="check"><input type="checkbox" name="hardcore"><span><b>Hardcore</b><small>Death means spectating.</small></span></label>
       </div>`,

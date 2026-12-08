@@ -1,10 +1,17 @@
 # Changelog
 
-## Unreleased
+## v0.4.0
+
+### Added
+
+- A **Customise** menu when creating a server: message of the day with a preview, whitelist, hiding who is online, flight, keeping the gamemode, spawn protection, kicking idle players and view and simulation distance. PvP and command blocks are offered for Minecraft versions before 1.21.9.
+- Extra Java arguments can be set while creating a server.
 
 ### Changed
 
-- Creating a server is now a step by step guide: preset, software, world, server, then a summary to check before creating. **Expand** shows every setting on one page as before, and Adit remembers which you prefer.
+- Gamemode, difficulty and world type lists have icons and capital letters.
+- **Verify accounts with Mojang** now also says (Online mode).
+- Creating a server is now a step by step guide: preset, software, world, customise, server, then a summary to check before creating. **Expand** shows every setting on one page as before, and Adit remembers which you prefer.
 
 ### Fixed
 

@@ -6,7 +6,7 @@ description: Create a server from a preset or a modpack.
 
 ![Creating a server from a preset](../.gitbook/assets/new-server.png)
 
-**New in v0.3.2.** Creating a server is a guide in five steps. Press the number of a step you have been to, or **Back**, to change an earlier choice.
+**New in v0.4.0.** Creating a server is a guide in six steps. Press the number of a step you have been to, or **Back**, to change an earlier choice.
 
 {% stepper %}
 {% step %}
@@ -36,9 +36,24 @@ Choose the gamemode, difficulty, world type and seed, and whether it has structu
 {% endstep %}
 
 {% step %}
+### Customise it
+
+Write the message of the day and see how it looks in the server list, then change what you like. Everything here can be changed later.
+
+| Group | Settings |
+| --- | --- |
+| Players | Verify accounts with Mojang (Online mode), Whitelist, Hide who is online |
+| Gameplay | Allow flight, Keep the gamemode, Player versus player, Command blocks |
+| Limits | Spawn protection, Kick idle players |
+| Performance | View distance, Simulation distance |
+
+Player versus player and Command blocks only appear for Minecraft versions before 1.21.9. Newer versions set these inside the game. Keep **Verify accounts with Mojang (Online mode)** on unless you know you need offline mode.
+{% endstep %}
+
+{% step %}
 ### Name the server
 
-Give it a name, then check the Minecraft version, icon, memory and player slots.
+Give it a name, then check the Minecraft version, icon, memory and player slots. Switch on **Advanced settings** for snapshots and pre-releases, where the server is stored, the port and extra Java arguments. Adit suggests a free port.
 {% endstep %}
 
 {% step %}
@@ -50,7 +65,7 @@ Check the summary, accept the [Minecraft EULA](https://aka.ms/MinecraftEULA), pr
 
 ## All the settings
 
-Press **Expand** to see everything on one page. This adds snapshots and pre-releases, where the server is stored, the port, the message of the day and **Verify accounts with Mojang**. Adit suggests a free port, and verification should stay on unless you know you need offline mode. **Fewer details** returns to the guide with your choices kept.
+Press **Expand** to see everything on one page, including the advanced settings. **Fewer details** returns to the guide with your choices kept.
 
 
 ## From a modpack

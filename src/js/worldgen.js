@@ -1,8 +1,28 @@
-// World generation choices shared by the new server form and the Worlds tab.
+// Game and world choices shared by the new server setup, the Options page and the Worlds tab.
 
 import { html } from "./core.js";
 
 const layers = (biome, ...list) => JSON.stringify({ layers: list.map(([block, height]) => ({ block: `minecraft:${block}`, height })), biome: `minecraft:${biome}`, structure_overrides: [] });
+
+const GAMEMODES = [["survival", "Survival"], ["creative", "Creative"], ["adventure", "Adventure"], ["spectator", "Spectator"]];
+const DIFFICULTIES = [["peaceful", "Peaceful", "flower"], ["easy", "Easy", "shield"], ["normal", "Normal", "swords"], ["hard", "Hard", "skull"]];
+const WORLD_GLYPHS = { normal: "tree-pine", large: "map", amplified: "mountain", flat: "leaf", void: "cloud", desert: "sun", snow: "snowflake", ocean: "fish" };
+
+// a value written by hand into server.properties stays selectable
+const other = (list, selected) => (selected && !list.some(([v]) => v === selected) ? html`<option selected>${selected}</option>` : "");
+export const gamemodeOptions = (selected) => html`${other(GAMEMODES, selected)}${GAMEMODES.map(([v, label]) => html`<option value="${v}" data-icon="gm-${v}" ${v === selected ? "selected" : ""}>${label}</option>`)}`;
+export const difficultyOptions = (selected) => html`${other(DIFFICULTIES, selected)}${DIFFICULTIES.map(([v, label, art]) => html`<option value="${v}" data-glyph="${art}" ${v === selected ? "selected" : ""}>${label}</option>`)}`;
+
+/**
+ * Minecraft 1.21.9 turned PvP and command blocks into game rules and stopped reading them from
+ * server.properties. Anything not recognisably older counts as newer.
+ */
+export function readsRuleProperties(version) {
+  const release = /^1\.(\d+)(?:\.(\d+))?/.exec(version);
+  if (release) return +release[1] < 21 || (+release[1] === 21 && +(release[2] || 0) < 9);
+  const snapshot = /^(\d\d)w(\d\d)/.exec(version);
+  return !!snapshot && +(snapshot[1] + snapshot[2]) < 2531;
+}
 
 export const WORLD_TYPES = [
   { id: "normal", label: "Default", type: "normal", settings: "" },
@@ -24,4 +44,4 @@ export function generation(id, version) {
   return { levelType: old(version) ? OLD_NAMES[w.type] : `minecraft:${w.type}`, generatorSettings: old(version) ? "" : w.settings };
 }
 
-export const typeOptions = (version, selected) => html`${WORLD_TYPES.filter((t) => !t.layered || !old(version)).map((t) => html`<option value="${t.id}" ${t.id === selected ? "selected" : ""}>${t.label}</option>`)}`;
+export const typeOptions = (version, selected) => html`${WORLD_TYPES.filter((t) => !t.layered || !old(version)).map((t) => html`<option value="${t.id}" data-glyph="${WORLD_GLYPHS[t.id]}" ${t.id === selected ? "selected" : ""}>${t.label}</option>`)}`;

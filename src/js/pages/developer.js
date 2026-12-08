@@ -5,7 +5,8 @@ import { bootScreen } from "../boot.js";
 import { roll } from "../motion.js";
 import { exportDialog } from "../clientpack.js";
 import { scriptDialog, playitDialog } from "./scripts.js";
-import { stepRail, reviewSummary } from "../wizard.js";
+import { stepRail, reviewSummary, ruleMenu } from "../wizard.js";
+import { gamemodeOptions, difficultyOptions, typeOptions } from "../worldgen.js";
 
 // asked once each time Adit is open
 let agreed = false;
@@ -129,8 +130,10 @@ export function developerPage(root) {
       <button class="btn sm stop" type="button">${icon("trash")}Remove from Adit</button>
       <div class="row">${software({ kind: "custom", command: "run.bat" }, "Script")}${software({ kind: "custom", command: "" }, "Custom")}</div>
       <div class="field"><span>Uptime</span><b class="dv-uptime"></b></div>
-      <div class="field" style="justify-self:stretch"><span>New server steps</span>${stepRail(["Preset", "Software", "World", "Server", "Create"], ["Survival", "Paper", "Survival", "test-server"], 2, 3)}</div>
-      <div style="justify-self:stretch">${reviewSummary({ icon: "grass", title: "test-server", detail: "Paper 1.21.4", rows: [[0, "Preset", "Survival"], [1, "Software", "Paper 1.21.4"], [3, "Server", "4 GB memory, 20 players"]] })}</div>
+      <div class="field" style="justify-self:stretch"><span>New server steps</span>${stepRail(["Preset", "Software", "World", "Customise", "Server", "Create"], ["Survival", "Paper", "Survival", "Standard", "test-server"], 2, 4)}</div>
+      <div style="justify-self:stretch">${reviewSummary({ icon: "grass", title: "test-server", detail: "Paper 1.21.4", rows: [[0, "Preset", "Survival"], [1, "Software", "Paper 1.21.4"], [4, "Server", "4 GB memory, 20 players"]] })}</div>
+      <div class="field" style="justify-self:stretch"><span>Dropdowns with icons</span><div class="row"><select class="input" aria-label="Test gamemode" style="width:200px">${gamemodeOptions("survival")}</select><select class="input" aria-label="Test difficulty" style="width:200px">${difficultyOptions("normal")}</select><select class="input" aria-label="Test world type" style="width:260px">${typeOptions("1.21.4", "normal")}</select></div></div>
+      <div class="rl" style="justify-self:stretch">${ruleMenu()}</div>
     </div></section>
     <section class="card"><h2>Banners <small>Their buttons do nothing here.</small></h2><div class="body" style="display:grid;gap:10px">${BANNERS.map((s) => banners(s))}${softwareUpdateBanner("Paper", true)}${softwareUpdateBanner("Paper", false)}${MISSING.map((m) => missingBanner(m, false))}</div></section>
   </div>`);

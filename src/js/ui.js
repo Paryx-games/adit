@@ -3,8 +3,8 @@
 // is still the source of truth: its name, value, validity and change events work exactly as before,
 // so a page never has to know a custom control stands in front of it.
 
-import { html, el, icon } from "./core.js";
-import { dismiss, still } from "./motion.js";
+import { html, el, icon, glyph } from "./core.js";
+import { dismiss, still, crossIcon } from "./motion.js";
 
 const PROPS = Symbol("ui");
 const nativeValue = {
@@ -99,10 +99,13 @@ function openLayer(ctl, layer, { onKey } = {}) {
 
 /* ---------- dropdown ---------- */
 
+/** The picture an option asks for: a Lucide glyph, or one of the app's own symbols. */
+const art = (o) => (o?.dataset.glyph ? glyph(o.dataset.glyph) : o?.dataset.icon ? icon(o.dataset.icon) : "");
+
 /** Replaces a <select>. Arrow keys, Home, End, Enter, Escape and typing the first letters all work. */
 export function dropdown(select) {
   if (select[PROPS]) return select[PROPS].refresh();
-  const ctl = el(html`<button type="button" class="input ui-ctl ui-select" data-persist role="combobox" aria-haspopup="listbox" aria-expanded="false"><span class="ui-label"></span>${icon("chev-d", "ui-caret")}</button>`);
+  const ctl = el(html`<button type="button" class="input ui-ctl ui-select" data-persist role="combobox" aria-haspopup="listbox" aria-expanded="false"><span class="ui-art" hidden></span><span class="ui-label"></span>${icon("chev-d", "ui-caret")}</button>`);
   ctl._for = select;
   look(select, ctl);
   park(select);
@@ -112,6 +115,15 @@ export function dropdown(select) {
   const refresh = () => {
     const chosen = select.selectedOptions?.[0];
     setText(ctl.querySelector(".ui-label"), chosen?.textContent.trim() || "");
+    const slot = ctl.querySelector(".ui-art");
+    const key = chosen?.dataset.glyph || chosen?.dataset.icon || "";
+    if ((slot.dataset.k || "") !== key) {
+      const swapped = !!slot.dataset.k;
+      slot.dataset.k = key;
+      slot.hidden = !key;
+      slot.innerHTML = String(art(chosen));
+      if (swapped) crossIcon(slot.firstElementChild);
+    }
     ctl.classList.toggle("empty", !chosen);
     ctl.disabled = select.disabled;
     ctl.hidden = select.hidden;
@@ -146,7 +158,7 @@ export function dropdown(select) {
         group.set(g, true);
         layer.appendChild(el(html`<div class="ui-group" role="presentation">${g.label}</div>`));
       }
-      const row = el(html`<div class="ui-option" role="option" aria-selected="${o.selected}" aria-disabled="${o.disabled}" data-i="${i}"><span class="ui-check">${icon("check")}</span><span>${o.textContent.trim()}</span></div>`);
+      const row = el(html`<div class="ui-option" role="option" aria-selected="${o.selected}" aria-disabled="${o.disabled}" data-i="${i}"><span class="ui-check">${icon("check")}</span>${art(o)}<span>${o.textContent.trim()}</span></div>`);
       rows.push(row);
       layer.appendChild(row);
     });
