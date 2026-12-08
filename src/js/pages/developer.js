@@ -13,6 +13,7 @@ const TOASTS = [
   ["ok", "Success", () => toast("Settings saved")],
   ["err", "Error", () => toast("Could not reach Modrinth: the request timed out", true)],
   ["act", "With a button", () => toast("Sodium installed", false, { label: "Restart", run: () => toast("Restart pressed") })],
+  ["errAct", "Error with a button", () => toast("Test server crashed. It is not running.", true, { label: "Show", run: () => toast("Show pressed") })],
   ["long", "Long", () => toast("Could not move the folder to the Recycle Bin because a file in it is open in another program. Close it and try again, or move the folder by hand. ".repeat(2), true)],
   ["many", "Six at once", () => { for (let i = 1; i <= 6; i++) setTimeout(() => toast(`Notification ${i} of 6`, i % 3 === 0), i * 90); }],
 ];
