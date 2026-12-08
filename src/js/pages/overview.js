@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, copy, duration, uptime, gb, when, bytes, STATUS, powerButtons, powerActions, banners, bannerActions, software, pickPlayit } from "../core.js";
+import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, copy, duration, uptime, gb, when, bytes, STATUS, powerButtons, powerActions, banners, bannerActions, software, pickPlayit, softwareUpdateBanner } from "../core.js";
 import { roll } from "../motion.js";
 import { consoleView } from "../console.js";
 import { chartView } from "../chart.js";
@@ -150,10 +150,7 @@ export function overview(root, id) {
   }
   function softwareBanner(s) {
     if (!newer || newer === skipped() || s.task || updating) return "";
-    const stopped = s.status === "stopped";
-    return html`<div class="banner" data-mk="banner-software">${icon("download")}<div class="grow"><b>${s.kindLabel} has an update</b>${stopped ? "Your server is backed up first." : "Stop the server to install it."}</div>
-      ${stopped ? html`<button class="btn sm go" data-act="updateSoftware">Update</button>` : ""}
-      <button class="btn sm" data-act="skipSoftware">Skip</button></div>`;
+    return softwareUpdateBanner(s.kindLabel, s.status === "stopped");
   }
 
   let bannerMarkup = "", busy = false;

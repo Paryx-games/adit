@@ -40,6 +40,9 @@ from the console. No RCON, so no TPS or tick time, and no add-on, world or game 
 
 - Small, targeted changes. No drive-by refactors.
 - New behaviour gets a test with made-up data.
+- Any new button, banner, dialog, notification or other component goes on the developer page
+  (`src/js/pages/developer.js`) in the same commit, with made-up data. Build it in one place that both the
+  real screen and the developer page call, so the preview cannot drift.
 - Anything a person would notice goes in `CHANGELOG.md` in the same commit, under the pending
   `## vX.Y.Z` section, or `## Unreleased` once that version is published.
 - Check the diff, not just that the build passes.

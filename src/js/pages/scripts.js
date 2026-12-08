@@ -12,8 +12,11 @@ const WHEN = [
   ["leave", "When a player leaves"],
 ];
 
-async function edit(id, script = { id: "", name: "", command: "", when: [], window: false }) {
-  const result = await modal({
+const BLANK = { id: "", name: "", command: "", when: [], window: false };
+
+/** Resolves with what to save, or nothing. `dir` is where Browse starts. */
+export function scriptDialog(script, dir) {
+  return modal({
     title: script.id ? "Edit script" : "Add script",
     body: html`<label class="field"><span>Name</span><input class="input" name="name" maxlength="40" value="${script.name}" spellcheck="false"></label>
       <label class="field" style="margin-top:10px"><span>Command or file</span><div class="row"><input class="input mono grow" name="command" value="${script.command}" spellcheck="false"><button class="btn sm" type="button" data-browse>Browse</button></div></label>
@@ -32,7 +35,7 @@ async function edit(id, script = { id: "", name: "", command: "", when: [], wind
     ],
     setup: (n) => {
       n.querySelector("[data-browse]").onclick = async () => {
-        const path = await dialog.open({ title: "Choose a script or program", defaultPath: server(id).dir, filters: [{ name: "Scripts and programs", extensions: ["bat", "cmd", "ps1", "exe", "sh"] }] });
+        const path = await dialog.open({ title: "Choose a script or program", defaultPath: dir, filters: [{ name: "Scripts and programs", extensions: ["bat", "cmd", "ps1", "exe", "sh"] }] });
         if (!path) return;
         n.querySelector("[name=command]").value = `"${path}"`;
         const name = n.querySelector("[name=name]");
@@ -40,12 +43,15 @@ async function edit(id, script = { id: "", name: "", command: "", when: [], wind
       };
     },
   });
+}
+
+async function edit(id, script = BLANK) {
+  const result = await scriptDialog(script, server(id).dir);
   if (result) await attempt(() => invoke("script_save", { id, script: result }), "Saved");
 }
 
-async function editPlayit(id) {
-  const s = server(id);
-  const result = await modal({
+export function playitDialog(s, change) {
+  return modal({
     title: "Playit",
     body: html`<label class="check"><input type="checkbox" name="run" ${s.runPlayit ? "checked" : ""}><span><b>Run it with the server</b><small class="selectable">${s.playitExe}</small></span></label>
       <label class="check" style="margin-top:12px"><input type="checkbox" name="window" ${s.playitWindow ? "checked" : ""}><span><b>Show in a terminal window</b><small>Otherwise it runs hidden, and you watch it under Running programs.</small></span></label>
@@ -55,8 +61,12 @@ async function editPlayit(id) {
       { label: "Cancel", value: null },
       { label: "Save", cls: "go", submit: true, value: (n) => ({ runPlayit: n.querySelector("[name=run]").checked, playitWindow: n.querySelector("[name=window]").checked }) },
     ],
-    setup: (n) => { n.querySelector("[data-change]").onclick = () => pickPlayit(id); },
+    setup: (n) => { n.querySelector("[data-change]").onclick = change; },
   });
+}
+
+async function editPlayit(id) {
+  const result = await playitDialog(server(id), () => pickPlayit(id));
   if (result) await attempt(() => invoke("update_server", { id, patch: result }), "Saved");
 }
 

@@ -788,6 +788,27 @@ export async function duplicateServer(id) {
 }
 
 /** Asks for the server's name, then removes it. `before` runs once it is certain. */
+/** Removing a custom server deletes nothing, so it is only a yes or no. */
+export const removeCustomDialog = (s) => confirm("Remove from Adit", `Take ${s.name} out of Adit? Your files and backups are not deleted.`, "Remove", true);
+
+export const restartDialog = () => modal({
+  title: "Restart to finish updating?",
+  body: html`<p>An older Adit is still running in the background. Restarting it stops your running servers.</p>`,
+  buttons: [{ label: "Restart", cls: "danger", value: true }, { label: "Later", value: false }],
+});
+
+/** The strip along the top while an older service is still running servers. */
+export const outdatedStrip = () => html`${icon("alert")}<span>An older Adit is still running your servers. It updates once they stop.</span><button class="btn sm">Restart now</button>`;
+
+export const softwareUpdateBanner = (label, stopped) => html`<div class="banner" data-mk="banner-software">${icon("download")}<div class="grow"><b>${label} has an update</b>${stopped ? "Your server is backed up first." : "Stop the server to install it."}</div>
+  ${stopped ? html`<button class="btn sm go" data-act="updateSoftware">Update</button>` : ""}
+  <button class="btn sm" data-act="skipSoftware">Skip</button></div>`;
+
+/** A mod others ask for that is not there, or is turned off. `blocked` while it cannot be changed. */
+export const missingBanner = (m, blocked) => html`<div class="banner" data-mk="missing-${m.projectId}">${icon("alert")}<div class="grow"><b>${m.title} is ${m.disabledFile ? "turned off" : "missing"}</b>${m.unsure ? `Adit can't tell if your server needs it for ${m.neededBy.join(", ")}.` : `${m.neededBy.join(", ")} may not load without it.`}</div>
+  <button class="btn sm go" data-act="need" data-project="${m.projectId}" data-title="${m.title}" data-file="${m.disabledFile || ""}" ${blocked ? "disabled" : ""}>${m.disabledFile ? "Turn on" : "Install"}</button>
+  ${m.unsure ? html`<button class="btn sm" data-act="notNeeded" data-project="${m.projectId}" data-tip="It may only be needed on players' computers">Dismiss</button>` : ""}</div>`;
+
 /** Picks the playit program to run with a custom server. Choosing one means wanting it run. */
 export async function pickPlayit(id) {
   const path = await dialog.open({ title: "Choose the playit program", filters: [{ name: "Programs", extensions: ["exe"] }] });
@@ -798,7 +819,7 @@ export async function removeServer(id, before) {
   const s = server(id);
   // nothing of a custom server's is ever deleted, so there is nothing to choose or to type
   const choice = s.unmanaged
-    ? (await confirm("Remove from Adit", `Take ${s.name} out of Adit? Your files and backups are not deleted.`, "Remove", true)) && { deleteFiles: false }
+    ? (await removeCustomDialog(s)) && { deleteFiles: false }
     : await modal({
     title: `Remove ${s.name}`,
     body: html`<p>Type the server name to confirm.</p><input class="input" name="n" autocomplete="off" aria-label="Server name">

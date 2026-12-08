@@ -1,7 +1,10 @@
 /* Tools for developing Adit: fake failures for the next server start, and a look at every notice,
-   dialog and banner. Nothing here changes a server. */
-import { html, icon, el, render, actions, invoke, attempt, confirm, modal, toast, banners, fixLabel, offerUpdate } from "../core.js";
+   dialog, banner and component. Nothing here changes a server. */
+import { html, icon, el, render, actions, invoke, attempt, confirm, modal, toast, banners, fixLabel, offerUpdate, software, uptime, removeCustomDialog, restartDialog, outdatedStrip, softwareUpdateBanner, missingBanner } from "../core.js";
 import { bootScreen } from "../boot.js";
+import { roll } from "../motion.js";
+import { exportDialog } from "../clientpack.js";
+import { scriptDialog, playitDialog } from "./scripts.js";
 
 // asked once each time Adit is open
 let agreed = false;
@@ -52,10 +55,39 @@ const DIALOGS = [
     { newer: true, latest: "9.9.9", url: "", notes: "### Test notes\n\n- Something **new**.\n- Something `fixed`." },
     () => toast("Nothing is installed in a test"),
   )],
+  ["restart", "Older service running", restartDialog],
+  ["export", "Export client mods", () => exportDialog({
+    loader: "Fabric", mcVersion: "1.21.1",
+    mods: [{ title: "Test Mod", version: "1.2.0" }, { title: "Test Library", version: "", extra: true }],
+    serverOnly: ["Test Server Tool"], unavailable: ["Test Missing Mod"],
+  })],
+  ["remove", "Remove a custom server", () => removeCustomDialog({ name: "Test server" })],
+  ["turnOff", "Turn off a needed mod", () => confirm("Turn off", "Test Mod may not load without Test Library.", "Turn off anyway")],
+  ["script", "Add a script", () => scriptDialog({ id: "", name: "", command: "", when: [], window: false }, "")],
+  ["deleteScript", "Delete a script", () => confirm("Delete script", 'Delete "Test script"? Any file it runs is left alone.', "Delete", true)],
+  ["playit", "Playit settings", () => playitDialog({ runPlayit: true, playitWindow: false, playitExe: "C:\\Test\\playit.exe" }, () => toast("No program is chosen in a test"))],
+];
+
+const PROGRAMS = [
+  { id: "test:server", name: "Test server", detail: "run.bat", state: "Running", running: true, input: true, stop: true, last: "Done (3.2s)!", lines: ["Starting", "Done (3.2s)!"] },
+  { id: "test:script", name: "Test script", detail: "check.ps1", state: "Failed (exit code 1)", running: false, input: false, stop: false, last: "Access denied", lines: ["Access denied"] },
+];
+
+const MISSING = [
+  { projectId: "a", title: "Test Library", neededBy: ["Test Mod"] },
+  { projectId: "b", title: "Test Library", neededBy: ["Test Mod"], disabledFile: "library.jar" },
+  { projectId: "c", title: "Test Library", neededBy: ["Test Mod"], unsure: true },
 ];
 
 /** Shows a screen or strip for a few seconds, then puts things back. */
 const SCREENS = [
+  ["outdated", "Older service strip", () => {
+    const box = document.getElementById("svcBanner");
+    render(box, outdatedStrip());
+    box.hidden = false;
+    setTimeout(() => { box.hidden = true; }, 4000);
+  }],
+  ["programs", "Running programs", () => document.dispatchEvent(new CustomEvent("adit:shell-sample", { detail: PROGRAMS }))],
   ["service", "Lost the service", () => {
     const box = document.getElementById("svcBanner");
     render(box, html`${icon("alert")}<span>Lost the connection to the Adit service. Your servers are not affected. Reconnecting...</span>`);
@@ -76,7 +108,8 @@ const SCREENS = [
 const buttons = (act, list) => html`<div class="row" style="flex-wrap:wrap">${list.map(([key, label]) => html`<button class="btn sm" data-act="${act}" data-k="${key}">${label}</button>`)}</div>`;
 
 export function developerPage(root) {
-  let faults = [], armed = null, delay = 0, alive = true;
+  let faults = [], armed = null, delay = 0, alive = true, clock = 0;
+  const since = Date.now() - 3_590_000;
   const page = el(html`<div style="display:contents">
     <div class="head"><div class="grow"><h1 class="title">Developer</h1><p>For testing Adit. Nothing here changes a server.</p></div><a class="btn" href="#/settings">Back to Settings</a></div>
     <section class="card"><h2>Next server start <small class="dv-armed"></small></h2><div class="body dv-faults" style="display:grid;gap:14px"></div></section>
@@ -87,7 +120,13 @@ export function developerPage(root) {
     </div></section>
     <section class="card"><h2>Dialogs</h2><div class="body">${buttons("dialog", DIALOGS)}</div></section>
     <section class="card"><h2>Screens</h2><div class="body">${buttons("screen", SCREENS)}</div></section>
-    <section class="card"><h2>Banners <small>Their buttons do nothing here.</small></h2><div class="body" style="display:grid;gap:10px">${BANNERS.map((s) => banners(s))}</div></section>
+    <section class="card"><h2>Components</h2><div class="body" style="display:grid;gap:14px;justify-items:start">
+      <label class="check"><input type="checkbox"><span><b>Check box</b><small>With a line under it.</small></span></label>
+      <button class="btn sm stop" type="button">${icon("trash")}Remove from Adit</button>
+      <div class="row">${software({ kind: "custom", command: "run.bat" }, "Script")}${software({ kind: "custom", command: "" }, "Custom")}</div>
+      <div class="field"><span>Uptime</span><b class="dv-uptime"></b></div>
+    </div></section>
+    <section class="card"><h2>Banners <small>Their buttons do nothing here.</small></h2><div class="body" style="display:grid;gap:10px">${BANNERS.map((s) => banners(s))}${softwareUpdateBanner("Paper", true)}${softwareUpdateBanner("Paper", false)}${MISSING.map((m) => missingBanner(m, false))}</div></section>
   </div>`);
 
   function draw() {
@@ -121,6 +160,9 @@ export function developerPage(root) {
       return;
     }
     root.appendChild(page);
+    const count = () => roll(page.querySelector(".dv-uptime"), uptime(since));
+    count();
+    clock = setInterval(count, 1000);
     load();
   }
 
@@ -143,5 +185,5 @@ export function developerPage(root) {
     screen: (t) => SCREENS.find((x) => x[0] === t.dataset.k)[2](),
   });
   open();
-  return { destroy() { alive = false; } };
+  return { destroy() { alive = false; clearInterval(clock); } };
 }

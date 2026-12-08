@@ -1,6 +1,6 @@
 // Window shell, routing and event wiring.
 
-import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer, offerUpdate, software, openUrl, contentName } from "./core.js";
+import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer, offerUpdate, software, openUrl, contentName, restartDialog, outdatedStrip } from "./core.js";
 import { THEMES, applyTheme, setTheme, onTheme } from "./theme.js";
 import { tooltips } from "./tooltips.js";
 import { watchControls } from "./ui.js";
@@ -227,7 +227,8 @@ function chrome() {
 /** What Adit is running besides the servers it manages, which have consoles of their own. */
 function shellPanel() {
   const menu = $("shellMenu"), button = $("shellBtn");
-  let timer = 0, open = null, drawn = "";
+  // `sample` is the developer page's made-up programs, which nothing is sent to
+  let timer = 0, open = null, drawn = "", sample = null;
   const shown = () => menu.classList.contains("open");
   const link = (lines) => /https:\/\/playit\.gg\/[A-Za-z0-9/_-]+/.exec([...lines].reverse().find((l) => l.includes("https://playit.gg/")) || "")?.[0];
 
@@ -255,6 +256,7 @@ function shellPanel() {
       view = menu.firstElementChild;
       view.querySelector("form").onsubmit = async (e) => {
         e.preventDefault();
+        if (sample) return;
         const field = e.target.querySelector("input"), text = field.value;
         if (await attempt(() => invoke("shell_input", { shell: view.dataset.shell, text }))) {
           if (field.value === text) field.value = "";
@@ -287,7 +289,7 @@ function shellPanel() {
     const asked = open;
     let shells;
     try {
-      shells = await invoke("shells", { open: asked });
+      shells = sample || await invoke("shells", { open: asked });
     } catch (e) {
       if (shown()) render(menu, (drawn = String(html`<p class="muted">${String(e)}</p>`)));
       return;
@@ -298,6 +300,7 @@ function shellPanel() {
     else list(shells);
   }
   const close = () => {
+    if (sample) sample = open = null;
     clearInterval(timer);
     menu.classList.remove("open");
     button.setAttribute("aria-expanded", false);
@@ -305,6 +308,7 @@ function shellPanel() {
   const show = (shell = open) => {
     open = shell;
     drawn = "";
+    if (!open && menu.querySelector(".sh-view")) menu.textContent = "";
     clearInterval(timer);
     menu.classList.add("open");
     button.setAttribute("aria-expanded", true);
@@ -318,10 +322,11 @@ function shellPanel() {
     if (t.dataset.url) openUrl(t.dataset.url);
     else if (t.dataset.shell) show(t.dataset.shell);
     else if (t.hasAttribute("data-back")) { menu.textContent = ""; show(null); }
-    else if (t.hasAttribute("data-stop")) attempt(() => invoke("shell_stop", { shell: open })).then(draw);
+    else if (t.hasAttribute("data-stop") && !sample) attempt(() => invoke("shell_stop", { shell: open })).then(draw);
   };
   // after the click that asked has finished, or it would close the panel again
   document.addEventListener("adit:shell", (e) => setTimeout(() => show(e.detail)));
+  document.addEventListener("adit:shell-sample", (e) => setTimeout(() => { sample = e.detail; show(null); }));
   // the path is taken before a redraw can remove what was clicked
   document.addEventListener("click", (e) => { const path = e.composedPath(); if (!path.includes(menu) && !path.includes(button)) close(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
@@ -520,11 +525,7 @@ let askedRestart = false;
 
 async function askRestart() {
   askedRestart = true;
-  const yes = await modal({
-    title: "Restart to finish updating?",
-    body: html`<p>An older Adit is still running in the background. Restarting it stops your running servers.</p>`,
-    buttons: [{ label: "Restart", cls: "danger", value: true }, { label: "Later", value: false }],
-  });
+  const yes = await restartDialog();
   if (yes) attempt(() => invoke("restart_service"));
 }
 
@@ -532,7 +533,7 @@ async function askRestart() {
 async function outdatedBanner() {
   if (!(await invoke("service_outdated").catch(() => false))) return;
   const box = $("svcBanner");
-  render(box, html`${icon("alert")}<span>An older Adit is still running your servers. It updates once they stop.</span><button class="btn sm">Restart now</button>`);
+  render(box, outdatedStrip());
   box.querySelector("button").onclick = askRestart;
   box.hidden = false;
   // not over the loading screen, which boot() clears before asking again

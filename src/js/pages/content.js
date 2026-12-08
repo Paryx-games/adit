@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, server, invoke, attempt, confirm, modal, dialog, openUrl, bytes, toast, banners, bannerActions, contentName } from "../core.js";
+import { html, icon, el, render, actions, server, invoke, attempt, confirm, modal, dialog, openUrl, bytes, toast, banners, bannerActions, contentName, missingBanner } from "../core.js";
 import { exportMods } from "../clientpack.js";
 import { enterBlocks, pulse } from "../motion.js";
 import { importFolder } from "../folder.js";
@@ -70,9 +70,8 @@ export function contentPage(root, id) {
       return;
     }
     const hidden = dismissed();
-    render(q(".ct-missing"), html`${(listing.missing || []).filter((m) => !(m.unsure && hidden.includes(m.projectId))).map((m) => html`<div class="banner" data-mk="missing-${m.projectId}">${icon("alert")}<div class="grow"><b>${m.title} is ${m.disabledFile ? "turned off" : "missing"}</b>${m.unsure ? `Adit can't tell if your server needs it for ${m.neededBy.join(", ")}.` : `${m.neededBy.join(", ")} may not load without it.`}</div>
-      <button class="btn sm go" data-act="need" data-project="${m.projectId}" data-title="${m.title}" data-file="${m.disabledFile || ""}" ${s.task || (m.disabledFile && locked()) ? "disabled" : ""}>${m.disabledFile ? "Turn on" : "Install"}</button>
-      ${m.unsure ? html`<button class="btn sm" data-act="notNeeded" data-project="${m.projectId}" data-tip="It may only be needed on players' computers">Dismiss</button>` : ""}</div>`)}`);
+    render(q(".ct-missing"), html`${(listing.missing || []).filter((m) => !(m.unsure && hidden.includes(m.projectId)))
+      .map((m) => missingBanner(m, s.task || (m.disabledFile && locked())))}`);
     const items = listing.items;
     const updates = items.filter((i) => i.update);
     q(".ct-count").textContent = `${items.length} installed`
