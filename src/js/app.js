@@ -1,6 +1,6 @@
 // Window shell, routing and event wiring.
 
-import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer, offerUpdate, confirm, software, openUrl, contentName } from "./core.js";
+import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer, offerUpdate, software, openUrl, contentName } from "./core.js";
 import { THEMES, applyTheme, setTheme, onTheme } from "./theme.js";
 import { tooltips } from "./tooltips.js";
 import { watchControls } from "./ui.js";
@@ -452,15 +452,28 @@ function banner(status) {
   }
 }
 
+// asked once each time the window opens; the banner stays for later
+let askedRestart = false;
+
+async function askRestart() {
+  askedRestart = true;
+  const yes = await modal({
+    title: "Restart to finish updating?",
+    body: html`<p>An older Adit is still running in the background. Restarting it stops your running servers.</p>`,
+    buttons: [{ label: "Restart", cls: "danger", value: true }, { label: "Later", value: false }],
+  });
+  if (yes) attempt(() => invoke("restart_service"));
+}
+
 /** Only shows while servers keep an older service alive; an idle one is replaced without asking. */
 async function outdatedBanner() {
   if (!(await invoke("service_outdated").catch(() => false))) return;
   const box = $("svcBanner");
   render(box, html`${icon("alert")}<span>An older Adit is still running your servers. It updates once they stop.</span><button class="btn sm">Restart now</button>`);
-  box.querySelector("button").onclick = async () => {
-    if (await confirm("Restart Adit?", "Your running servers will stop.", "Restart", true)) attempt(() => invoke("restart_service"));
-  };
+  box.querySelector("button").onclick = askRestart;
   box.hidden = false;
+  // not over the loading screen, which boot() clears before asking again
+  if (booted && !askedRestart) askRestart();
 }
 
 /* ---------- updates ---------- */

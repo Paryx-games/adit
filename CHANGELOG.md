@@ -22,7 +22,7 @@
 - Software icons and names beside a server stay grey, and fade into their colour when you point at them.
 - New fonts: Geist for the interface and Sora for headings, instead of Inter.
 - A newer Adit replaces an older background service by itself. While servers are running it waits for them
-  to stop, or you can restart it at once.
+  to stop, and opening Adit asks whether to restart it at once.
 
 ## v0.2.0
 

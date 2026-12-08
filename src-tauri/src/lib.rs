@@ -101,7 +101,10 @@ async fn service_outdated(link: L<'_>) -> Result<bool, String> {
 /// Stops the service and its servers; the window then starts a service of its own build.
 #[tauri::command]
 async fn restart_service(link: L<'_>) -> Result<(), String> {
-    let _ = link.call("quit", json!({})).await;
+    // it may have been replaced while the question was on screen
+    if link.current().await.is_some_and(|c| c.outdated()) {
+        let _ = link.call("quit", json!({})).await;
+    }
     Ok(())
 }
 
