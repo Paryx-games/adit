@@ -332,6 +332,7 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
         }
         "sync_now" => out(sync::run(core, &id()?, a.get("direction")?).await),
         "update_server" => manage::update(core, &id()?, a.get("patch")?).and_then(|()| done()),
+        "software_update" => out(manage::software_update(core, &id()?).await),
         "change_version" => manage::change_version(core, &id()?, &a.get::<String>("version")?)
             .await
             .and_then(|()| done()),

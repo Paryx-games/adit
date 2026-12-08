@@ -5,6 +5,8 @@
 - A developer page under Settings, behind a warning: make the next server start fail in any of the ways
   Adit knows, without running or changing the server, and try every notification, dialog and banner.
 - A new version pops up with what changed in it, and Settings shows the same notes formatted.
+- The Overview says when Paper, Purpur, Fabric, Quilt, Forge or NeoForge has a newer build for your
+  Minecraft version, and updates it in one click after a backup.
 - The interface uses the Windows system font instead of Inter.
 - A newer Adit replaces an older background service by itself. While servers are running it waits for them
   to stop, or you can restart it at once.

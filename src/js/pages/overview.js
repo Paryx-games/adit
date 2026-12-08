@@ -130,10 +130,33 @@ export function overview(root, id) {
       : html`<li class="muted">No backups yet.</li>`);
   }
 
+  let newer = null, asked = "", updating = false;
+  const skipped = () => localStorage.getItem(`adit.skip-build.${id}`);
+  /** Asks once for each installed build; no answer just means no offer. */
+  async function loadSoftware() {
+    const s = server(id);
+    const key = `${s.mcVersion} ${s.build}`;
+    if (!s.installed || key === asked) return;
+    asked = key;
+    newer = null;
+    const found = await invoke("software_update", { id }).catch(() => null);
+    if (!page.isConnected || asked !== key || !found) return;
+    newer = found;
+    update();
+  }
+  function softwareBanner(s) {
+    if (!newer || newer === skipped() || s.task || updating) return "";
+    const stopped = s.status === "stopped";
+    return html`<div class="banner" data-mk="banner-software">${icon("download")}<div class="grow"><b>${s.kindLabel} has an update</b>${stopped ? "Your server is backed up first." : "Stop the server to install it."}</div>
+      ${stopped ? html`<button class="btn sm go" data-act="updateSoftware">Update</button>` : ""}
+      <button class="btn sm" data-act="skipSoftware">Skip</button></div>`;
+  }
+
   let bannerMarkup = "", busy = false;
   function update() {
     const s = server(id);
-    const next = String(html`${banners(s)}`);
+    loadSoftware();
+    const next = String(html`${banners(s)}${softwareBanner(s)}`);
     if (next !== bannerMarkup) render(q(".ov-banners"), (bannerMarkup = next));
     hero();
     stats();
@@ -148,6 +171,18 @@ export function overview(root, id) {
   actions(page, {
     ...powerActions,
     ...bannerActions,
+    updateSoftware: async () => {
+      if (updating) return;
+      updating = true;
+      update();
+      await attempt(() => invoke("change_version", { id, version: server(id).mcVersion }), "Updated");
+      updating = false;
+      if (page.isConnected) { update(); backups(); }
+    },
+    skipSoftware: () => {
+      localStorage.setItem(`adit.skip-build.${id}`, newer);
+      update();
+    },
     copy: (t) => copy(t.dataset.text),
     pickPlayit: async () => {
       const path = await dialog.open({ title: "Choose the playit program", filters: [{ name: "Programs", extensions: ["exe"] }] });

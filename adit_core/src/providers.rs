@@ -116,6 +116,17 @@ pub fn version_key(v: &str) -> Vec<u32> {
         .collect()
 }
 
+/// Whether a loader or server build is later than another. A stable release beats its own betas.
+pub fn build_newer(build: &str, than: &str) -> bool {
+    fn key(v: &str) -> (Vec<u32>, bool, Vec<u32>) {
+        match v.split_once('-') {
+            Some((base, tag)) => (version_key(base), false, version_key(tag)),
+            None => (version_key(v), true, Vec::new()),
+        }
+    }
+    key(build) > key(than)
+}
+
 pub async fn versions(http: &reqwest::Client, kind: Kind) -> R<Vec<Version>> {
     match kind {
         Kind::Vanilla => {
@@ -433,6 +444,17 @@ pub async fn java_for(http: &reqwest::Client, version: &str) -> R<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_later_builds_are_newer() {
+        assert!(build_newer("130", "99"));
+        assert!(build_newer("0.17.10", "0.17.9"));
+        assert!(build_newer("21.1.5", "21.1.5-beta"));
+        assert!(build_newer("21.1.5-beta.2", "21.1.5-beta.1"));
+        assert!(!build_newer("99", "99"));
+        assert!(!build_newer("47.2.0", "47.3.1"));
+        assert!(!build_newer("21.1.5-beta", "21.1.5"));
+    }
 
     #[test]
     fn versions_sort_numerically() {

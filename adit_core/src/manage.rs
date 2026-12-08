@@ -532,6 +532,26 @@ async fn install(core: &Arc<Core>, server: Server, version: &str, mut busy: Busy
     Ok(())
 }
 
+/// Whether Adit can tell if this server's software is behind, and may replace it.
+fn follows_builds(server: &Server) -> bool {
+    server.installed
+        && server.command.is_empty()
+        && !server.build.is_empty()
+        && !matches!(server.kind, Kind::Custom | Kind::Vanilla)
+        // a modpack chooses its own loader
+        && crate::modpack::loader(&server.dir).is_none()
+}
+
+/// A newer build of the server's software for the Minecraft version it already runs.
+pub async fn software_update(core: &Arc<Core>, id: &str) -> R<Option<String>> {
+    let server = core.server(id)?;
+    if !follows_builds(&server) {
+        return Ok(None);
+    }
+    let jar = providers::jar(&core.http, server.kind, &server.mc_version, None).await?;
+    Ok(providers::build_newer(&jar.build, &server.build).then_some(jar.build))
+}
+
 /// Replaces the server jar with another version, backing the world up first.
 pub async fn change_version(core: &Arc<Core>, id: &str, version: &str) -> R<()> {
     let server = core.server(id)?;
