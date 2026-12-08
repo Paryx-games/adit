@@ -1,6 +1,6 @@
 // Window shell, routing and event wiring.
 
-import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, logo, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer, offerUpdate, confirm } from "./core.js";
+import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer, offerUpdate, confirm, software } from "./core.js";
 import { THEMES, applyTheme, setTheme, onTheme } from "./theme.js";
 import { tooltips } from "./tooltips.js";
 import { watchControls } from "./ui.js";
@@ -137,7 +137,7 @@ function shell() {
   const s = route?.name === "server" ? server(route.id) : null;
   document.body.classList.toggle("no-side", !s);
   if (s) {
-    set("sideHead", html`<canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas><div><b>${s.name}</b><small>${logo(s.kind, s.command)}${s.kindLabel} ${s.mcVersion}</small></div>`);
+    set("sideHead", html`<canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas><div><b>${s.name}</b><small>${software(s, `${s.kindLabel} ${s.mcVersion}`)}</small></div>`);
     set("sideNav", html`${tabsFor(s).map(([k, label, ic]) => html`<a class="item ${route.tab === k ? "on" : ""} ${k === "access" && s.public?.stale ? "alert" : ""}" data-mk="${k}" href="#/server/${s.id}/${k}" data-tip="${label}" data-when="side" data-pos="right" ${route.tab === k ? html`aria-current="page"` : ""}>${icon(ic)}<span class="lbl">${label}</span>${k === "access" && s.public?.stale ? html`<span class="sr-only"> (the address changed)</span>` : ""}</a>`)}`);
     const tab = TABS.find((t) => t[0] === route.tab)[1];
     set("crumb", html`<a href="#/">Servers</a>${icon("chev-r")}<a href="#/server/${s.id}/overview">${s.name}</a>${route.tab !== "overview" ? html`${icon("chev-r")}${route.player ? html`<a href="#/server/${s.id}/players">${tab}</a>${icon("chev-r")}${route.player}` : tab}` : ""}`);

@@ -70,6 +70,8 @@ export const icon = (name, cls = "") => html`<svg class="i ${cls}"><use href="#$
 /** A server software's mark in its own colour. Your own scripts and unknown software have none. */
 export const logo = (kind, command) => command ? icon("square-terminal", "mark")
   : kind === "custom" ? icon("file-cog", "mark") : html`<span class="mark" data-sw="${kind}" aria-hidden="true"></span>`;
+/** A server's software mark and name, grey until the thing holding it is pointed at. */
+export const software = (s, text) => html`<span class="sw" style="--tint: var(--sw-${s.kind}, var(--contrast))">${logo(s.kind, s.command)}${text}</span>`;
 // the markup is Lucide's, shipped with the app, so it is safe to leave unescaped
 export const glyph = (name) => html`<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${new Safe(GLYPHS[name][1])}</svg>`;
 

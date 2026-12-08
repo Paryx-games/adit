@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, copy, duration, gb, when, dialog, bytes, STATUS, powerButtons, powerActions, banners, bannerActions, logo } from "../core.js";
+import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, copy, duration, gb, when, dialog, bytes, STATUS, powerButtons, powerActions, banners, bannerActions, software } from "../core.js";
 import { consoleView } from "../console.js";
 import { chartView } from "../chart.js";
 import { unavailable } from "../na.js";
@@ -40,7 +40,7 @@ export function overview(root, id) {
     render(q(".hero"), html`<canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas>
       <div class="info"><h1>${s.name}</h1><div class="chips">
         <span class="chip status" data-swap data-s="${s.status}">${STATUS[s.status]}</span>
-        ${external ? html`<span class="chip">${logo(s.kind, s.command)}${s.kindLabel}</span>` : html`<span class="chip">${logo(s.kind)}${s.kindLabel} ${s.mcVersion}</span>
+        ${external ? html`<span class="chip">${software(s, s.kindLabel)}</span>` : html`<span class="chip">${software(s, `${s.kindLabel} ${s.mcVersion}`)}</span>
         <span class="chip">Java ${s.javaMajor}</span>`}
         ${s.origin ? html`<span class="chip" data-tip="Imported from this PC" data-sub="${s.origin.path}">${icon("folder")}Imported</span>` : ""}
         <span class="chip" data-tip="Uptime" data-sub="Time since the last start">${icon("clock")}<span class="up">${s.startedAt ? duration(s.startedAt) : "Offline"}</span></span>

@@ -162,10 +162,11 @@ input[type="checkbox"] { accent-color: var(--brand); width: 16px; height: 16px; 
 .mark[data-sw="quilt"] { mask-image: url(vendor/modrinth/quilt.svg); color: var(--sw-quilt); }
 .mark[data-sw="neoforge"] { mask-image: url(vendor/modrinth/neoforge.svg); color: var(--sw-neoforge); }
 .mark[data-sw="forge"] { mask-image: url(vendor/modrinth/forge.svg); color: var(--sw-forge); }
-/* beside a server's details the mark stays grey until pointed at; choices and tooltips set their own */
-:is(.chip, #sideHead small, h2 small):not(:hover) > .mark[data-sw],
-.scard:not(:hover) .mark[data-sw] { color: var(--muted); }
-:is(.chip, #sideHead small, h2 small, .scard) .mark[data-sw] { transition: background-color 0.15s; }
+/* beside a server's details the software stays grey and fades into its colour when pointed at */
+.sw { transition: color 0.2s ease-out; }
+.sw .mark[data-sw] { color: var(--muted); transition: background-color 0.2s ease-out; }
+:is(.chip, #sideHead small, h2 small, .scard):hover .sw,
+:is(.chip, #sideHead small, h2 small, .scard):hover .sw .mark[data-sw] { color: var(--tint); }
 .pick b .mark { width: 20px; height: 20px; }
 :not(.chip, b) > .mark { margin-right: 6px; }
 /* a choice stays grey until pointed at, and turns green once chosen; the name follows its icon */
