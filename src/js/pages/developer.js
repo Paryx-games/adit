@@ -148,23 +148,19 @@ export function developerPage(root) {
   }
 
   async function open() {
-    if (!agreed) {
-      agreed = !!(await modal({
-        title: "For developers only",
-        body: html`<p>These tools are for testing Adit. Touching things here may break the application.</p>`,
-        buttons: [{ label: "Go back", value: false }, { label: "I understand", cls: "go", value: true }],
-      }));
-    }
-    if (!alive) return;
-    if (!agreed) {
-      location.hash = "#/settings";
-      return;
-    }
+    // drawn first, so the warning dims the page it is guarding
     root.appendChild(page);
     const count = () => roll(page.querySelector(".dv-uptime"), uptime(since));
     count();
     clock = setInterval(count, 1000);
     load();
+    if (agreed) return;
+    agreed = !!(await modal({
+      title: "For developers only",
+      body: html`<p>These tools are for testing Adit. Touching things here may break the application.</p>`,
+      buttons: [{ label: "Go back", value: false }, { label: "I understand", cls: "go", value: true }],
+    }));
+    if (alive && !agreed) location.hash = "#/settings";
   }
 
   page.addEventListener("change", (e) => { if (e.target.name === "delay") delay = e.target.checked ? 5 : 0; });
