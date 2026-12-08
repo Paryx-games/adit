@@ -7,6 +7,7 @@
 - A new version pops up with what changed in it, and Settings shows the same notes formatted.
 - The Overview says when Paper, Purpur, Fabric, Quilt, Forge or NeoForge has a newer build for your
   Minecraft version, and updates it in one click after a backup.
+- Quitting Adit no longer leaves a new background service running, which could stop an update installing.
 - The interface uses the Windows system font instead of Inter.
 - A newer Adit replaces an older background service by itself. While servers are running it waits for them
   to stop, or you can restart it at once.

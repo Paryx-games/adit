@@ -1,7 +1,7 @@
 //! The tray icon, which outlives the window, and the notifications that go with it.
 
 use crate::link::Link;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -73,7 +73,7 @@ fn quit(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let link = app.state::<Arc<Link>>().inner().clone();
-        let _ = link.call("quit", json!({})).await;
+        link.quit().await;
         app.exit(0);
     });
 }

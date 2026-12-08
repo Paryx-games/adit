@@ -4,6 +4,7 @@ use crate::tray;
 use adit_core::client::{connect_or_start, Client};
 use serde_json::{json, Value};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
@@ -14,6 +15,8 @@ pub struct Link {
     pub root: PathBuf,
     pub exe: PathBuf,
     client: RwLock<Option<Arc<Client>>>,
+    /// Set when Adit is quitting, so the service it stops is not started again.
+    quitting: AtomicBool,
 }
 
 impl Link {
@@ -24,7 +27,15 @@ impl Link {
             root,
             exe,
             client: RwLock::new(None),
+            quitting: AtomicBool::new(false),
         }
+    }
+
+    /// Stops the service for good; the window is expected to exit next.
+    pub async fn quit(&self) {
+        self.quitting.store(true, Ordering::SeqCst);
+        // the service may already be gone, which is as good as quitting
+        let _ = self.call("quit", json!({})).await;
     }
 
     pub async fn current(&self) -> Option<Arc<Client>> {
@@ -51,7 +62,7 @@ pub async fn supervise(app: AppHandle, link: Arc<Link>) {
     let mut failures = 0u32;
     // once per run, so a service that still differs afterwards is not restarted over and over
     let mut retired = false;
-    loop {
+    while !link.quitting.load(Ordering::SeqCst) {
         match connect_or_start(&link.root, &link.exe, "interface").await {
             Ok(client) => {
                 failures = 0;

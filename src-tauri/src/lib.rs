@@ -88,8 +88,7 @@ async fn close_window(app: tauri::AppHandle, running: Option<String>) {
 /// Stops every server cleanly, ends the service, then closes the window.
 #[tauri::command]
 async fn quit(app: tauri::AppHandle, link: L<'_>) -> Result<(), String> {
-    // the service may already be gone, which is as good as quitting
-    let _ = link.call("quit", json!({})).await;
+    link.quit().await;
     app.exit(0);
     Ok(())
 }
@@ -125,7 +124,7 @@ async fn update_install(app: tauri::AppHandle, link: L<'_>, version: String) -> 
         let _ = link.call("update_discard", json!({ "path": path })).await;
         return Err(e);
     }
-    let _ = link.call("quit", json!({})).await;
+    link.quit().await;
     app.exit(0);
     Ok(())
 }
