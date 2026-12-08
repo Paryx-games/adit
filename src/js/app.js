@@ -173,8 +173,10 @@ function serverMenu(id, at) {
       const name = (await ask("Rename server", "Name", s.name, "Rename"))?.trim();
       if (name && name !== s.name) await save({ name }, "Renamed");
     }),
-    ...(idle && !s.command ? [item("copy", "Duplicate", () => duplicateServer(id))] : []),
-    ...(s.status === "stopped" ? [{ sep: true }, item("trash", "Remove", () => removeServer(id), { danger: true })] : []),
+    ...(idle && !s.unmanaged ? [item("copy", "Duplicate", () => duplicateServer(id))] : []),
+    ...(s.status === "stopped" ? [{ sep: true }, s.unmanaged
+      ? item("x", "Remove from Adit", () => removeServer(id))
+      : item("trash", "Remove", () => removeServer(id), { danger: true })] : []),
   ], { start: true, cls: "server-menu" });
 }
 

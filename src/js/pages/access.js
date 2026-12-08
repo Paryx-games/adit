@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, actionsForLinks, server, state, invoke, attempt, confirm, copy, toast, openUrl } from "../core.js";
+import { html, icon, el, render, actions, actionsForLinks, server, state, invoke, attempt, confirm, copy, toast, openUrl, pickPlayit } from "../core.js";
 
 const CLAIM = {
   waiting: "Waiting for you to open the link.",
@@ -42,8 +42,10 @@ export function accessPage(root, id) {
     on ? localStorage.setItem(makingKey, String(Date.now())) : localStorage.removeItem(makingKey);
   };
   const initial = server(id);
+  // a custom server gets the settings only: no guide, no Bedrock, and its own playit if it has one
+  const unmanaged = !!initial?.unmanaged;
   // a server that already has something set up opens on its settings, the rest on the guide
-  let mode = localStorage.getItem(key) || (initial?.upnp.enabled || initial?.public.domain || initial?.publicAddress ? "config" : "wizard");
+  let mode = unmanaged ? "config" : localStorage.getItem(key) || (initial?.upnp.enabled || initial?.public.domain || initial?.publicAddress ? "config" : "wizard");
   const chosen = id;
   // the guide shows short steps, and Expand opens everything
   let expanded = localStorage.getItem("adit.access.expanded") === "1";
@@ -107,7 +109,7 @@ export function accessPage(root, id) {
   let switching = false;
   function bedrock() {
     const s = current();
-    if (!s || s.command) return;
+    if (!s || s.unmanaged) return;
     const port = s.bedrock?.port || 0;
     const fits = ["paper", "purpur", "fabric", "neoforge"].includes(s.kind);
     const stopped = s.status === "stopped" && !s.task && s.installed;
@@ -139,10 +141,10 @@ export function accessPage(root, id) {
       <li>Open your router's page in a browser. The address is often <code>192.168.0.1</code> or <code>192.168.1.1</code>, and the login is usually printed on the router.</li>
       <li>Find <b>Port forwarding</b>. Some routers call it Virtual server, NAT or Applications.</li>
       <li>Add a rule for <b>TCP</b> port <code class="selectable">${s.port}</code> to this PC${state.system.lanIp ? html`, <code class="selectable">${state.system.lanIp}</code>` : ""}. Give this PC a fixed address in the router so the rule keeps working.</li>
-      <li>If Windows asks, allow Java through the firewall.</li>
+      <li>If Windows asks, allow ${s.unmanaged ? "the server" : "Java"} through the firewall.</li>
       <li>Start the server and use <b>Test from the internet</b>. Friends join with your public address and the port.</li>
     </ol>
-    <p class="muted">Never forward the RCON port (25575 and up).</p>`;
+    ${s.unmanaged ? "" : html`<p class="muted">Never forward the RCON port (25575 and up).</p>`}`;
 
   function forwardSimple(box, s) {
     render(box, html`<ol class="ps-list">
@@ -230,6 +232,25 @@ export function accessPage(root, id) {
       </ol>`);
   }
 
+  /* ---------- a custom server's own playit ---------- */
+
+  let drawnOwn = "";
+  function own() {
+    const s = current();
+    const box = q(".nw-own");
+    if (!box || !s) return;
+    const next = String(html`<div class="setting"><div><b>Your own playit program</b><small class="selectable">${s.playitExe || "Optional. Runs while the server does."}</small></div>
+        <div class="row"><button class="btn sm" data-act="pickPlayit">${icon("file")}${s.playitExe ? "Change" : "Choose"}</button>
+        ${s.playitExe || s.runPlayit ? html`<label class="switch"><input type="checkbox" name="runPlayit" aria-label="Run playit with the server" ${s.runPlayit ? "checked" : ""}><i></i></label>` : ""}</div></div>
+      ${s.runPlayit ? html`<p class="muted">Adit's own playit is not used for this server. Output is under the terminal button at the top.</p>` : ""}`);
+    if (box.innerHTML === "" || next !== drawnOwn) render(box, (drawnOwn = next));
+    // two agents would knock each other off, so only one of them is offered
+    q(".nw-playit").hidden = s.runPlayit;
+  }
+  page.addEventListener("change", (e) => {
+    if (e.target.name === "runPlayit") attempt(() => invoke("update_server", { id, patch: { runPlayit: e.target.checked } }), "Saved");
+  });
+
   async function loadPlayit() {
     try {
       st = await invoke("playit_status");
@@ -255,6 +276,7 @@ export function accessPage(root, id) {
 
   /** Once the agent is downloaded and linked, starts it and asks for the tunnel without another click. */
   function automate() {
+    if (unmanaged && current()?.runPlayit) return waiting(false);
     // a tunnel this page asked for that has now appeared becomes the chosen one
     if (wantTunnel && st?.linked && !confirmed() && localStorage.getItem(reqKey)) {
       let before = [];
@@ -429,6 +451,7 @@ export function accessPage(root, id) {
   };
 
   actions(page, {
+    pickPlayit: () => pickPlayit(id),
     copy: (t) => copy(t.dataset.text),
     check: () => check(false),
     checkNet: async () => {
@@ -595,6 +618,10 @@ export function accessPage(root, id) {
   }
 
   function configMarkup() {
+    if (unmanaged) return html`
+    <section class="card"><h2>playit.gg</h2><div class="body"><div class="nw-own"></div><div class="nw-playit"></div></div></section>
+    <section class="card"><h2>Port forwarding</h2><div class="body nw-forward"></div></section>
+    <section class="card"><h2>Your own domain</h2><div class="body nw-domain"></div></section>`;
     return html`
     <section class="card"><h2>Port forwarding</h2><div class="body nw-forward"></div></section>
     <section class="card"><h2>playit.gg</h2><div class="body nw-playit"></div></section>
@@ -612,10 +639,11 @@ export function accessPage(root, id) {
 
   function view() {
     const wizard = mode === "wizard";
-    render(q(".nw-mode"), wizard ? html`<button class="btn" data-act="settings">Skip to settings</button>` : html`<button class="btn" data-act="guide">${icon("redo")}Setup guide</button>`);
+    render(q(".nw-mode"), unmanaged ? html`` : wizard ? html`<button class="btn" data-act="settings">Skip to settings</button>` : html`<button class="btn" data-act="guide">${icon("redo")}Setup guide</button>`);
     render(q(".nw-body"), wizard ? wizardMarkup() : configMarkup());
     forward();
     playit();
+    own();
     domain();
     cloudflare();
     stale();
@@ -638,6 +666,7 @@ export function accessPage(root, id) {
       note();
       stale();
       bedrock();
+      own();
       navLabel();
       // forms keep what is being typed, only the parts that mirror saved state are redrawn
       if (!q(".nw-domain input:focus")) {

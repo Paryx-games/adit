@@ -99,7 +99,7 @@ export function optionsPage(root, id) {
         </select><button class="btn sm" data-act="browseJava">Browse</button></div></label>
         <label class="field"><span>Required Java version</span><input class="input" type="number" min="8" max="99" data-key="javaMajor" value="${s.javaMajor}"></label>
         ${s.imported ? html`<label class="field"><span>Server jar</span><input class="input" data-key="jar" value="${s.jar}"></label>` : html`<div></div>`}
-        <label class="field wide"><span>Extra JVM arguments</span><textarea class="input mono" rows="3" data-key="jvmArgs" spellcheck="false">${s.jvmArgs}</textarea><small><a class="link" data-act="aikar">Use Aikar's flags</a>, a common garbage collector tuning for Minecraft.</small></label>
+        <label class="field wide"><span>Extra JVM arguments</span><textarea class="input mono" rows="3" data-key="jvmArgs" spellcheck="false">${s.jvmArgs}</textarea>${s.unmanaged ? "" : html`<small><a class="link" data-act="aikar">Use Aikar's flags</a>, a common garbage collector tuning for Minecraft.</small>`}</label>
       </div></section>
 
       ${s.unmanaged ? "" : html`<section class="card"><h2>Game settings <small>server.properties</small></h2><div class="body">
@@ -118,14 +118,17 @@ export function optionsPage(root, id) {
         <div class="setting"><div><b class="selectable">${s.dir}</b><small>The server's files. Adit's own settings and backups stay in Adit's data folder.</small></div>
         <div class="row"><button class="btn sm" data-act="openDir">${icon("folder")}Open</button><button class="btn sm" data-act="moveDir" ${s.status !== "stopped" ? "disabled" : ""}>Move...</button></div></div></div></section>`}
 
-      ${s.command ? "" : html`<section class="card"><h2>Copy</h2><div class="body">
+      ${s.unmanaged ? "" : html`<section class="card"><h2>Copy</h2><div class="body">
         <div class="setting"><div><b>Duplicate this server</b><small>Makes a second server with the same world, add-ons and settings, for example to try an update.</small></div>
         <button class="btn sm" data-act="duplicate" ${s.status !== "stopped" || s.task || !s.installed ? "disabled" : ""}>${icon("copy")}Duplicate</button></div></div></section>`}
 
-      <section class="card danger-zone"><h2>Danger zone</h2><div class="body">
+      ${s.unmanaged ? html`<section class="card"><h2>Remove from Adit</h2><div class="body">
+        <div class="setting"><div><b>Take it off the list</b><small>Your files and backups are not deleted.</small></div><button class="btn sm" data-act="delete" ${s.status !== "stopped" ? "disabled" : ""}>Remove</button></div>
+        <div class="setting"><div><b>Force kill</b><small>Ends a frozen server without saving.</small></div><button class="btn sm" data-act="kill" data-id="${id}" ${s.status === "stopped" ? "disabled" : ""}>Force kill</button></div>
+      </div></section>` : html`<section class="card danger-zone"><h2>Danger zone</h2><div class="body">
         <div class="setting"><div><b>Force kill</b><small>Ends a frozen server without saving.</small></div><button class="btn sm stop" data-act="kill" data-id="${id}" ${s.status === "stopped" ? "disabled" : ""}>Force kill</button></div>
         <div class="setting"><div><b>Remove server</b><small>${s.origin ? "Removes this server from Adit. The original folder it was imported from is never touched." : s.imported ? "Takes it out of Adit. You choose whether the files stay." : "Deletes this server. Files go to the Recycle Bin."}</small></div><button class="btn sm danger" data-act="delete" ${s.status !== "stopped" ? "disabled" : ""}>${icon("trash")}Remove</button></div>
-      </div></section>`);
+      </div></section>`}`);
     loadVersions();
     schedules();
     motdCard();

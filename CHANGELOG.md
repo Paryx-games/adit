@@ -5,6 +5,8 @@
 - Modded servers have **Export client mods**: it lists what players need, with the dependencies, and saves a `.mrpack` or `.zip` to send to friends.
 - The Content page is now called Mods or Plugins, after what the server takes.
 - Custom servers are now only run: console, files and backups, plus public access and playit. Adit no longer turns on RCON for them or shows TPS, add-ons, worlds or game settings.
+- Removing a custom server only takes it off the list. Its files and backups are never deleted, and the page says so instead of "Danger zone".
+- Public access for a custom server is a single page with its own playit program, port forwarding and your domain, without the setup guide or Bedrock.
 - Servers added with "Run a server" can now be backed up and restored.
 - A playit program chosen for a custom server runs inside Adit instead of in its own window. A new terminal button at the top shows what it and Adit's own playit are printing.
 - A developer page under Settings, behind a warning: make the next server start fail in any of the ways

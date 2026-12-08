@@ -1,5 +1,5 @@
 /* Options for a command server: only what is needed to run it. Adit never changes its files. */
-import { html, icon, el, render, actions, server, invoke, attempt, confirm, dialog, toast, bannerActions } from "../core.js";
+import { html, icon, el, render, actions, server, invoke, attempt, toast, bannerActions, removeServer, pickPlayit } from "../core.js";
 
 export function commandOptions(root, id) {
   const s = server(id);
@@ -14,8 +14,8 @@ export function commandOptions(root, id) {
       <div class="setting wide cmd-playit"></div>
       <div class="setting wide"><div><b>Restart after a crash</b><small>Starts it again if it ends on its own with an error.</small></div><label class="switch"><input type="checkbox" name="recovery" aria-label="Restart after a crash" ${s.recovery.enabled ? "checked" : ""}><i></i></label></div>
     </div></section>
-    <section class="card danger-zone"><h2>Danger zone</h2><div class="body">
-      <div class="setting"><div><b>Remove server</b><small>Takes it out of Adit. No files are deleted.</small></div><button class="btn sm danger" data-act="remove">${icon("trash")}Remove</button></div>
+    <section class="card"><h2>Remove from Adit</h2><div class="body">
+      <div class="setting"><div><b>Take it off the list</b><small>Your files and backups are not deleted.</small></div><button class="btn sm" data-act="remove">Remove</button></div>
     </div></section>
   </div>`);
   root.appendChild(page);
@@ -44,16 +44,11 @@ export function commandOptions(root, id) {
 
   actions(page, {
     ...bannerActions,
-    pickPlayit: async () => {
-      const path = await dialog.open({ title: "Choose the playit program", filters: [{ name: "Programs", extensions: ["exe"] }] });
-      // choosing one means wanting it run
-      if (path) await attempt(() => invoke("update_server", { id, patch: { playitPath: path, runPlayit: true } }), "Saved");
-    },
+    pickPlayit: () => pickPlayit(id),
     open: () => attempt(() => invoke("reveal", { id, what: "server", path: "" })),
-    remove: async () => {
+    remove: () => {
       if (server(id).status !== "stopped") return toast("Stop the server first", true);
-      if (!(await confirm("Remove server", `Take ${server(id).name} out of Adit? Its files stay.`, "Remove", true))) return;
-      if (await attempt(() => invoke("delete_server", { id, deleteFiles: false }), "Server removed")) location.hash = "#/";
+      return removeServer(id);
     },
   });
   return { state: playit };

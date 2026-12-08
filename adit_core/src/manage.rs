@@ -1059,8 +1059,8 @@ pub fn delete(core: &Arc<Core>, id: &str, delete_files: bool) -> R<()> {
     if core.live(id, |l| l.status != Status::Stopped) {
         return Err("Stop the server first".into());
     }
-    // a command server's folder belongs to the person, so it always stays
-    if delete_files && !server.external() {
+    // Adit does not manage a custom server, so removing one never touches its files
+    if delete_files && !server.unmanaged() {
         // everything goes to the Recycle Bin so a mistake can be undone
         if server.dir.exists() {
             trash::delete(&server.dir).ctx("Could not move the folder to the Recycle Bin")?;
@@ -1430,6 +1430,31 @@ mod tests {
         )
         .await;
         assert!(props.is_ok(), "{props:?}");
+    }
+
+    #[test]
+    fn removing_a_custom_server_never_deletes_its_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("keep.txt"), "x").unwrap();
+        let core = Arc::new(Core::new(
+            tmp.path().join("data"),
+            crate::config::Store::default(),
+        ));
+        let id = add_command(
+            &core,
+            CommandServer {
+                name: "Mine".into(),
+                command: "run.bat".into(),
+                folder: tmp.path().display().to_string(),
+                stop_command: String::new(),
+            },
+        )
+        .unwrap();
+        // as an imported folder marked Custom, which has no command
+        core.edit_server(&id, |s| s.command.clear()).unwrap();
+        delete(&core, &id, true).unwrap();
+        assert!(core.server(&id).is_err());
+        assert!(tmp.path().join("keep.txt").is_file());
     }
 
     #[tokio::test]

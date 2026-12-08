@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, copy, duration, gb, when, dialog, bytes, STATUS, powerButtons, powerActions, banners, bannerActions, software } from "../core.js";
+import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, copy, duration, gb, when, bytes, STATUS, powerButtons, powerActions, banners, bannerActions, software, pickPlayit } from "../core.js";
 import { consoleView } from "../console.js";
 import { chartView } from "../chart.js";
 import { unavailable } from "../na.js";
@@ -184,10 +184,7 @@ export function overview(root, id) {
       update();
     },
     copy: (t) => copy(t.dataset.text),
-    pickPlayit: async () => {
-      const path = await dialog.open({ title: "Choose the playit program", filters: [{ name: "Programs", extensions: ["exe"] }] });
-      if (path) await attempt(() => invoke("update_server", { id, patch: { playitPath: path, runPlayit: true } }), "Saved");
-    },
+    pickPlayit: () => pickPlayit(id),
     moreAddress: () => {
       showMore = !showMore;
       localStorage.setItem("adit.overview.more", showMore ? "1" : "0");

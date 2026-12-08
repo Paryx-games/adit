@@ -774,9 +774,18 @@ export async function duplicateServer(id) {
 }
 
 /** Asks for the server's name, then removes it. `before` runs once it is certain. */
+/** Picks the playit program to run with a custom server. Choosing one means wanting it run. */
+export async function pickPlayit(id) {
+  const path = await dialog.open({ title: "Choose the playit program", filters: [{ name: "Programs", extensions: ["exe"] }] });
+  if (path) await attempt(() => invoke("update_server", { id, patch: { playitPath: path, runPlayit: true } }), "Saved");
+}
+
 export async function removeServer(id, before) {
   const s = server(id);
-  const choice = await modal({
+  // nothing of a custom server's is ever deleted, so there is nothing to choose or to type
+  const choice = s.unmanaged
+    ? (await confirm("Remove from Adit", `Take ${s.name} out of Adit? Your files and backups are not deleted.`, "Remove")) && { deleteFiles: false }
+    : await modal({
     title: `Remove ${s.name}`,
     body: html`<p>Type the server name to confirm.</p><input class="input" name="n" autocomplete="off" aria-label="Server name">
       <label class="check" style="margin-top:12px"><input type="checkbox" name="files" ${s.imported && !s.origin ? "" : "checked"}><span><b>Also delete files and backups</b><small>${s.origin ? "Adit's copy goes to the Recycle Bin. The original folder stays." : "They are moved to the Recycle Bin."}</small></span></label>`,
