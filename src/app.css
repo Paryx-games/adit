@@ -282,7 +282,7 @@ fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 fieldset.field > legend { font-weight: 600; color: var(--contrast); font-size: 13px; padding: 0; margin-bottom: 6px; }
 
 /* ---------- background service, recovery, network, updates ---------- */
-.svc-banner { display: flex; align-items: center; gap: 10px; margin: 12px 24px 0; padding: 10px 14px; border-radius: var(--r); border: 1px solid var(--orange); background: color-mix(in srgb, var(--orange) 12%, var(--s3)); color: var(--contrast); }
+.svc-banner { display: flex; align-items: center; gap: 10px; margin: 12px 24px; padding: 10px 14px; border-radius: var(--r); border: 1px solid var(--orange); background: color-mix(in srgb, var(--orange) 12%, var(--s3)); color: var(--contrast); }
 .svc-banner[hidden] { display: none; }
 .svc-banner .i { color: var(--orange); }
 .svc-banner .btn { margin-left: auto; }
