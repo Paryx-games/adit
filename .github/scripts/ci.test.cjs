@@ -18,7 +18,7 @@ test('select only the affected frontend, Rust package, or application build', ()
     { paths: ['.github/workflows/ci.yml', '.github/workflows/release.yml', '.github/dependabot.yml', '.github/scripts/ci-plan.cjs'], expected: docs },
     { paths: ['scripts/package-release.ps1', 'scripts/version.cjs', 'LICENSE', '.gitignore'], expected: docs },
     { paths: ['src/js/app.js'], expected: frontend },
-    { paths: ['src/styles.css', 'src/index.html', 'src/fonts/inter-latin-wght-normal.woff2'], expected: frontend },
+    { paths: ['src/styles.css', 'src/index.html', 'src/fonts/jetbrains-mono-latin-wght-normal.woff2'], expected: frontend },
     { paths: ['adit_core/src/recovery.rs'], expected: core },
     { paths: ['adit_core/tests/service.rs'], expected: core },
     { paths: ['src-tauri/src/link.rs'], expected: app },
