@@ -40,6 +40,7 @@
   <ol>
     <li><a href="#about-the-project">About The Project</a></li>
     <li><a href="#features">Features</a></li>
+    <li><a href="#screenshots">Screenshots</a></li>
     <li>
       <a href="#download">Download</a>
       <ul>
@@ -91,6 +92,7 @@ A Windows panel for running Minecraft servers on your own PC. Create Paper, Vani
 - **Bedrock players** - Let them join Paper, Purpur, Fabric and NeoForge servers with one switch
 - **Players and worlds** - Whitelist, operators and bans (also while offline); create, switch, duplicate and reset worlds
 - **Files and backups** - Browse and edit server files, manual and scheduled zip backups, and restore with an automatic safety copy
+- **Software updates** - Adit says when your server software has a newer build, and updates it after a backup
 - **Crash recovery and schedules** - Restart after a crash with limits and backoff, and schedule restarts, starts, stops, backups and console commands with chat warnings
 - **Public access** - A per-server guide for port forwarding, UPnP, a connection check, [playit.gg](https://playit.gg) set up inside Adit, and your own domain through an SRV record, with a notice when a tunnel address changes
 - **Interface and service** - A tray icon and a background service keep servers, schedules and backups running with no window open, with alerts when something fails
@@ -99,6 +101,16 @@ A Windows panel for running Minecraft servers on your own PC. Create Paper, Vani
 
 > [!IMPORTANT]
 > Live monitoring uses RCON, which Minecraft listens for on all interfaces. Adit sets a random 32 character password, but never forward the RCON port (25575 and up) on your router.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Screenshots
+
+![Your servers, with status and quick start](docs/screenshots/home.png)
+
+![A server's Overview with live stats, console and addresses](docs/screenshots/overview.png)
+
+![Creating a server from a preset](docs/screenshots/new-server.png)
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
