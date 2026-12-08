@@ -88,7 +88,7 @@ pub async fn file(
                 Hasher::Sha1(h) => h.update(&chunk),
                 Hasher::Sha256(h) => h.update(&chunk),
                 Hasher::Sha512(h) => h.update(&chunk),
-                Hasher::Md5(h) => md5::Digest::update(h, &chunk),
+                Hasher::Md5(h) => h.update(&chunk),
             }
             out.write_all(&chunk).await.ctx("Could not write file")?;
             done += chunk.len() as u64;
@@ -101,7 +101,7 @@ pub async fn file(
             Hasher::Sha1(h) => hex(&h.finalize()),
             Hasher::Sha256(h) => hex(&h.finalize()),
             Hasher::Sha512(h) => hex(&h.finalize()),
-            Hasher::Md5(h) => hex(&md5::Digest::finalize(h)),
+            Hasher::Md5(h) => hex(&h.finalize()),
         };
         if !got.eq_ignore_ascii_case(&want) {
             return Err("Checksum mismatch, the download is corrupt".into());
