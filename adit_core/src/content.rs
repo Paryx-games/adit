@@ -104,6 +104,9 @@ pub struct Item {
     /// Modrinth's `server_side`: required, optional, unsupported (client only) or unknown.
     #[serde(skip)]
     pub server_side: String,
+    /// Modrinth's `client_side`, the same values for a player's game.
+    #[serde(skip)]
+    pub client_side: String,
 }
 
 #[derive(Serialize)]
@@ -159,7 +162,7 @@ pub struct Plan {
 }
 
 /// The project ids a version lists under one kind of dependency.
-fn related(version: &Value, kind: &str) -> Vec<String> {
+pub fn related(version: &Value, kind: &str) -> Vec<String> {
     version["dependencies"]
         .as_array()
         .into_iter()
@@ -371,6 +374,7 @@ async fn describe(
             item.slug = s(&p["slug"]);
             item.icon = s(&p["icon_url"]);
             item.server_side = s(&p["server_side"]);
+            item.client_side = s(&p["client_side"]);
             item.url = project_page(p);
         }
         if let Some(u) = updates.get(hash.as_str()) {
@@ -427,7 +431,19 @@ pub async fn list(core: &Core, id: &str, check_updates: bool) -> R<Listing> {
     })
 }
 
-async fn projects(core: &Core, ids: &[String]) -> R<Vec<Value>> {
+pub async fn versions(core: &Core, ids: &[String]) -> R<Vec<Value>> {
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    download::json(
+        core.http
+            .get(format!("{API}/versions"))
+            .query(&[("ids", ids_query(ids))]),
+    )
+    .await
+}
+
+pub async fn projects(core: &Core, ids: &[String]) -> R<Vec<Value>> {
     if ids.is_empty() {
         return Ok(vec![]);
     }
@@ -670,7 +686,7 @@ fn check_id(id: &str) -> R<()> {
 }
 
 /// The newest release for this server, falling back to a beta when there is no release.
-async fn best_version(core: &Core, server: &Server, slot: Slot, project: &str) -> R<Value> {
+pub async fn best_version(core: &Core, server: &Server, slot: Slot, project: &str) -> R<Value> {
     check_id(project)?;
     let mut query = vec![(
         "loaders",

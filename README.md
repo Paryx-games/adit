@@ -88,7 +88,8 @@ A Windows panel for running Minecraft servers on your own PC. Create Paper, Vani
 - **Quick setup** - Create a server from a preset or a Modrinth modpack, or import an existing folder. Java is detected, and a Temurin runtime is downloaded when none fits
 - **Your own servers** - Run a server from your own script or command, with the console, files, backups and public access. Custom servers are only run: Adit does not manage them, and changes their files only when you do, in Files or by restoring a backup
 - **Live overview** - Players, TPS, memory, CPU, a performance chart and the console in one place
-- **Content** - Install, update, disable and remove plugins, mods and datapacks from Modrinth or CurseForge, or upload a folder, with dependencies shown before installing
+- **Mods and plugins** - Install, update, disable and remove plugins, mods and datapacks from Modrinth or CurseForge, or upload a folder, with dependencies shown before installing
+- **Sharing mods** - Export the mods players need as a `.mrpack` or `.zip`, dependencies included
 - **Bedrock players** - Let them join Paper, Purpur, Fabric and NeoForge servers with one switch
 - **Players and worlds** - Whitelist, operators and bans (also while offline); create, switch, duplicate and reset worlds
 - **Files and backups** - Browse and edit server files, manual and scheduled zip backups, and restore with an automatic safety copy
@@ -157,7 +158,7 @@ Report suspicious behaviour or security concerns through [SECURITY.md](SECURITY.
 
 1. **Create or import** - Open **New server** to create one from a preset, or **Import existing** (also the upload button on Your servers) to bring in a folder. Adit copies it, so the original stays as it is.
 2. **Start and watch** - Use **Start** on Home or the Overview tab. The console, players and performance update live.
-3. **Add content** - In **Content**, browse Modrinth or CurseForge, or add files and folders you already have.
+3. **Add content** - In **Mods**, **Plugins** or **Content**, browse Modrinth or CurseForge, or add files and folders you already have.
 4. **Protect it** - Turn on crash recovery, schedules and scheduled backups in the server's **Options**.
 5. **Let friends join** - Open the server's **Public access** tab. A short setup guide picks port forwarding or playit.gg for you, and "Skip to settings" goes straight to the options.
 6. **Settings** - Pages for themes, default memory, Java runtimes, the background service, log limits and updates.
@@ -169,7 +170,7 @@ Report suspicious behaviour or security concerns through [SECURITY.md](SECURITY.
 | Overview | Live players, TPS, memory, CPU, console, chart, addresses, backups |
 | Console | Full log, filtering, command history, Tab completion |
 | Players | Online players, whitelist, operators and bans |
-| Content | Plugins, mods and datapacks |
+| Mods, Plugins or Content | Plugins, mods and datapacks |
 | Worlds | Create, switch, duplicate, reset and delete worlds |
 | Files | Browse, edit, add, rename and delete files |
 | Backups | Manual and scheduled zip backups and restore |

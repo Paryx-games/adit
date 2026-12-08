@@ -1,6 +1,6 @@
 // Window shell, routing and event wiring.
 
-import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer, offerUpdate, confirm, software, openUrl } from "./core.js";
+import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer, offerUpdate, confirm, software, openUrl, contentName } from "./core.js";
 import { THEMES, applyTheme, setTheme, onTheme } from "./theme.js";
 import { tooltips } from "./tooltips.js";
 import { watchControls } from "./ui.js";
@@ -28,7 +28,9 @@ const PAGES = { overview, console: consolePage, players: playersPage, content: c
 const TABS = SERVER_TABS.map((t) => [...t, PAGES[t[0]]]);
 
 /** A command server has only the tabs that work without knowing what it runs. */
-const tabsFor = (s) => (s?.unmanaged ? TABS.filter((t) => ["overview", "console", "files", "backups", "access", "options"].includes(t[0])) : TABS);
+const tabsFor = (s) => (s?.unmanaged
+  ? TABS.filter((t) => ["overview", "console", "files", "backups", "access", "options"].includes(t[0]))
+  : TABS.map((t) => (t[0] === "content" ? [t[0], contentName(s), t[2], t[3]] : t)));
 
 /* ---------- routing ---------- */
 
@@ -114,7 +116,7 @@ function mount(next) {
   }
   // a page change has to be noticed without sight: say it, retitle the window and move focus to it
   const s = route.name === "server" ? server(route.id) : null;
-  const where = s ? `${s.name}, ${TABS.find((t) => t[0] === route.tab)[1]}` : LABELS[route.name];
+  const where = s ? `${s.name}, ${tabsFor(s).find((t) => t[0] === route.tab)[1]}` : LABELS[route.name];
   document.title = `${where} - Adit`;
   if (firstMount) firstMount = false;
   else {
@@ -139,7 +141,7 @@ function shell() {
   if (s) {
     set("sideHead", html`<canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas><div><b>${s.name}</b><small>${software(s, `${s.kindLabel} ${s.mcVersion}`)}</small></div>`);
     set("sideNav", html`${tabsFor(s).map(([k, label, ic]) => html`<a class="item ${route.tab === k ? "on" : ""} ${k === "access" && s.public?.stale ? "alert" : ""}" data-mk="${k}" href="#/server/${s.id}/${k}" data-tip="${label}" data-when="side" data-pos="right" ${route.tab === k ? html`aria-current="page"` : ""}>${icon(ic)}<span class="lbl">${label}</span>${k === "access" && s.public?.stale ? html`<span class="sr-only"> (the address changed)</span>` : ""}</a>`)}`);
-    const tab = TABS.find((t) => t[0] === route.tab)[1];
+    const tab = tabsFor(s).find((t) => t[0] === route.tab)[1];
     set("crumb", html`<a href="#/">Servers</a>${icon("chev-r")}<a href="#/server/${s.id}/overview">${s.name}</a>${route.tab !== "overview" ? html`${icon("chev-r")}${route.player ? html`<a href="#/server/${s.id}/players">${tab}</a>${icon("chev-r")}${route.player}` : tab}` : ""}`);
   } else {
     set("crumb", html`${LABELS[route?.name] || ""}`);

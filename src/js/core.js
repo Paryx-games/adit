@@ -33,6 +33,9 @@ export const appWindow = () => tauri.window.getCurrentWindow();
 
 export const EULA_URL = "https://aka.ms/MinecraftEULA";
 
+/** What a server's add-on page is called: by what it takes, or "Content" for the rest. */
+export const contentName = (s) => ({ paper: "Plugins", purpur: "Plugins", fabric: "Mods", quilt: "Mods", forge: "Mods", neoforge: "Mods" })[s?.kind] || "Content";
+
 export const SERVER_TABS = [
   ["overview", "Overview", "grid"],
   ["console", "Console", "term"],

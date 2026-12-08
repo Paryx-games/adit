@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, server, invoke, attempt, confirm, ask, popup, dialog, bytes, when, toast, copy } from "../core.js";
+import { html, icon, el, render, actions, server, invoke, attempt, confirm, ask, popup, dialog, bytes, when, toast, copy, contentName } from "../core.js";
 import { enterBlocks, pulse } from "../motion.js";
 import { loadMonaco, languageOf } from "../monaco.js";
 
@@ -6,8 +6,8 @@ const join = (dir, name) => (dir ? `${dir}/${name}` : name);
 
 // folders that have a page of their own for adding things
 const HINTS = {
-  mods: ["Add mods from the Content page", "Search Modrinth and CurseForge there, and Adit puts the files in this folder for you."],
-  plugins: ["Add plugins from the Content page", "Search Modrinth and CurseForge there, and Adit puts the files in this folder for you."],
+  mods: ["Add mods from the Mods page", "Search Modrinth and CurseForge there, and Adit puts the files in this folder for you."],
+  plugins: ["Add plugins from the Plugins page", "Search Modrinth and CurseForge there, and Adit puts the files in this folder for you."],
 };
 const dismissed = () => new Set(JSON.parse(localStorage.getItem("adit.files.hints") || "[]"));
 
@@ -51,10 +51,10 @@ export function filesPage(root, id) {
 
   function hint() {
     const box = q(".fv-hint");
-    const info = !dir.includes("/") && HINTS[dir.toLowerCase()];
+    const info = !server(id)?.unmanaged && !dir.includes("/") && HINTS[dir.toLowerCase()];
     if (!info || dismissed().has(dir.toLowerCase())) return render(box, html``);
     render(box, html`<div class="banner progress" role="note">${icon("box")}<div class="grow"><b>${info[0]}</b>${info[1]}</div>
-      <a class="btn sm go" href="#/server/${id}/content">Open Content</a><button class="btn sm icon" data-act="hideHint" aria-label="Dismiss" data-tip="Dismiss">${icon("x")}</button></div>`);
+      <a class="btn sm go" href="#/server/${id}/content">Open ${contentName(server(id))}</a><button class="btn sm icon" data-act="hideHint" aria-label="Dismiss" data-tip="Dismiss">${icon("x")}</button></div>`);
   }
 
   function draw() {

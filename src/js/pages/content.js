@@ -1,4 +1,5 @@
-import { html, icon, el, render, actions, server, invoke, attempt, confirm, modal, dialog, openUrl, bytes, toast, banners, bannerActions } from "../core.js";
+import { html, icon, el, render, actions, server, invoke, attempt, confirm, modal, dialog, openUrl, bytes, toast, banners, bannerActions, contentName } from "../core.js";
+import { exportMods } from "../clientpack.js";
 import { enterBlocks, pulse } from "../motion.js";
 import { importFolder } from "../folder.js";
 
@@ -21,7 +22,8 @@ export function contentPage(root, id) {
 
   const page = el(html`<div style="display:contents">
     <div class="ct-banners" style="display:contents"></div>
-    <div class="head"><div class="grow"><h1 class="title">Content</h1><p class="ct-sub"></p></div>
+    <div class="head"><div class="grow"><h1 class="title">${contentName(server(id))}</h1><p class="ct-sub"></p></div>
+      ${contentName(server(id)) === "Mods" ? html`<button class="btn sm" data-act="export">${icon("download")}Export client mods</button>` : ""}
       <button class="btn sm" data-act="add">${icon("upload")}Add file</button>
       <button class="btn sm" data-act="upload">${icon("folder")}Upload folder</button>
       <button class="btn sm" data-act="folder">${icon("external")}Open folder</button></div>
@@ -269,6 +271,7 @@ export function contentPage(root, id) {
       }
       load();
     },
+    export: (t) => exportMods(id, t),
     more: () => search(true),
     page: (t) => openUrl(t.dataset.url),
     source: (t) => {

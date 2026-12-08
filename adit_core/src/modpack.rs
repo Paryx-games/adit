@@ -113,7 +113,13 @@ pub fn loader(dir: &Path) -> Option<String> {
         .then_some(loader)
 }
 
-fn allowed(url: &str) -> bool {
+/// The software a pack file on disk is for.
+#[cfg(test)]
+pub fn describe(path: &Path) -> R<(Kind, String, Option<String>)> {
+    software(&read(path)?)
+}
+
+pub fn allowed(url: &str) -> bool {
     url.strip_prefix("https://")
         .and_then(|rest| rest.split('/').next())
         .is_some_and(|host| HOSTS.contains(&host))

@@ -5,9 +5,9 @@ use crate::core::{Core, Line, Sample};
 use crate::diagnose::Fix;
 use crate::util::{Ctx, R};
 use crate::{
-    assets, autostart, backups, bedrock, content, curseforge, discover, files, icons, inspect,
-    java, manage, modpack, net, players, playit, props, providers, runtime, skins, srv, sync,
-    update, worlds,
+    assets, autostart, backups, bedrock, clientpack, content, curseforge, discover, files, icons,
+    inspect, java, manage, modpack, net, players, playit, props, providers, runtime, skins, srv,
+    sync, update, worlds,
 };
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
@@ -420,6 +420,14 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
         )
         .await),
         "content_list" => out(content::list(core, &id()?, a.get("check_updates")?).await),
+        "client_pack_plan" => out(clientpack::plan(core, &id()?).await),
+        "client_pack_export" => out(clientpack::export(
+            core,
+            &id()?,
+            &a.get::<String>("format")?,
+            &a.get::<String>("path")?,
+        )
+        .await),
         "content_search" => out(content::search(
             core,
             &id()?,

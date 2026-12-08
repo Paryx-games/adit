@@ -17,6 +17,7 @@ mod assets;
 mod awake;
 mod backups;
 mod bedrock;
+mod clientpack;
 mod content;
 mod core;
 mod curseforge;

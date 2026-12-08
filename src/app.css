@@ -259,6 +259,8 @@ button.slot:active { scale: 0.97; }
 .itemtext { font-size: 9px; line-height: 1.15; text-align: center; padding: 2px; color: var(--text); overflow: hidden; max-height: 100%; pointer-events: none; }
 .slot .qty { position: absolute; right: 3px; bottom: 0; font: 700 12px var(--mono); color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; pointer-events: none; }
 .modal.wide { width: min(620px, 100%); }
+.cp-list { max-height: min(45vh, 380px); overflow: auto; margin: 0; padding: 0; }
+.modal .mbody .cp-note { margin-top: 10px; }
 .pk-grid { display: flex; flex-wrap: wrap; gap: 4px; height: 260px; overflow: hidden auto; position: relative; contain: paint; align-content: flex-start; }
 .pk-grid .nothing { width: 100%; }
 
