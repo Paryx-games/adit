@@ -24,7 +24,7 @@ export function commandOptions(root, id) {
   let drawn = "";
   function playit() {
     const s = server(id);
-    const next = String(html`<div><b>Run playit with the server</b><small class="selectable">${s.playitExe ? `Opens ${s.playitExe}, and closes it when the server stops.` : "No playit program was found in its folder."}</small></div>
+    const next = String(html`<div><b>Run playit with the server</b><small class="selectable">${s.playitExe ? `Runs ${s.playitExe} while the server runs. Its output is under the terminal button at the top.` : "No playit program was found in its folder."}</small></div>
       <div class="row"><button class="btn sm" data-act="pickPlayit">${icon("file")}${s.playitExe ? "Change" : "Choose playit"}</button>
       ${s.playitExe ? html`<label class="switch"><input type="checkbox" name="runPlayit" aria-label="Run playit with the server" ${s.runPlayit ? "checked" : ""}><i></i></label>` : ""}</div>`);
     if (next !== drawn) render(page.querySelector(".cmd-playit"), (drawn = next));

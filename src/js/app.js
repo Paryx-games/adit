@@ -1,6 +1,6 @@
 // Window shell, routing and event wiring.
 
-import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer, offerUpdate, confirm, software } from "./core.js";
+import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer, offerUpdate, confirm, software, openUrl } from "./core.js";
 import { THEMES, applyTheme, setTheme, onTheme } from "./theme.js";
 import { tooltips } from "./tooltips.js";
 import { watchControls } from "./ui.js";
@@ -28,7 +28,7 @@ const PAGES = { overview, console: consolePage, players: playersPage, content: c
 const TABS = SERVER_TABS.map((t) => [...t, PAGES[t[0]]]);
 
 /** A command server has only the tabs that work without knowing what it runs. */
-const tabsFor = (s) => (s?.command ? TABS.filter((t) => ["overview", "console", "files", "access", "options"].includes(t[0])) : TABS);
+const tabsFor = (s) => (s?.unmanaged ? TABS.filter((t) => ["overview", "console", "files", "backups", "access", "options"].includes(t[0])) : TABS);
 
 /* ---------- routing ---------- */
 
@@ -163,7 +163,7 @@ function serverMenu(id, at) {
     ...(controls.length ? [{ sep: true }] : []),
     ...tabs.map(([k, label, ic]) => item(ic, label, open(k))),
     { sep: true },
-    ...(s.command ? [] : [item("archive", "Back up now", () => attempt(() => invoke("backup_create", { id, name: "Manual backup", scope: "full" }), "Backup created"))]),
+    item("archive", "Back up now", () => attempt(() => invoke("backup_create", { id, name: "Manual backup", scope: "full" }), "Backup created")),
     item("copy", "Copy address", () => copy(shareAddress(s))),
     item("folder", "Open folder", () => attempt(() => invoke("reveal", { id, what: "server", path: "" }))),
     item(s.autoStart ? "check" : "play", s.autoStart ? "Starts with Adit" : "Start with Adit", () => save({ autoStart: !s.autoStart }, s.autoStart ? "No longer starts with Adit" : "Starts with Adit")),
@@ -215,7 +215,50 @@ function chrome() {
   document.addEventListener("click", (e) => { if (!menu.contains(e.target) && !button.contains(e.target)) closeTheme(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeTheme(); });
   applyTheme();
+  shellPanel();
   search();
+}
+
+/** What Adit is running besides the servers themselves, which have consoles of their own. */
+function shellPanel() {
+  const menu = $("shellMenu"), button = $("shellBtn");
+  let timer = 0, drawn = "";
+  const link = (lines) => /https:\/\/playit\.gg\/[A-Za-z0-9/_-]+/.exec([...lines].reverse().find((l) => l.includes("https://playit.gg/")) || "")?.[0];
+  async function draw() {
+    let body;
+    try {
+      const shells = await invoke("shells");
+      body = shells.length
+        ? html`${shells.map((s, i) => html`<section data-mk="${i}-${s.name}"><div class="sh-head"><b>${s.name}</b><small>${s.detail}</small>${link(s.lines) ? html`<button type="button" class="btn sm" data-url="${link(s.lines)}">${icon("external")}Open link</button>` : ""}</div><pre class="mono selectable">${s.lines.join("\n") || "No output yet."}</pre></section>`)}`
+        : html`<p class="muted">Nothing is running.</p>`;
+    } catch (e) {
+      body = html`<p class="muted">${String(e)}</p>`;
+    }
+    const next = String(body);
+    if (!menu.classList.contains("open") || next === drawn) return;
+    // follow new output, unless someone has scrolled up to read
+    const was = [...menu.querySelectorAll("pre")].map((p) => (p.scrollHeight - p.scrollTop - p.clientHeight < 8 ? -1 : p.scrollTop));
+    render(menu, (drawn = next));
+    menu.querySelectorAll("pre").forEach((p, i) => { p.scrollTop = was[i] >= 0 ? was[i] : p.scrollHeight; });
+  }
+  const close = () => {
+    clearInterval(timer);
+    menu.classList.remove("open");
+    button.setAttribute("aria-expanded", false);
+  };
+  button.onclick = () => {
+    if (menu.classList.contains("open")) return close();
+    menu.classList.add("open");
+    button.setAttribute("aria-expanded", true);
+    draw();
+    timer = setInterval(draw, 1500);
+  };
+  menu.onclick = (e) => {
+    const b = e.target.closest("[data-url]");
+    if (b) openUrl(b.dataset.url);
+  };
+  document.addEventListener("click", (e) => { if (!menu.contains(e.target) && !button.contains(e.target)) close(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
 }
 
 function search() {

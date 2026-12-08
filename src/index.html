@@ -339,6 +339,9 @@
           <svg class="i"><use href="#search" /></svg><input id="serverSearch" placeholder="Search servers" autocomplete="off" spellcheck="false" /><kbd>Ctrl K</kbd>
         </label>
         <div class="menu" id="searchMenu"></div>
+        <button class="iconbtn" id="shellBtn" aria-label="Running programs" aria-haspopup="true" aria-expanded="false" data-tip="Running programs">
+          <svg class="i"><use href="#term" /></svg>
+        </button>
         <button class="iconbtn" id="themeBtn" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" data-tip="Change theme">
           <svg class="i"><use href="#palette" /></svg>
         </button>
@@ -349,6 +352,7 @@
         </div>
       </div>
       <div class="menu" id="themeMenu" role="menu"></div>
+      <div class="menu" id="shellMenu" role="dialog" aria-label="Running programs"></div>
     </header>
     <main id="main" tabindex="-1">
       <div class="svc-banner" id="svcBanner" role="alert" hidden></div>

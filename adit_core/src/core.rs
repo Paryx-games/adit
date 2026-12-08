@@ -87,6 +87,8 @@ pub struct Live {
     pub no_tick_query: bool,
     /// Dropping this ends the playit that was started with the server.
     pub companion: Option<oneshot::Sender<()>>,
+    /// What that playit has printed, newest last.
+    pub companion_log: VecDeque<String>,
     pub stop_requested: bool,
     pub crashes: Vec<i64>,
     pub task: Option<Task>,
@@ -107,6 +109,8 @@ pub struct View {
     #[serde(flatten)]
     pub server: Server,
     pub kind_label: &'static str,
+    /// Only run by Adit, so the interface leaves out what it would manage.
+    pub unmanaged: bool,
     pub status: Status,
     pub port: u16,
     pub max_players: u32,
@@ -307,6 +311,7 @@ impl Core {
         };
         let id = server.id.clone();
         self.live(&id, |l| View {
+            unmanaged: server.unmanaged(),
             tps_note: timing_note(&server, l.no_tick_query, true),
             mspt_note: timing_note(&server, l.no_tick_query, false),
             server,

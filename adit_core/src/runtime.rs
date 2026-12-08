@@ -372,12 +372,7 @@ async fn launch(core: &Arc<Core>, server: &Server, run: u64, busy: &mut Busy) ->
             }
         });
         core.changed();
-        // their own playit replaces Adit's, as two of them would knock each other off
-        if server.run_playit {
-            start_own_playit(core, server);
-        } else {
-            crate::playit::start_for_server(core);
-        }
+        start_playit(core, server);
         return Ok(());
     }
     if !server.jar.starts_with('@') && !server.dir.join(&server.jar).is_file() {
@@ -386,7 +381,10 @@ async fn launch(core: &Arc<Core>, server: &Server, run: u64, busy: &mut Busy) ->
     if !props::eula_accepted(&server.dir) {
         return Err("The Minecraft EULA has not been accepted for this server".into());
     }
-    crate::motd::apply(core, &server.id);
+    let managed = !server.unmanaged();
+    if managed {
+        crate::motd::apply(core, &server.id);
+    }
     let port = props::port(&server.dir);
     if !port_free(port) {
         return Err(format!(
@@ -394,13 +392,15 @@ async fn launch(core: &Arc<Core>, server: &Server, run: u64, busy: &mut Busy) ->
         ));
     }
     let cap = u64::from(core.settings().server_log_mb) << 20;
-    logs::prune_server_logs(&server.dir, cap);
+    if managed {
+        logs::prune_server_logs(&server.dir, cap);
+    }
     let java = resolve_java(core, server, busy).await?;
-    if server.monitoring {
+    if managed && server.monitoring {
         prepare_rcon(core, server)?;
     }
 
-    crate::playit::start_for_server(core);
+    start_playit(core, server);
     let args = launch_args(server);
     core.log(
         id,
@@ -422,8 +422,17 @@ async fn launch(core: &Arc<Core>, server: &Server, run: u64, busy: &mut Busy) ->
     supervise(core, id, run, cmd, "Could not start Java")
 }
 
-/// Runs the playit kept with a command server, in a window of its own so its links can be read. It
-/// ends with the server, and one already running from the same file is left alone.
+/// Their own playit replaces Adit's, as two of them would knock each other off.
+fn start_playit(core: &Arc<Core>, server: &Server) {
+    if server.unmanaged() && server.run_playit {
+        start_own_playit(core, server);
+    } else {
+        crate::playit::start_for_server(core);
+    }
+}
+
+/// Runs the playit chosen for a custom server and keeps what it prints. It ends with the server, and
+/// one already running from the same file is left alone.
 fn start_own_playit(core: &Arc<Core>, server: &Server) {
     let id = server.id.clone();
     let Some(exe) = server.playit_exe() else {
@@ -438,35 +447,110 @@ fn start_own_playit(core: &Arc<Core>, server: &Server) {
     if sys.processes().values().any(|p| p.exe() == Some(&exe)) {
         return core.log(&id, "you", "Playit is already running");
     }
-    let mut cmd = line_command(&format!("start \"Playit\" /wait \"{}\"", exe.display()));
+    let mut child = match spawn_playit(core, &exe, true) {
+        Ok(c) => c,
+        Err(e) => return core.log(&id, "warn", format!("Could not start playit: {e}")),
+    };
+    let (tx, mut rx) = tokio::sync::oneshot::channel::<()>();
+    core.live(&id, |l| {
+        l.companion = Some(tx);
+        l.companion_log.clear();
+    });
+    core.log(&id, "you", "Started playit");
+    let core = core.clone();
+    tokio::spawn(async move {
+        let mut plain = true;
+        loop {
+            let readers = read_playit(&core, &id, &mut child);
+            let status = tokio::select! {
+                status = child.wait() => status.ok(),
+                _ = &mut rx => {
+                    if let Some(pid) = child.id() {
+                        kill_tree(pid);
+                    }
+                    let _ = child.kill().await;
+                    return;
+                }
+            };
+            for r in readers {
+                let _ = timeout(Duration::from_secs(1), r).await;
+            }
+            // an older playit does not know the flag, so it is run once more without it
+            let refused = core.live(&id, |l| {
+                l.companion_log
+                    .iter()
+                    .any(|l| l.contains("--stdout") && l.starts_with("error:"))
+            });
+            if plain && refused {
+                plain = false;
+                core.live(&id, |l| l.companion_log.clear());
+                if let Ok(next) = spawn_playit(&core, &exe, false) {
+                    child = next;
+                    continue;
+                }
+            }
+            if !status.is_some_and(|s| s.success()) {
+                core.log(&id, "warn", "Playit stopped on its own");
+            }
+            return;
+        }
+    });
+}
+
+fn spawn_playit(
+    core: &Core,
+    exe: &std::path::Path,
+    stdout_flag: bool,
+) -> std::io::Result<tokio::process::Child> {
+    let mut cmd = tokio::process::Command::new(exe);
+    if stdout_flag {
+        // plain lines instead of its full screen view
+        cmd.arg("--stdout");
+    }
     if let Some(dir) = exe.parent() {
         cmd.current_dir(dir);
     }
     cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(e) => return core.log(&id, "warn", format!("Could not start playit: {e}")),
-    };
+    let child = cmd.spawn()?;
     core.job.adopt(&child);
-    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
-    core.live(&id, |l| l.companion = Some(tx));
-    core.log(&id, "you", "Started playit in its own window");
-    tokio::spawn(async move {
-        tokio::select! {
-            _ = child.wait() => {}
-            _ = rx => {
-                if let Some(pid) = child.id() {
-                    kill_tree(pid);
+    Ok(child)
+}
+
+fn read_playit(
+    core: &Arc<Core>,
+    id: &str,
+    child: &mut tokio::process::Child,
+) -> Vec<tokio::task::JoinHandle<()>> {
+    let mut pipes: Vec<Box<dyn tokio::io::AsyncRead + Unpin + Send>> = Vec::new();
+    if let Some(out) = child.stdout.take() {
+        pipes.push(Box::new(out));
+    }
+    if let Some(err) = child.stderr.take() {
+        pipes.push(Box::new(err));
+    }
+    pipes
+        .into_iter()
+        .map(|pipe| {
+            let (core, id) = (core.clone(), id.to_string());
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(pipe).split(b'\n');
+                while let Ok(Some(bytes)) = lines.next_segment().await {
+                    let line = crate::playit::plain_line(&String::from_utf8_lossy(&bytes));
+                    if line.is_empty() {
+                        continue;
+                    }
+                    core.live(&id, |l| {
+                        crate::playit::keep_line(&mut l.companion_log, line);
+                    });
                 }
-                let _ = child.kill().await;
-            }
-        }
-    });
+            })
+        })
+        .collect()
 }
 
 /// The process for a command server: a `.ps1` or `.sh` file goes to its shell, anything else is
@@ -886,7 +970,10 @@ fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
                     let (core, id) = (core.clone(), id.to_string());
                     tokio::spawn(async move { net::open_for(&core, &id).await });
                 }
-                if core.server(id).is_ok_and(|s| s.monitoring) {
+                if core
+                    .server(id)
+                    .is_ok_and(|s| s.monitoring && !s.unmanaged())
+                {
                     tokio::spawn(monitor(core.clone(), id.to_string(), run));
                 }
             }
@@ -943,6 +1030,9 @@ fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
 
 pub async fn rcon_for(core: &Core, id: &str) -> R<Rcon> {
     let p = props::read(&core.server(id)?.dir);
+    if core.server(id)?.unmanaged() {
+        return Err("Adit does not use RCON with a custom server".into());
+    }
     if p.get("enable-rcon").map(String::as_str) != Some("true") {
         return Err("RCON is off".into());
     }

@@ -392,6 +392,12 @@ impl Server {
         !self.command.is_empty()
     }
 
+    /// A custom server is only run: console, files and backups. Adit does not set it up, monitor it
+    /// over RCON or look after its add-ons and worlds.
+    pub fn unmanaged(&self) -> bool {
+        self.external() || self.kind == Kind::Custom
+    }
+
     /// Where the server itself runs. A command server's script often sits in a folder of its own and
     /// changes into the real one, which is where the settings and files are.
     pub fn game_dir(&self) -> PathBuf {
@@ -416,9 +422,9 @@ impl Server {
             .unwrap_or_else(|| self.dir.clone())
     }
 
-    /// The playit program for a command server: the one pointed out, or else one kept with it.
+    /// The playit program for a custom server: the one pointed out, or else one kept with it.
     pub fn playit_exe(&self) -> Option<PathBuf> {
-        if !self.external() {
+        if !self.unmanaged() {
             return None;
         }
         let chosen = PathBuf::from(&self.playit_path);

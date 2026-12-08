@@ -32,6 +32,14 @@ body:not(.rail-open) .dot { left: calc(50% + 6px); }
 #searchMenu canvas { width: 24px; height: 24px; border-radius: 6px; image-rendering: pixelated; }
 #searchMenu button.sel { background: var(--s4); }
 #themeMenu { right: 130px; }
+#shellMenu { right: 130px; width: min(560px, calc(100vw - 80px)); max-height: min(60vh, 520px); overflow: auto; padding: 10px 12px; }
+#shellMenu section + section { margin-top: 12px; }
+#shellMenu .sh-head { display: flex; align-items: center; gap: 8px; }
+#shellMenu .sh-head small { color: var(--muted); flex: 1; min-width: 0; }
+#shellMenu .sh-head b { white-space: nowrap; }
+#shellMenu .sh-head button { width: auto; flex: none; }
+#shellMenu pre { margin: 6px 0 0; max-height: 220px; overflow: auto; padding: 8px 10px; background: var(--s1); border-radius: var(--r); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#shellMenu p { margin: 4px 0; }
 .winctl { display: flex; margin-right: -16px; align-self: stretch; }
 .winctl button { width: 44px; height: 47px; display: grid; place-items: center; color: var(--muted); }
 .winctl button:hover { background: var(--s4); color: var(--contrast); }

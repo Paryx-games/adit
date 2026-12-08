@@ -987,6 +987,14 @@ pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
                 origin.sync = v;
             }
         }
+        if s.unmanaged() {
+            if let Some(v) = p.run_playit {
+                s.run_playit = v;
+            }
+            if let Some(v) = p.playit_path.clone() {
+                s.playit_path = v;
+            }
+        }
         if s.external() {
             if let Some(v) = p.command.as_deref().and_then(|v| check_line(v).ok()) {
                 if !v.is_empty() {
@@ -995,12 +1003,6 @@ pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
             }
             if let Some(v) = p.stop_command.as_deref().and_then(|v| check_line(v).ok()) {
                 s.stop_command = v;
-            }
-            if let Some(v) = p.run_playit {
-                s.run_playit = v;
-            }
-            if let Some(v) = p.playit_path.clone() {
-                s.playit_path = v;
             }
         }
         if let Some(mut v) = p.backups {
@@ -1428,5 +1430,51 @@ mod tests {
         )
         .await;
         assert!(props.is_ok(), "{props:?}");
+    }
+
+    #[tokio::test]
+    async fn a_script_server_is_backed_up_and_restored_where_its_files_are() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game = tmp.path().join("game");
+        let scripts = tmp.path().join("scripts");
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::create_dir_all(&scripts).unwrap();
+        std::fs::write(game.join("server.properties"), "server-port=25598").unwrap();
+        std::fs::write(game.join("notes.txt"), "before").unwrap();
+        std::fs::write(scripts.join("run.bat"), "cd ..\\game").unwrap();
+        let core = Arc::new(Core::new(
+            tmp.path().join("data"),
+            crate::config::Store::default(),
+        ));
+        let id = add_command(
+            &core,
+            CommandServer {
+                name: "Mine".into(),
+                command: "run.bat".into(),
+                folder: scripts.display().to_string(),
+                stop_command: String::new(),
+            },
+        )
+        .unwrap();
+        assert!(core.view(core.server(&id).unwrap()).unmanaged);
+        assert!(crate::runtime::rcon_for(&core, &id).await.is_err());
+
+        // asking for the worlds only saves everything, as there may be none
+        let backup = crate::backups::create(&core, &id, "First", "world", "manual")
+            .await
+            .unwrap();
+        assert_eq!(backup.scope, "full");
+
+        // the script stops leading there, and the backup still goes back to the right place
+        std::fs::write(scripts.join("run.bat"), "echo nothing").unwrap();
+        std::fs::write(game.join("notes.txt"), "after").unwrap();
+        crate::backups::restore(&core, &id, &backup.id)
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(game.join("notes.txt")).unwrap(),
+            "before"
+        );
+        assert!(!scripts.join("notes.txt").exists());
     }
 }

@@ -16,7 +16,7 @@ export function chartView(id) {
     { k: "tps", name: "TPS", c: "#1bd96a", max: () => 20, fmt: (v) => `${v.toFixed(1)} ticks/s`, desc: "Ticks per second, 20 is perfect" },
     { k: "mspt", name: "Tick time", c: "#ff6fae", max: () => 50, fmt: (v) => `${v.toFixed(1)} ms`, desc: "Average time per tick, 50 ms is the limit" },
   ];
-  const SERIES = external ? ALL.slice(0, 2) : ALL;
+  const SERIES = server(id)?.unmanaged ? ALL.slice(0, 2) : ALL;
   let enabled;
   try { enabled = JSON.parse(store.get("q-series3")); } catch {}
   enabled ||= { mem: true, cpu: true, tps: true, mspt: false };

@@ -62,10 +62,10 @@ export function optionsPage(root, id) {
         <label class="field wide"><span>Public address</span><input class="input" data-key="publicAddress" value="${s.publicAddress}" placeholder="play.example.net" ${s.publicCustom ? "" : "disabled"}><small>Shown on the Overview for sharing.</small></label>
         <div class="field wide"><span>Icon</span>${iconPicker(s.icon, { sid: id })}</div>
         <div class="wide">
-          ${[["autoStart", "Start with the service", "Starts this server whenever the Adit service starts, which is when you sign in if that is switched on in Settings."], ["monitoring", "Live monitoring", "TPS and player locations over RCON, protected by a random password. Applies on the next start."]].map(([k, l, h]) => html`<div class="setting"><div><b>${l}</b><small>${h}</small></div><label class="switch"><input type="checkbox" data-key="${k}" aria-label="${l}" ${s[k] ? "checked" : ""}><i></i></label></div>`)}
+          ${[["autoStart", "Start with the service", "Starts this server whenever the Adit service starts, which is when you sign in if that is switched on in Settings."], ["monitoring", "Live monitoring", "TPS and player locations over RCON, protected by a random password. Applies on the next start."]].filter(([k]) => k !== "monitoring" || !s.unmanaged).map(([k, l, h]) => html`<div class="setting"><div><b>${l}</b><small>${h}</small></div><label class="switch"><input type="checkbox" data-key="${k}" aria-label="${l}" ${s[k] ? "checked" : ""}><i></i></label></div>`)}
         </div></div></section>
 
-      <section class="card"><h2>Message of the day <button class="btn sm" data-act="uploadIcon">${icon("upload")}Upload server icon</button></h2><div class="body ob-motd"></div></section>
+      ${s.unmanaged ? "" : html`<section class="card"><h2>Message of the day <button class="btn sm" data-act="uploadIcon">${icon("upload")}Upload server icon</button></h2><div class="body ob-motd"></div></section>`}
 
       ${s.origin ? html`<section class="card"><h2>Original folder <span class="chip">${icon("folder")}Imported from this PC</span></h2><div class="body form">
         <p class="muted wide">Adit runs its own copy of this server. The folder it was imported from, <b class="mono">${s.origin.path}</b>, is left alone unless you sync. A sync only adds or replaces newer files and never deletes anything.</p>
@@ -102,15 +102,14 @@ export function optionsPage(root, id) {
         <label class="field wide"><span>Extra JVM arguments</span><textarea class="input mono" rows="3" data-key="jvmArgs" spellcheck="false">${s.jvmArgs}</textarea><small><a class="link" data-act="aikar">Use Aikar's flags</a>, a common garbage collector tuning for Minecraft.</small></label>
       </div></section>
 
-      <section class="card"><h2>Game settings <small>server.properties</small></h2><div class="body">
+      ${s.unmanaged ? "" : html`<section class="card"><h2>Game settings <small>server.properties</small></h2><div class="body">
         <div class="form">${shown.filter((f) => f[2] !== "bool").map(field)}</div>
         <div style="margin-top:12px">${shown.filter((f) => f[2] === "bool").map(field)}</div>
       </div></section>
 
-      <section class="card"><h2>All properties <button class="btn sm" data-act="toggleAll">Show</button></h2><div class="body ob-all" hidden></div></section>
-      <div style="display:none"></div>
+      <section class="card"><h2>All properties <button class="btn sm" data-act="toggleAll">Show</button></h2><div class="body ob-all" hidden></div></section>`}
 
-      ${s.kind !== "custom" ? html`<section class="card"><h2>Software <small>${software(s, `${s.kindLabel} ${s.mcVersion}`)}${s.build ? ` · build ${s.build}` : ""}</small></h2><div class="body">
+      ${!s.unmanaged ? html`<section class="card"><h2>Software <small>${software(s, `${s.kindLabel} ${s.mcVersion}`)}${s.build ? ` · build ${s.build}` : ""}</small></h2><div class="body">
         <p class="muted" style="margin-bottom:10px">Changing version backs the server up first. Going back to an older version can corrupt a world.</p>
         <div class="row"><select class="input ob-version" style="width:220px" aria-label="Version"><option>Loading versions...</option></select>
         <button class="btn" data-act="version" disabled>${icon("download")}Install version</button></div></div></section>` : ""}

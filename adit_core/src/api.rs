@@ -231,6 +231,7 @@ pub async fn call(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
                 | "feed"
                 | "system_info"
                 | "playit_status"
+                | "shells"
                 | "suggest_port"
                 | "player_detail"
                 | "item_icons"
@@ -288,6 +289,7 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
         }
         "import_server" => out(manage::import(core, a.get("request")?).await),
         "playit_status" => out(Ok(playit::status(core))),
+        "shells" => out(Ok(playit::shells(core))),
         "playit_install" => playit::install(core).and_then(|()| done()),
         "playit_claim" => out(playit::claim_start(core)),
         "playit_claim_cancel" => {

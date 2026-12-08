@@ -22,6 +22,9 @@ pub struct Backup {
     pub scope: String,
     /// "manual", "auto" or "safety"
     pub kind: String,
+    /// The folder that was saved, where a script's server keeps its files apart from the script.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<PathBuf>,
 }
 
 /// Downloadable or throwaway content that a backup leaves out.
@@ -73,7 +76,8 @@ fn world_dirs(dir: &Path) -> Vec<String> {
 }
 
 pub fn has_content(server: &Server) -> bool {
-    !world_dirs(&server.dir).is_empty()
+    // a custom server need not have a world to be worth saving
+    server.unmanaged() || !world_dirs(&server.game_dir()).is_empty()
 }
 
 /// Zips the server folder, or only its worlds.
@@ -219,7 +223,12 @@ async fn pause_saving(core: &Arc<Core>, id: &str) -> R<()> {
     let seen = core.live(id, |l| l.seq);
     runtime::send(core, id, "save-off")?;
     runtime::send(core, id, "save-all flush")?;
-    let end = Instant::now() + Duration::from_secs(120);
+    let patience = if core.server(id)?.unmanaged() {
+        20
+    } else {
+        120
+    };
+    let end = Instant::now() + Duration::from_secs(patience);
     while !core.live(id, |l| {
         l.console
             .iter()
@@ -244,7 +253,8 @@ async fn resume_saving(core: &Arc<Core>, id: &str) {
 
 pub async fn create(core: &Arc<Core>, id: &str, name: &str, scope: &str, kind: &str) -> R<Backup> {
     let server = core.server(id)?;
-    let scope = if scope == "world" { "world" } else { "full" };
+    let world_only = scope == "world" && !server.unmanaged();
+    let scope = if world_only { "world" } else { "full" };
     let mut busy = Busy::begin(core, id, "Backing up")?;
     let status = core.live(id, |l| l.status);
     if matches!(status, Status::Starting | Status::Stopping) {
@@ -255,17 +265,26 @@ pub async fn create(core: &Arc<Core>, id: &str, name: &str, scope: &str, kind: &
     let bid = new_id();
     let file = format!("{stamp}_{bid}.zip");
     let dir = core.backups_dir(id);
-    if dir.starts_with(&server.dir) {
+    let root = server.game_dir();
+    if dir.starts_with(&root) {
         return Err("Backups cannot live inside the server folder".into());
     }
     if running {
         busy.step("Saving the world");
         if let Err(e) = pause_saving(core, id).await {
             resume_saving(core, id).await;
-            return Err(e);
+            if !server.unmanaged() {
+                return Err(e);
+            }
+            // what a custom server is cannot be known, so it is copied as it stands
+            core.log(
+                id,
+                "warn",
+                "Saving could not be paused, so files in use may be missed or half written",
+            );
         }
     }
-    let (from, to, what) = (server.dir.clone(), dir.join(&file), scope.to_string());
+    let (from, to, what) = (root.clone(), dir.join(&file), scope.to_string());
     let packed = tokio::task::spawn_blocking(move || {
         let r = pack(&from, &to, &what, |d, t| busy.progress("Backing up", d, t));
         (r, busy)
@@ -287,6 +306,7 @@ pub async fn create(core: &Arc<Core>, id: &str, name: &str, scope: &str, kind: &
         },
         created: now_ms(),
         size,
+        folder: (root != server.dir).then_some(root),
         scope: scope.into(),
         kind: kind.into(),
     };
@@ -334,7 +354,7 @@ fn copy_folder(base: &Path, id: &str) -> Option<PathBuf> {
 }
 
 fn copy_to(base: &Path, server: &Server, from: &Path, file: &str) -> R<()> {
-    if base.starts_with(&server.dir) {
+    if base.starts_with(server.game_dir()) {
         return Err("Backup copies cannot live inside the server folder".into());
     }
     let folder = copy_folder(base, &server.id).unwrap_or_else(|| {
@@ -464,7 +484,13 @@ pub async fn restore(core: &Arc<Core>, id: &str, bid: &str) -> R<()> {
         if core.live(id, |l| l.status != Status::Stopped) {
             return Err("Stop the server before restoring".to_string());
         }
-        let (from, to) = (held.clone(), server.dir.clone());
+        // back where it came from, even if the script no longer leads there
+        let target = backup
+            .folder
+            .clone()
+            .filter(|d| d.is_dir())
+            .unwrap_or_else(|| server.game_dir());
+        let (from, to) = (held.clone(), target);
         tokio::task::spawn_blocking(move || unpack(&from, &to))
             .await
             .ctx("Restore failed")??;
@@ -582,7 +608,7 @@ pub async fn scheduler(core: Arc<Core>) {
             {
                 continue;
             }
-            if plan.only_changed && previous > 0 && !changed_since(&server.dir, previous) {
+            if plan.only_changed && previous > 0 && !changed_since(&server.game_dir(), previous) {
                 continue;
             }
             if let Err(e) = create(&core, &server.id, "Automatic backup", &plan.scope, "auto").await
@@ -669,6 +695,7 @@ mod tests {
             size: 0,
             scope: "full".into(),
             kind: kind.into(),
+            folder: None,
         };
         let list = vec![
             mk(0, "auto", 0),
@@ -812,6 +839,7 @@ mod tests {
                 size: 1,
                 scope: "full".into(),
                 kind: kind.into(),
+                folder: None,
             }
         };
         let mut list = vec![mk(4, "auto"), mk(3, "manual"), mk(2, "auto"), mk(1, "auto")];

@@ -24,7 +24,7 @@ export function backupsPage(root, id) {
       <div class="setting" data-more><div><b>Skip if nothing changed</b><small>No new copy when no file is newer.</small></div><label class="switch"><input type="checkbox" name="changed" aria-label="Skip if nothing changed" ${plan.onlyChanged ? "checked" : ""}><i></i></label></div>
       <div class="setting wide"><div><b>Also after the server stops</b><small>Only after a clean stop.</small></div><label class="switch"><input type="checkbox" name="onStop" aria-label="Also after the server stops" ${plan.onStop ? "checked" : ""}><i></i></label></div>
       <label class="field"><span>Automatic backups kept</span><input class="input" name="keep" type="number" min="1" max="100" value="${plan.keep}"></label>
-      <label class="field"><span>What to save</span><select class="input" name="scope"><option value="full" ${plan.scope === "full" ? "selected" : ""}>Whole server</option><option value="world" ${plan.scope === "world" ? "selected" : ""}>Worlds only</option></select></label>
+      <label class="field" ${server(id).unmanaged ? "hidden" : ""}><span>What to save</span><select class="input" name="scope"><option value="full" ${plan.scope === "full" ? "selected" : ""}>Whole server</option><option value="world" ${plan.scope === "world" ? "selected" : ""}>Worlds only</option></select></label>
       <div class="setting wide"><div><b>Prune old automatic backups</b><small>Removes extras on a timer, not only when a new backup is made. The newest always stays.</small></div><label class="switch"><input type="checkbox" name="prune" aria-label="Prune old automatic backups" ${plan.pruneHours ? "checked" : ""}><i></i></label></div>
       <div class="field" data-prune><span>Prune every (hours)</span><input class="input" name="pruneHours" type="number" min="1" max="720" value="${plan.pruneHours || 24}"></div>
       <div class="field" data-prune><span>Remove older than (days, 0 for never)</span><input class="input" name="maxAge" type="number" min="0" max="3650" value="${plan.maxAgeDays}"></div>
@@ -102,7 +102,7 @@ export function backupsPage(root, id) {
       const req = await modal({
         title: "Create backup",
         body: html`<div style="display:grid;gap:12px"><label class="field"><span>Name</span><input class="input" name="n" value="Manual backup" maxlength="80"></label>
-          <label class="field"><span>What to save</span><select class="input" name="s"><option value="full">Whole server</option><option value="world">Worlds only</option></select></label></div>`,
+          <label class="field" ${server(id).unmanaged ? "hidden" : ""}><span>What to save</span><select class="input" name="s"><option value="full">Whole server</option><option value="world">Worlds only</option></select></label></div>`,
         buttons: [{ label: "Cancel", value: null }, { label: "Create", cls: "go", submit: true, value: (n) => ({ name: n.querySelector("[name=n]").value, scope: n.querySelector("[name=s]").value }) }],
       });
       if (!req) return;

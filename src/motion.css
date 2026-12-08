@@ -34,6 +34,7 @@ body.held, body.held input[type="range"] { transition: none !important; user-sel
 @starting-style { .menu.open, .suggest:not([hidden]) { opacity: 0; scale: 0.95; translate: 0 -4px; } }
 .suggest[hidden] { translate: 0 4px; }
 #themeMenu { transform-origin: calc(100% - 14px) top; }
+#shellMenu { transform-origin: calc(100% - 48px) top; }
 #searchMenu { transform-origin: 50% top; }
 .menu.sm { transform-origin: calc(100% - 24px) top; }
 .suggest { transform-origin: 24px bottom; }

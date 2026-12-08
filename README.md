@@ -86,7 +86,7 @@ A Windows panel for running Minecraft servers on your own PC. Create Paper, Vani
 ## Features
 
 - **Quick setup** - Create a server from a preset or a Modrinth modpack, or import an existing folder. Java is detected, and a Temurin runtime is downloaded when none fits
-- **Your own servers** - Run a server from your own script or command, with the console, players, stats and public access, without Adit changing its files
+- **Your own servers** - Run a server from your own script or command, with the console, files, backups and public access. Custom servers are only run: Adit does not manage them, and changes their files only when you do, in Files or by restoring a backup
 - **Live overview** - Players, TPS, memory, CPU, a performance chart and the console in one place
 - **Content** - Install, update, disable and remove plugins, mods and datapacks from Modrinth or CurseForge, or upload a folder, with dependencies shown before installing
 - **Bedrock players** - Let them join Paper, Purpur, Fabric and NeoForge servers with one switch

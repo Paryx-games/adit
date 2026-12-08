@@ -516,15 +516,80 @@ pub fn status(core: &Core) -> Status {
     }
 }
 
-fn note(line: String) {
-    let mut rt = rt();
-    if rt.log.back() == Some(&line) {
+/// How many lines of a playit's output are kept.
+const KEPT_LINES: usize = 200;
+
+/// A line of output without the colour codes and control characters a terminal would act on.
+pub fn plain_line(raw: &str) -> String {
+    let mut out = String::new();
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            // an escape sequence ends at its first letter
+            if chars.next() == Some('[') {
+                chars.by_ref().find(char::is_ascii_alphabetic);
+            }
+        } else if !c.is_control() {
+            out.push(c);
+        }
+    }
+    out.trim().chars().take(300).collect()
+}
+
+pub fn keep_line(log: &mut VecDeque<String>, line: String) {
+    if log.back() == Some(&line) {
         return;
     }
-    if rt.log.len() >= 30 {
-        rt.log.pop_front();
+    if log.len() >= KEPT_LINES {
+        log.pop_front();
     }
-    rt.log.push_back(line);
+    log.push_back(line);
+}
+
+/// A playit that Adit is running, with what it has printed.
+#[derive(Serialize)]
+pub struct Shell {
+    pub name: String,
+    pub detail: String,
+    pub lines: Vec<String>,
+}
+
+pub fn shells(core: &Core) -> Vec<Shell> {
+    let mut out = Vec::new();
+    {
+        let rt = rt();
+        if rt.running {
+            out.push(Shell {
+                name: "Playit".into(),
+                detail: "Adit's agent".into(),
+                lines: rt.log.iter().cloned().collect(),
+            });
+        }
+    }
+    for server in core.servers() {
+        let lines = core.live(&server.id, |l| {
+            l.companion
+                .as_ref()
+                .is_some_and(|c| !c.is_closed())
+                .then(|| l.companion_log.iter().cloned().collect())
+        });
+        if let Some(lines) = lines {
+            out.push(Shell {
+                detail: server
+                    .playit_exe()
+                    .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                    .unwrap_or_default(),
+                name: server.name,
+                lines,
+            });
+        }
+    }
+    out
+}
+
+fn note(line: String) {
+    let mut rt = rt();
+    keep_line(&mut rt.log, line);
 }
 
 fn fail(core: &Core, text: impl Into<String>) {
@@ -839,7 +904,7 @@ pub fn start(core: &Arc<Core>) -> R<()> {
         tokio::spawn(async move {
             let mut lines = BufReader::new(pipe).lines();
             while let Ok(Some(line)) = lines.next_line().await {
-                let line = line.trim().chars().take(300).collect::<String>();
+                let line = plain_line(&line);
                 if line.is_empty() {
                     continue;
                 }
@@ -856,10 +921,7 @@ pub fn start(core: &Arc<Core>) -> R<()> {
                     rt.peers
                         .push_back((Instant::now(), peer.trim().to_string()));
                 }
-                if rt.log.len() >= 30 {
-                    rt.log.pop_front();
-                }
-                rt.log.push_back(line);
+                keep_line(&mut rt.log, line);
             }
         });
     }
@@ -1508,6 +1570,14 @@ fn explain(code: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn terminal_codes_are_taken_out_of_playit_output() {
+        assert_eq!(
+            super::plain_line("\u{1b}[32mtunnel running\u{1b}[0m\r\u{7}"),
+            "tunnel running"
+        );
+    }
+
     use super::*;
 
     #[test]

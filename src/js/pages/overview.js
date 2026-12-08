@@ -4,8 +4,9 @@ import { chartView } from "../chart.js";
 import { unavailable } from "../na.js";
 
 export function overview(root, id) {
-  // Adit does not manage a command server, so it has no backups or version to show
+  // a command server has no version or memory limit of its own; no custom server has tick timing
   const external = !!server(id).command;
+  const unmanaged = server(id).unmanaged;
   const term = consoleView(id, { limit: 200 });
   const chart = chartView(id);
   const page = el(html`<div style="display:contents">
@@ -29,8 +30,7 @@ export function overview(root, id) {
   const q = (s) => page.querySelector(s);
   q(".ov-console").appendChild(term.node);
   q(".cols .stack").appendChild(chart.node);
-  q(".ov-saves").hidden = external;
-  if (external) {
+  if (unmanaged) {
     q('[data-stat="tps"]').hidden = true;
     q(".stats").style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
   }
@@ -58,8 +58,8 @@ export function overview(root, id) {
       card.querySelector(".track i").style.setProperty("--p", Math.min(1, Math.max(0, ratio)));
     };
     set("players", html`${s.players.length} <small>/ ${s.maxPlayers}</small>`, s.players.length / s.maxPlayers);
-    set("tps", s.tpsNote ? html`N/A <small>not available</small>` : m?.tps != null ? html`${m.tps.toFixed(1)} <small>${m.mspt != null ? `${m.mspt.toFixed(1)} ms/tick` : ""}</small>` : html`–`, s.tpsNote ? 0 : (m?.tps ?? 0) / 20);
-    unavailable(q('[data-stat="tps"]'), "TPS not available", s.tpsNote);
+    if (!unmanaged) set("tps", s.tpsNote ? html`N/A <small>not available</small>` : m?.tps != null ? html`${m.tps.toFixed(1)} <small>${m.mspt != null ? `${m.mspt.toFixed(1)} ms/tick` : ""}</small>` : html`–`, s.tpsNote ? 0 : (m?.tps ?? 0) / 20);
+    if (!unmanaged) unavailable(q('[data-stat="tps"]'), "TPS not available", s.tpsNote);
     const total = external ? state.system.memoryMb || 16384 : s.memoryMb;
     set("ram", html`${m ? gb(m.mem) : 0} <small>${external ? "GB" : `/ ${gb(total)} GB`}</small>`, (m?.mem ?? 0) / total);
     set("cpu", html`${m ? Math.round(m.cpu) : 0}%`, (m?.cpu ?? 0) / 100);
@@ -105,12 +105,12 @@ export function overview(root, id) {
     const s = server(id);
     const box = q(".ov-playit");
     const mine = (tunnels?.tunnels || []).filter((t) => t.servers.includes(id) && !t.disabled);
-    box.hidden = !external && !(tunnels?.linked);
+    box.hidden = !unmanaged && !(tunnels?.linked);
     if (box.hidden) return;
-    const state = external ? (s.playitRunning ? "Running" : s.runPlayit ? "Starts with the server" : "Off") : tunnels.running ? "Running" : "Off";
-    const own = !external ? "" : s.playitExe
-      ? html`<div class="setting"><div><b>Run with the server</b><small class="selectable">${s.playitExe.split(/[\\/]/).pop()}</small></div><label class="switch"><input type="checkbox" name="runPlayit" aria-label="Run playit with the server" ${s.runPlayit ? "checked" : ""}><i></i></label></div>`
-      : html`<div class="setting"><div><b>Not found</b><small>No playit program in its folder.</small></div><button class="btn sm" data-act="pickPlayit">${icon("file")}Choose</button></div>`;
+    const state = s.playitRunning ? "Running" : unmanaged && s.runPlayit ? "Starts with the server" : tunnels?.running ? "Running" : "Off";
+    const own = !unmanaged ? "" : s.playitExe
+      ? html`<div class="setting"><div><b>Run with the server</b><small class="selectable">${s.playitExe.split(/[\\/]/).pop()}</small></div><div class="row"><button class="btn sm" data-act="pickPlayit">Change</button><label class="switch"><input type="checkbox" name="runPlayit" aria-label="Run playit with the server" ${s.runPlayit ? "checked" : ""}><i></i></label></div></div>`
+      : html`<div class="setting"><div><b>Your own playit</b><small>Optional. Runs with the server.</small></div><button class="btn sm" data-act="pickPlayit">${icon("file")}Choose</button></div>`;
     const addresses = mine.length
       ? mine.map((t) => html`<div class="copy-label">Tunnel</div><div class="copy"><code title="${t.host}:${t.port}">${t.host}:${t.port}</code><button class="btn icon" data-act="copy" data-text="${t.host}:${t.port}" aria-label="Copy tunnel address" data-tip="Copy address">${icon("copy")}</button></div>`)
       : html`<p class="muted body" style="margin:0">${tunnels?.linked ? `No tunnel leads to port ${s.port}.` : "Link your playit account in Access to see the tunnel address."}</p>`;
@@ -164,7 +164,7 @@ export function overview(root, id) {
     connect();
     playit();
     term.refresh();
-    if (!external && busy && !s.task) backups();
+    if (busy && !s.task) backups();
     busy = !!s.task;
   }
 
@@ -202,7 +202,7 @@ export function overview(root, id) {
   });
 
   update();
-  if (!external) backups();
+  backups();
   loadPlayit();
   const timer = setInterval(() => { stats(); players(); }, 15000);
 
