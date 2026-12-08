@@ -49,6 +49,46 @@ export function pulse(el) {
   play(el, [{ scale: 1 }, { scale: 1.02 }, { scale: 1 }], { duration: 280, easing: INOUT });
 }
 
+/**
+ * Shows `text` in `node`, rolling each digit that changed up out of the way of the new one.
+ * The cells sit in a persisted child, so redrawing the page around them does not reset them.
+ */
+export function roll(node, text) {
+  let box = node.querySelector(":scope > .roll");
+  if (!box) {
+    box = node.appendChild(document.createElement("span"));
+    box.className = "roll";
+    box.setAttribute("data-persist", "");
+    box.setAttribute("role", "timer");
+  }
+  const was = box.getAttribute("aria-label") ?? "";
+  if (was === text) return;
+  box.setAttribute("aria-label", text);
+  const cell = (ch) => {
+    const span = document.createElement("span");
+    span.textContent = ch;
+    return span;
+  };
+  const cells = [...text].map((ch, i) => {
+    const column = cell("");
+    column.setAttribute("aria-hidden", "true");
+    const now = column.appendChild(cell(ch));
+    // matched from the right, so the seconds stay the seconds when the text grows
+    const before = was[was.length - text.length + i];
+    return { column, now, before, changed: was !== "" && before !== ch && /\d/.test(ch) };
+  });
+  box.replaceChildren(...cells.map((c) => c.column));
+  for (const { column, now, before, changed } of cells) {
+    if (!changed || still()) continue;
+    play(now, [{ translate: "0 100%" }, { translate: "0 0" }], { duration: T.in, easing: OUT });
+    if (before === undefined) continue;
+    const old = column.appendChild(cell(before));
+    const gone = play(old, [{ translate: "0 0" }, { translate: "0 -100%" }], { duration: T.out, easing: OUT, fill: "forwards" });
+    if (gone) gone.onfinish = () => old.remove();
+    else old.remove();
+  }
+}
+
 /* ---------- dialogs and popovers: from the trigger and back to it ---------- */
 
 export function openDialog(backdrop, box) {

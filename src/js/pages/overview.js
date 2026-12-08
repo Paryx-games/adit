@@ -1,4 +1,5 @@
-import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, copy, duration, gb, when, bytes, STATUS, powerButtons, powerActions, banners, bannerActions, software, pickPlayit } from "../core.js";
+import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, copy, duration, uptime, gb, when, bytes, STATUS, powerButtons, powerActions, banners, bannerActions, software, pickPlayit } from "../core.js";
+import { roll } from "../motion.js";
 import { consoleView } from "../console.js";
 import { chartView } from "../chart.js";
 import { unavailable } from "../na.js";
@@ -43,9 +44,14 @@ export function overview(root, id) {
         ${external ? html`<span class="chip">${software(s, s.kindLabel)}</span>` : html`<span class="chip">${software(s, `${s.kindLabel} ${s.mcVersion}`)}</span>
         <span class="chip">Java ${s.javaMajor}</span>`}
         ${s.origin ? html`<span class="chip" data-tip="Imported from this PC" data-sub="${s.origin.path}">${icon("folder")}Imported</span>` : ""}
-        <span class="chip" data-tip="Uptime" data-sub="Time since the last start">${icon("clock")}<span class="up">${s.startedAt ? duration(s.startedAt) : "Offline"}</span></span>
+        ${s.startedAt ? html`<span class="chip" data-mk="uptime" data-tip="Uptime" data-sub="Time since the last start">${icon("clock")}<span class="up"></span></span>` : ""}
       </div></div>
       <div class="actions">${powerButtons(s)}</div>`);
+    tick();
+  }
+  function tick() {
+    const since = server(id)?.startedAt, up = q(".hero .up");
+    if (since && up) roll(up, uptime(since));
   }
   function stats() {
     const s = server(id);
@@ -63,8 +69,6 @@ export function overview(root, id) {
     const total = external ? state.system.memoryMb || 16384 : s.memoryMb;
     set("ram", html`${m ? gb(m.mem) : 0} <small>${external ? "GB" : `/ ${gb(total)} GB`}</small>`, (m?.mem ?? 0) / total);
     set("cpu", html`${m ? Math.round(m.cpu) : 0}%`, (m?.cpu ?? 0) / 100);
-    const up = q(".hero .up");
-    if (up) up.textContent = s.startedAt ? duration(s.startedAt) : "Offline";
   }
   function players() {
     const s = server(id);
@@ -202,6 +206,8 @@ export function overview(root, id) {
   backups();
   loadPlayit();
   const timer = setInterval(() => { stats(); players(); }, 15000);
+  // checked more often than it changes, so timer drift never skips a second
+  const clock = setInterval(tick, 250);
 
   return {
     state: update,
@@ -210,6 +216,6 @@ export function overview(root, id) {
     players() { players(); stats(); },
     console: (line) => term.line(line),
     metrics: stats,
-    destroy() { clearInterval(timer); term.destroy(); chart.destroy(); },
+    destroy() { clearInterval(timer); clearInterval(clock); term.destroy(); chart.destroy(); },
   };
 }

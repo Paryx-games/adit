@@ -1296,7 +1296,7 @@ mod tests {
         assert!(view
             .playit_exe
             .is_some_and(|p| p.ends_with("playit-windows.exe")));
-        assert_eq!(view.kind_label, "Available locally");
+        assert_eq!(view.kind_label, "Custom");
 
         // one pointed out elsewhere is used instead of the one found
         let other = tmp.path().join("agent.exe");

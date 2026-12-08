@@ -125,6 +125,13 @@ export function duration(since) {
   if (m < 1440) return `${Math.floor(m / 60)}h ${m % 60}m`;
   return `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`;
 }
+/** Like `duration`, counting every second. */
+export function uptime(since) {
+  const s = Math.max(0, Math.floor((Date.now() - since) / 1000));
+  const units = [[Math.floor(s / 86400), "d"], [Math.floor(s / 3600) % 24, "h"], [Math.floor(s / 60) % 60, "m"], [s % 60, "s"]];
+  const first = units.findIndex(([n]) => n > 0);
+  return units.slice(first < 0 ? 3 : first).map(([n, unit], i) => `${i ? String(n).padStart(2, "0") : n}${unit}`).join(" ");
+}
 export const STATUS = { stopped: "Offline", starting: "Starting", running: "Online", stopping: "Stopping" };
 
 export const store = {

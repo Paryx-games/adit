@@ -177,6 +177,12 @@ input[type="checkbox"] { accent-color: var(--brand); width: 16px; height: 16px; 
 :is(.chip, #sideHead small, h2 small, .scard):hover .sw .mark[data-sw] { color: var(--tint); }
 .pick b .mark { width: 20px; height: 20px; }
 :not(.chip, b) > .mark { margin-right: 6px; }
+
+/* a counter whose digits roll (src/js/motion.js) */
+.roll { display: inline-flex; white-space: pre; font-variant-numeric: tabular-nums; }
+.roll > span { position: relative; height: 18px; line-height: 18px; overflow: hidden; }
+.roll > span > span { display: block; }
+.roll > span > span + span { position: absolute; inset: 0; }
 /* a choice stays grey until pointed at, and turns green once chosen; the name follows its icon */
 .pick.tint b { color: var(--muted); transition: color 0.15s; }
 .pick.tint b .mark { color: inherit; }
