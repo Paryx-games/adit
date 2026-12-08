@@ -141,6 +141,17 @@ Adit is meant to be a simple app. The person using it should not have to underst
 - Use OKLCH
 - Snappy animations
 
+## Icons
+
+A screen should feel full, not like a bare form. Add icons wherever they help someone find or tell things
+apart: section lists, card headings, settings rows, field labels, dropdown options, list rows and buttons.
+
+- A new screen or component is not done until it has them. Check its neighbours and match.
+- Use the symbols in `src/index.html` and the glyphs in `src/js/glyphs.js`. `mark()` in `src/js/settings-ui.js`
+  takes either. Do not add names to `glyphs.js` for this: each one is also offered as a server picture.
+- Build settings rows with `settingRow`, `switchRow`, `cardHead` and `fieldLabel` from `src/js/settings-ui.js`.
+- Icons sit plain beside the text, in muted colour. No emoji and no icon boxes.
+
 ## Animations and miscellaneous
 
 - Ease out for entrances
