@@ -7,7 +7,6 @@ use crate::util::{safe_join, valid_file_name, Ctx, R};
 use crate::{curseforge, discover, props, runtime};
 use serde::Serialize;
 use serde_json::{json, Value};
-use sha1::{Digest, Sha1};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -183,9 +182,7 @@ fn scan(dir: &Path, slot: Slot) -> R<Vec<(Item, String)>> {
         if !base.to_lowercase().ends_with(slot.extension()) {
             continue;
         }
-        let mut hasher = Sha1::new();
-        let mut f = std::fs::File::open(entry.path()).ctx("Could not read content")?;
-        let size = std::io::copy(&mut f, &mut hasher).ctx("Could not read content")?;
+        let (sha1, size) = download::sha1_file(&entry.path()).ctx("Could not read content")?;
         let item = Item {
             enabled: !file.ends_with(OFF),
             title: base[..base.len() - 4].to_string(),
@@ -193,7 +190,7 @@ fn scan(dir: &Path, slot: Slot) -> R<Vec<(Item, String)>> {
             size,
             ..Default::default()
         };
-        out.push((item, download::hex(&hasher.finalize())));
+        out.push((item, sha1));
     }
     out.sort_by_key(|(i, _)| i.file.to_lowercase());
     Ok(out)

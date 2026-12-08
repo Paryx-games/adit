@@ -3,6 +3,7 @@
 use crate::util::{Ctx, R};
 use futures_util::StreamExt;
 use sha1::Digest;
+use std::io::Read;
 use std::path::Path;
 use tokio::io::AsyncWriteExt;
 
@@ -116,6 +117,38 @@ pub async fn file(
     result
 }
 
+/// The SHA-1 of a file as hex, with the number of bytes read.
+pub fn sha1_file(path: &Path) -> std::io::Result<(String, u64)> {
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = sha1::Sha1::new();
+    let mut buffer = [0; 64 * 1024];
+    let mut size = 0;
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+        size += read as u64;
+    }
+    Ok((hex(&hasher.finalize()), size))
+}
+
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hashes_a_file_longer_than_one_read() {
+        let path = std::env::temp_dir().join(format!("adit-sha1-{}", std::process::id()));
+        std::fs::write(&path, vec![b'a'; 1_000_000]).unwrap();
+        let (sha1, size) = sha1_file(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(sha1, "34aa973cd4c4daa4f61eeb2bdbad27316534016f");
+        assert_eq!(size, 1_000_000);
+    }
 }
