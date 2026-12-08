@@ -1,6 +1,6 @@
 // Window shell, routing and event wiring.
 
-import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer, offerUpdate, software, openUrl, contentName, restartDialog, outdatedStrip } from "./core.js";
+import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer, offerUpdate, software, openUrl, contentName, restartDialog, outdatedStrip, coded } from "./core.js";
 import { THEMES, applyTheme, setTheme, onTheme } from "./theme.js";
 import { tooltips } from "./tooltips.js";
 import { watchControls } from "./ui.js";
@@ -403,7 +403,7 @@ async function popProblems() {
     const label = fixLabel(p.fix);
     const choice = await modal({
       title: `${s.name}: ${p.title}`,
-      body: html`<p>${p.detail}</p>`,
+      body: html`<p>${coded(p.detail)}</p>`,
       buttons: [
         { label: "Not now", value: null },
         label ? { label, cls: "go", value: "fix" } : { label: "Show console", cls: "go", value: "console" },

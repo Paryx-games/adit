@@ -53,11 +53,11 @@ fn timeout_problem(log: &str, batch: Option<&Batch>) -> Option<Problem> {
         return None;
     }
     let mut detail = String::from(
-        "The timeout command needs a keyboard, which Adit does not give a script. To wait 5 seconds, use ping -n 6 127.0.0.1 >nul instead.",
+        "The `timeout` command needs a keyboard, which Adit does not give a script. To wait 5 seconds, use `ping -n 6 127.0.0.1 >nul` instead.",
     );
     if batch.is_some_and(|b| b.opens_windows) {
         detail.push_str(
-            " It also uses start, which opens programs in their own windows where Adit cannot see or stop them. Run the server on its own line instead.",
+            " It also uses `start`, which opens programs in their own windows where Adit cannot see or stop them. Run the server on its own line instead.",
         );
     }
     problem(

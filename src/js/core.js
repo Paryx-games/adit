@@ -852,6 +852,13 @@ export const powerActions = {
   kill: (t) => power(t.dataset.id, "kill"),
 };
 
+/** Text where anything in backticks is a command that a click copies. */
+export const coded = (text) => text.split("`").map((p, i) => (i % 2 ? html`<button type="button" class="copyable">${p}</button>` : p));
+document.addEventListener("click", (e) => {
+  const code = e.target.closest("button.copyable");
+  if (code) copy(code.textContent);
+});
+
 /** Progress, errors and install problems for one server. */
 export function banners(s) {
   const out = [];
@@ -862,7 +869,7 @@ export function banners(s) {
   }
   if (s.problem) {
     const label = fixLabel(s.problem.fix);
-    out.push(html`<div class="banner error" data-mk="banner-problem" role="alert">${icon("alert")}<div class="grow selectable"><b>${s.problem.title}</b>${s.problem.detail}</div>
+    out.push(html`<div class="banner error" data-mk="banner-problem" role="alert">${icon("alert")}<div class="grow selectable"><b>${s.problem.title}</b>${coded(s.problem.detail)}</div>
       ${label ? html`<button class="btn sm go" data-act="fix" data-id="${s.id}">${label}</button>` : ""}
       <button class="btn sm" data-act="dismiss" data-id="${s.id}">Dismiss</button></div>`);
   } else if (s.error)

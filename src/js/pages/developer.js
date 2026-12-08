@@ -1,6 +1,6 @@
 /* Tools for developing Adit: fake failures for the next server start, and a look at every notice,
    dialog, banner and component. Nothing here changes a server. */
-import { html, icon, el, render, actions, invoke, attempt, confirm, modal, toast, banners, fixLabel, offerUpdate, software, uptime, removeCustomDialog, restartDialog, outdatedStrip, softwareUpdateBanner, missingBanner } from "../core.js";
+import { html, icon, el, render, actions, invoke, attempt, confirm, modal, toast, banners, fixLabel, offerUpdate, software, uptime, removeCustomDialog, restartDialog, outdatedStrip, softwareUpdateBanner, missingBanner, coded } from "../core.js";
 import { bootScreen } from "../boot.js";
 import { roll } from "../motion.js";
 import { exportDialog } from "../clientpack.js";
@@ -35,7 +35,7 @@ const FIXES = [
   ["The Minecraft EULA is not accepted", "Minecraft will not run until you agree to its licence.", { kind: "eula" }],
   ["The world could not be loaded", "It may be damaged. A backup can bring it back.", { kind: "backups" }],
   ["The world is already open", "Another copy of this server is still running.", null],
-  ["timeout does not work in this script", "The timeout command needs a keyboard, which Adit does not give a script. To wait 5 seconds, use ping -n 6 127.0.0.1 >nul instead.", { kind: "script", file: "start.bat" }],
+  ["timeout does not work in this script", "The `timeout` command needs a keyboard, which Adit does not give a script. To wait 5 seconds, use `ping -n 6 127.0.0.1 >nul` instead.", { kind: "script", file: "start.bat" }],
 ];
 
 const sample = (extra) => ({ id: "", installed: true, task: null, error: null, problem: null, ...extra });
@@ -51,7 +51,7 @@ const DIALOGS = [
   ["stop", "Stop with players online", () => confirm("Stop server", "2 players are online and will be disconnected.", "Stop")],
   ["kill", "Force kill", () => confirm("Force kill server", "Unsaved world changes will be lost.", "Kill", true)],
   ["restore", "Restore a backup", () => confirm("Restore backup", 'Replace the server files with "Manual backup"? A safety backup of the current files is made first.', "Restore")],
-  ["problem", "A server failed", () => modal({ title: `Test server: ${FIXES[0][0]}`, body: html`<p>${FIXES[0][1]}</p>`, buttons: [{ label: "Not now", value: null }, { label: fixLabel(FIXES[0][2]), cls: "go", value: "fix" }] })],
+  ["problem", "A server failed", () => modal({ title: `Test server: ${FIXES[0][0]}`, body: html`<p>${coded(FIXES[0][1])}</p>`, buttons: [{ label: "Not now", value: null }, { label: fixLabel(FIXES[0][2]), cls: "go", value: "fix" }] })],
   ["update", "Update available", () => offerUpdate(
     { newer: true, latest: "9.9.9", url: "", notes: "### Test notes\n\n- Something **new**.\n- Something `fixed`." },
     () => toast("Nothing is installed in a test"),
