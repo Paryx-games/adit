@@ -1,0 +1,32 @@
+---
+description: Edit server files and keep copies of them.
+---
+
+# Files and backups
+
+## Files
+
+Browse, edit, add, rename and delete files on the **Files** page. The editor colours the formats Minecraft uses. Deleted files go to the Recycle Bin.
+
+## Make and restore a backup
+
+Press **Create backup** and choose the whole server or only its worlds.
+
+To restore, stop the server and press **Restore**. Adit makes a safety copy of the current files first.
+
+## Automatic backups
+
+On the **Backups** page, turn on **Automatic backups** and choose:
+
+* How often, from every 5 minutes
+* Which days and hours
+* Whether players need to be online or offline
+* Whether to skip a backup when nothing has changed
+* Whether to back up after a clean stop
+* How many to keep, and when to prune old ones
+
+Backups run while the Adit service is running.
+
+## A second copy
+
+In **Settings**, turn on **Copy backups to a second folder**. A folder that syncs online keeps them safe if your PC fails.
