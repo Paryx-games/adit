@@ -2,34 +2,39 @@
 
 ## v0.3.0
 
-- A server's error and progress banners float at the top of all its pages while you scroll, and the lost connection strip floats above everything, without moving the page. The older service strip can be dismissed.
-- The startup screen is one flat surface with only the window buttons, and a failed connection animates in. The top bar and sidebar icons follow as it leaves.
-- Buttons in error and warning notices are red or orange to match, instead of green.
-- A script server that fails because its script waits with `timeout` now says so, with what to use instead and a button to open the script. Click the command to copy it.
+### Added
+
 - Every server has a **Scripts** page. Add your own programs and run them by hand, or when the server starts, is ready, stops, crashes or restarts, after a backup, or when a player joins or leaves. A script server's own script is listed there too.
 - The terminal button at the top lists what is running with its latest line. Open one for its full log, to stop it, or to type into it.
 - Modded servers have **Export client mods**: it lists what players need, with the dependencies, and saves a `.mrpack` or `.zip` to send to friends.
-- The Content page is now called Mods or Plugins, after what the server takes.
+- Servers added with "Run a server" can now be backed up and restored.
+- A script server that fails because its script waits with `timeout` now says so, with what to use instead and a button to open the script. Click the command to copy it.
+- The Overview says when Paper, Purpur, Fabric, Quilt, Forge or NeoForge has a newer build for your Minecraft version, and updates it in one click after a backup.
+- A new version pops up with what changed in it, and Settings shows the same notes formatted.
+- A developer page under Settings, behind a warning: make the next server start fail in any of the ways Adit knows, without running or changing the server, and try every notification, dialog and banner.
+
+### Changed
+
 - Custom servers are now only run: console, files and backups, plus public access and playit. Adit no longer turns on RCON for them or shows TPS, add-ons, worlds or game settings.
 - Removing a custom server only takes it off the list. Its files and backups are never deleted, and the page says so instead of "Danger zone".
 - Servers added with "Run a server" are labelled Script instead of "Available locally". Point at Script or Custom to see what it means.
-- Uptime on the Overview counts every second with rolling digits, and is hidden while the server is offline.
 - Public access for a custom server is a single page with its own playit program, port forwarding and your domain, without the setup guide or Bedrock.
-- Servers added with "Run a server" can now be backed up and restored.
 - A playit program chosen for a custom server runs hidden inside Adit instead of in its own window. On the Scripts page, it and any script can be shown in a terminal window instead. A new terminal button at the top shows what it and Adit's own playit are printing.
-- A developer page under Settings, behind a warning: make the next server start fail in any of the ways
-  Adit knows, without running or changing the server, and try every notification, dialog and banner.
-- A new version pops up with what changed in it, and Settings shows the same notes formatted.
-- The Overview says when Paper, Purpur, Fabric, Quilt, Forge or NeoForge has a newer build for your
-  Minecraft version, and updates it in one click after a backup.
-- Quitting Adit no longer leaves a new background service running, which could stop an update installing.
-- Missing mod warnings leave out what only players' computers need and what your server software cannot
-  load. Where Adit cannot tell, you can dismiss the warning.
+- The Content page is now called Mods or Plugins, after what the server takes.
+- Uptime on the Overview counts every second with rolling digits, and is hidden while the server is offline.
+- A server's error and progress banners float at the top of all its pages while you scroll, and the lost connection strip floats above everything, without moving the page. The older service strip can be dismissed.
+- The startup screen is one flat surface with only the window buttons, and a failed connection animates in. The top bar and sidebar icons follow as it leaves.
+- Buttons in error and warning notices are red or orange to match, instead of green.
 - Check boxes fill with the theme colour, and the tick draws in from the bottom.
 - Software icons and names beside a server stay grey, and fade into their colour when you point at them.
 - New fonts: Geist for the interface and Sora for headings, instead of Inter.
 - A newer Adit replaces an older background service by itself. While servers are running it waits for them
   to stop, and opening Adit asks whether to restart it at once.
+
+### Fixed
+
+- Quitting Adit no longer leaves a new background service running, which could stop an update installing.
+- Missing mod warnings leave out what only players' computers need and what your server software cannot load. Where Adit cannot tell, you can dismiss the warning.
 
 ## v0.2.0
 
