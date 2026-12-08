@@ -1,9 +1,8 @@
-import { html, icon, el, render, actions, server, invoke, attempt, confirm, ask, popup, duration, banners, bannerActions } from "../core.js";
+import { html, icon, el, render, actions, server, invoke, attempt, confirm, ask, popup, duration } from "../core.js";
 
 export function playersPage(root, id) {
   let tab = "online", data = null, error = "", alive = true;
   const page = el(html`<div style="display:contents">
-    <div class="pv-banners" style="display:contents"></div>
     <div class="head"><div class="grow"><h1 class="title">Players</h1><p class="pv-sub"></p></div></div>
     <div class="seg pv-tabs"></div>
     <div class="pv-tools" style="display:contents"></div>
@@ -80,7 +79,6 @@ export function playersPage(root, id) {
     const counts = { online: s.players.length, whitelist: data?.whitelist.length, ops: data?.ops.length, banned: data ? data.banned.length + data.bannedIps.length : undefined, known: data?.known.length };
     render(q(".pv-tabs"), html`${[["online", "Online"], ["whitelist", "Whitelist"], ["ops", "Operators"], ["banned", "Banned"], ["known", "Seen before"]].map(([k, l]) => html`<button data-act="tab" data-k="${k}" aria-pressed="${k === tab}">${l}${counts[k] != null ? ` (${counts[k]})` : ""}</button>`)}`);
     q(".pv-sub").textContent = s.status === "running" ? "Changes apply immediately." : s.status === "stopped" ? "Server offline. Changes apply on the next start." : "The server is busy starting or stopping.";
-    render(q(".pv-banners"), html`${banners(s)}`);
     tools();
     const next = String(rows());
     if (next !== listMarkup) render(q(".pv-list"), (listMarkup = next));
@@ -111,7 +109,6 @@ export function playersPage(root, id) {
   }
 
   actions(page, {
-    ...bannerActions,
     tab: (t) => { tab = t.dataset.k; draw(); },
     message: async (t) => {
       const text = await ask(`Message ${t.dataset.name}`, "Message", "", "Send");

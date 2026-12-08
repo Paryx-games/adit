@@ -354,8 +354,10 @@
       <div class="menu" id="themeMenu" role="menu"></div>
       <div class="menu" id="shellMenu" role="dialog" aria-label="Running programs"></div>
     </header>
+    <!-- outside the page, so it stays put whatever is scrolled or open -->
+    <div class="svc-banner" id="svcBanner" role="alert" hidden></div>
     <main id="main" tabindex="-1">
-      <div class="svc-banner" id="svcBanner" role="alert" hidden></div>
+      <div class="pinned" id="serverBanners"></div>
       <div class="wrap" id="page"></div>
     </main>
     <div id="boot" role="status" aria-live="polite" data-link="wait">

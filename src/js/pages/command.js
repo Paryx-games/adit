@@ -1,5 +1,5 @@
 /* Options for a command server: only what is needed to run it. Adit never changes its files. */
-import { html, icon, el, render, actions, server, invoke, attempt, toast, bannerActions, removeServer, pickPlayit } from "../core.js";
+import { html, icon, el, render, actions, server, invoke, attempt, toast, removeServer, pickPlayit } from "../core.js";
 
 export function commandOptions(root, id) {
   const s = server(id);
@@ -43,7 +43,6 @@ export function commandOptions(root, id) {
   });
 
   actions(page, {
-    ...bannerActions,
     pickPlayit: () => pickPlayit(id),
     open: () => attempt(() => invoke("reveal", { id, what: "server", path: "" })),
     remove: () => {

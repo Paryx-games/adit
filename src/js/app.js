@@ -1,6 +1,6 @@
 // Window shell, routing and event wiring.
 
-import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer, offerUpdate, software, openUrl, contentName, restartDialog, outdatedStrip, coded } from "./core.js";
+import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer, offerUpdate, software, openUrl, contentName, restartDialog, outdatedStrip, coded, banners, bannerActions, actions } from "./core.js";
 import { THEMES, applyTheme, setTheme, onTheme } from "./theme.js";
 import { tooltips } from "./tooltips.js";
 import { watchControls } from "./ui.js";
@@ -139,6 +139,7 @@ function shell() {
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === route?.name));
   const s = route?.name === "server" ? server(route.id) : null;
   document.body.classList.toggle("no-side", !s);
+  set("serverBanners", s ? html`${banners(s)}` : "");
   if (s) {
     set("sideHead", html`<canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas><div><b>${s.name}</b><small>${software(s, `${s.kindLabel} ${s.mcVersion}`)}</small></div>`);
     set("sideNav", html`${tabsFor(s).map(([k, label, ic]) => html`<a class="item ${route.tab === k ? "on" : ""} ${k === "access" && s.public?.stale ? "alert" : ""}" data-mk="${k}" href="#/server/${s.id}/${k}" data-tip="${label}" data-when="side" data-pos="right" ${route.tab === k ? html`aria-current="page"` : ""}>${icon(ic)}<span class="lbl">${label}</span>${k === "access" && s.public?.stale ? html`<span class="sr-only"> (the address changed)</span>` : ""}</a>`)}`);
@@ -205,6 +206,7 @@ function chrome() {
   $("winMin").onclick = () => appWindow().minimize();
   $("winMax").onclick = () => appWindow().toggleMaximize();
   $("winClose").onclick = () => appWindow().close();
+  actions($("serverBanners"), bannerActions);
   $("skip").onclick = () => $("main").focus();
 
   const menu = $("themeMenu"), button = $("themeBtn");

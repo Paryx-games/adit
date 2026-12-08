@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, copy, duration, uptime, gb, when, bytes, STATUS, powerButtons, powerActions, banners, bannerActions, software, pickPlayit, softwareUpdateBanner } from "../core.js";
+import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, copy, duration, uptime, gb, when, bytes, STATUS, powerButtons, powerActions, software, pickPlayit, softwareUpdateBanner } from "../core.js";
 import { roll } from "../motion.js";
 import { consoleView } from "../console.js";
 import { chartView } from "../chart.js";
@@ -157,7 +157,7 @@ export function overview(root, id) {
   function update() {
     const s = server(id);
     loadSoftware();
-    const next = String(html`${banners(s)}${softwareBanner(s)}`);
+    const next = String(html`${softwareBanner(s)}`);
     if (next !== bannerMarkup) render(q(".ov-banners"), (bannerMarkup = next));
     hero();
     stats();
@@ -171,7 +171,6 @@ export function overview(root, id) {
 
   actions(page, {
     ...powerActions,
-    ...bannerActions,
     updateSoftware: async () => {
       if (updating) return;
       updating = true;

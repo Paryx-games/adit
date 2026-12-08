@@ -1,10 +1,9 @@
-import { html, icon, el, render, actions, server, invoke, attempt, confirm, ask, modal, popup, bytes, when, copy, banners, bannerActions } from "../core.js";
+import { html, icon, el, render, actions, server, invoke, attempt, confirm, ask, modal, popup, bytes, when, copy } from "../core.js";
 import { typeOptions, generation } from "../worldgen.js";
 
 export function worldsPage(root, id) {
   let worlds = null, error = "", alive = true;
   const page = el(html`<div style="display:contents">
-    <div class="wd-banners" style="display:contents"></div>
     <div class="head"><div class="grow"><h1 class="title">Worlds</h1><p class="wd-sub"></p></div><button class="btn go wd-new" data-act="create">${icon("plus")}New world</button></div>
     <section class="card"><ul class="rows wd-list"></ul></section>
   </div>`);
@@ -21,7 +20,6 @@ export function worldsPage(root, id) {
 
   function draw() {
     const s = server(id);
-    render(q(".wd-banners"), html`${banners(s)}`);
     q(".wd-sub").textContent = stopped() ? "Create, switch and reset worlds." : "Stop the server to change worlds.";
     q(".wd-new").disabled = !stopped();
     render(q(".wd-list"), worlds ? html`${worlds.map(row)}` : html`<li class="nothing">${error || "Loading..."}</li>`);
@@ -79,7 +77,6 @@ export function worldsPage(root, id) {
   }
 
   actions(page, {
-    ...bannerActions,
     create,
     seed: (t) => copy(t.dataset.seed),
     use: (t) => run("world_activate", { name: t.dataset.name }, `Now using ${t.dataset.name}`),

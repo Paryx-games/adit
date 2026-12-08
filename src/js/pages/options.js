@@ -1,5 +1,5 @@
 import { motdEditor } from "../motd.js";
-import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, ask, modal, dialog, toast, gb, iconPicker, pickPicture, refreshIcon, banners, bannerActions, powerActions, duplicateServer, removeServer, software } from "../core.js";
+import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, ask, modal, dialog, toast, gb, iconPicker, pickPicture, refreshIcon, powerActions, duplicateServer, removeServer, software } from "../core.js";
 
 // settings shown with friendly controls; anything else is in the full list below
 const FIELDS = [
@@ -27,7 +27,6 @@ export function optionsPage(root, id) {
   const changedProps = {}, changedServer = {}, changedRec = {}, changedUpnp = {}, changedSync = {};
   const s0 = server(id);
   const page = el(html`<div style="display:contents">
-    <div class="ob-banners" style="display:contents"></div>
     <div class="head"><div class="grow"><h1 class="title">Options</h1><p class="ob-sub"></p></div></div>
     <div class="ob-body" style="display:contents"><div class="nothing">Loading...</div></div>
     <div class="savebar" hidden><span class="grow ob-note"></span><button class="btn sm" data-act="reset">Discard</button><button class="btn sm go" data-act="save">${icon("save")}Save changes</button></div>
@@ -390,7 +389,6 @@ export function optionsPage(root, id) {
   }
 
   actions(page, {
-    ...bannerActions,
     kill: powerActions.kill,
     uploadIcon: () => uploadIcon(),
     openDir: () => attempt(() => invoke("reveal", { id, what: "server", path: "" })),
@@ -468,7 +466,6 @@ export function optionsPage(root, id) {
   let status = s0.status, task = !!s0.task;
   function refresh() {
     const s = server(id);
-    render(q(".ob-banners"), html`${banners(s)}`);
     q(".ob-sub").textContent = s.dir;
     bar();
   }

@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, server, invoke, attempt, confirm, modal, dialog, openUrl, bytes, toast, banners, bannerActions, contentName, missingBanner } from "../core.js";
+import { html, icon, el, render, actions, server, invoke, attempt, confirm, modal, dialog, openUrl, bytes, toast, contentName, missingBanner } from "../core.js";
 import { exportMods } from "../clientpack.js";
 import { enterBlocks, pulse } from "../motion.js";
 import { importFolder } from "../folder.js";
@@ -21,7 +21,6 @@ export function contentPage(root, id) {
   const noun = () => listing?.noun || guess;
 
   const page = el(html`<div style="display:contents">
-    <div class="ct-banners" style="display:contents"></div>
     <div class="head"><div class="grow"><h1 class="title">${contentName(server(id))}</h1><p class="ct-sub"></p></div>
       ${contentName(server(id)) === "Mods" ? html`<button class="btn sm" data-act="export">${icon("download")}Export client mods</button>` : ""}
       <button class="btn sm" data-act="add">${icon("upload")}Add file</button>
@@ -197,7 +196,6 @@ export function contentPage(root, id) {
   q(".ct-sort").onchange = (e) => { sort = e.target.value; search(); };
 
   actions(page, {
-    ...bannerActions,
     tab: (t) => {
       tab = t.dataset.k;
       t.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b === t));
@@ -311,11 +309,9 @@ export function contentPage(root, id) {
 
   drawInstalled();
   load(false);
-  let lastStatus = server(id).status, bannerMarkup = "";
+  let lastStatus = server(id).status;
   function refresh() {
     const s = server(id);
-    const b = String(html`${banners(s)}`);
-    if (b !== bannerMarkup) render(q(".ct-banners"), (bannerMarkup = b));
     if (s.status !== lastStatus) { lastStatus = s.status; drawInstalled(); }
   }
   refresh();

@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, server, invoke, attempt, copy, dropFeed, peek, STATUS, powerButtons, powerActions, banners, bannerActions } from "../core.js";
+import { html, icon, el, render, actions, server, invoke, attempt, copy, dropFeed, peek, STATUS, powerButtons, powerActions } from "../core.js";
 import { consoleView } from "../console.js";
 
 export function consolePage(root, id) {
@@ -8,7 +8,6 @@ export function consolePage(root, id) {
     (!needle || l.text.toLowerCase().includes(needle));
   const term = consoleView(id, { full: true, filter });
   const page = el(html`<div style="display:contents">
-    <div class="cv-banners" style="display:contents"></div>
     <div class="head"><div class="grow"><h1 class="title">Console</h1></div><div class="row cv-power"></div></div>
     <div class="row">
       <div class="seg">${[["all", "All"], ["warn", "Warnings"], ["err", "Errors"]].map(([k, l]) => html`<button data-act="level" data-k="${k}" aria-pressed="${k === "all"}">${l}</button>`)}</div>
@@ -24,18 +23,15 @@ export function consolePage(root, id) {
   q(".cv-term").appendChild(term.node);
   q("input[type=search]").oninput = (e) => { needle = e.target.value.toLowerCase(); term.redraw(); };
 
-  let bannerMarkup = "", powerMarkup = "";
+  let powerMarkup = "";
   function update() {
     const s = server(id);
-    const b = String(html`${banners(s)}`);
-    if (b !== bannerMarkup) render(q(".cv-banners"), (bannerMarkup = b));
     const p = String(html`<span class="chip status" data-s="${s.status}">${STATUS[s.status]}</span>${powerButtons(s, true)}`);
     if (p !== powerMarkup) render(q(".cv-power"), (powerMarkup = p));
     term.refresh();
   }
   actions(page, {
     ...powerActions,
-    ...bannerActions,
     level: (t) => {
       level = t.dataset.k;
       page.querySelectorAll(".seg button").forEach((b) => b.setAttribute("aria-pressed", b === t));

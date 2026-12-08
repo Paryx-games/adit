@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, server, invoke, attempt, confirm, modal, bytes, when, toast, banners, bannerActions } from "../core.js";
+import { html, icon, el, render, actions, server, invoke, attempt, confirm, modal, bytes, when, toast } from "../core.js";
 
 const KIND = { manual: "Manual", auto: "Automatic", safety: "Safety copy" };
 const UNITS = [["minutes", 1], ["hours", 60], ["days", 1440]];
@@ -11,7 +11,6 @@ export function backupsPage(root, id) {
   const unit = [...UNITS].reverse().find(([, m]) => every && every % m === 0)?.[1] || 60;
   const amount = every ? every / unit : 6;
   const page = el(html`<div style="display:contents">
-    <div class="bv-banners" style="display:contents"></div>
     <div class="head"><div class="grow"><h1 class="title">Backups</h1><p class="bv-sub"></p></div>
       <button class="btn go" data-act="create">${icon("plus")}Create backup</button></div>
     <section class="card"><h2>When to back up <small>runs while Adit is open</small></h2><div class="body form bv-plan">
@@ -37,7 +36,6 @@ export function backupsPage(root, id) {
 
   function draw() {
     const s = server(id);
-    render(q(".bv-banners"), html`${banners(s)}`);
     q('[data-act="create"]').disabled = !!s.task || !s.installed || s.status === "starting" || s.status === "stopping";
     const size = list?.reduce((a, b) => a + b.size, 0) || 0;
     q(".bv-sub").textContent = list ? `${list.length} backup${list.length === 1 ? "" : "s"} · ${bytes(size)}` : "";
@@ -90,7 +88,6 @@ export function backupsPage(root, id) {
   });
 
   actions(page, {
-    ...bannerActions,
     pruneNow: async () => {
       try {
         const n = await invoke("backups_prune", { id });
