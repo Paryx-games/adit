@@ -31,6 +31,8 @@ body:not(.rail-open) .dot { left: calc(50% + 6px); }
 #searchMenu { right: 180px; width: 260px; }
 #searchMenu canvas { width: 24px; height: 24px; border-radius: 6px; image-rendering: pixelated; }
 #searchMenu button.sel { background: var(--s4); }
+/* the two icon buttons read as one group, closer than the rest of the bar */
+#shellBtn + #themeBtn { margin-left: -8px; }
 #themeMenu { right: 130px; }
 #shellMenu { right: 130px; width: min(560px, calc(100vw - 80px)); max-height: min(60vh, 520px); overflow: auto; padding: 10px 12px; }
 #shellMenu .sh-item { display: grid; grid-template-columns: auto auto 1fr; align-items: center; column-gap: 8px; row-gap: 2px; width: 100%; padding: 8px 10px; border-radius: var(--r); text-align: left; }
