@@ -76,6 +76,18 @@ call it a danger zone.
   success, a failed save, timeouts and broken replies.
 - Say what was verified, what was not, and what you noticed but left alone.
 
+## Documentation site
+
+`docs/` is the source of the GitBook documentation site, written for the people who use Adit.
+
+- Every new feature, fix or other change in behaviour goes into `docs/` in the same commit as the code, as
+  well as `CHANGELOG.md`. Check that no page still describes the old behaviour.
+- Edit the page that already covers the subject. Add a page only for a new subject, and list it in
+  `docs/SUMMARY.md`.
+- Mark something not yet released with **New in vX.Y.Z**.
+- Pictures go in `docs/.gitbook/assets/`.
+- Say what the person sees and does, using the names on screen. No code or internals.
+
 ## Stop and ask first
 
 Before removing a feature, a destructive migration, a large architectural change or weakening any
