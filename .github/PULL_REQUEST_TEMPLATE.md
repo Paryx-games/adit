@@ -19,6 +19,6 @@
 <!-- Complete each item: check it when done, use N/A when it does not apply, or leave it unchecked only when outstanding and explain the gap in Testing. This template is flexible; tailor the checklist while retaining the relevant review coverage. See CONTRIBUTING.md. -->
 
 - [ ] Relevant checks and results are recorded in Testing; applicable omissions or failures are explained.
-- [ ] Changelog updated for user-visible changes (N/A if not applicable).
+- [ ] Changelog updated for user-visible changes, under Added, Changed, Fixed or Security in that order (N/A if not applicable).
 - [ ] Security-sensitive changes (IPC, the updater, file paths, command handling) reviewed (N/A if none apply).
 - [ ] Diff reviewed for unrelated files, secrets, local data, and build artifacts.

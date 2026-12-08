@@ -69,6 +69,8 @@ call it a danger zone.
   real screen and the developer page call, so the preview cannot drift.
 - Anything a person would notice goes in `CHANGELOG.md` in the same commit, under the pending
   `## vX.Y.Z` section, or `## Unreleased` once that version is published.
+- Within a changelog section, group entries under `### Added`, `### Changed`, `### Fixed` and
+  `### Security`, always in that order. Leave out a heading with nothing under it.
 - Check the diff, not just that the build passes.
 - Try changes in the app with `ADIT_DATA_DIR` set to a throwaway folder, never against real servers, and
   never stop a background service you did not start.

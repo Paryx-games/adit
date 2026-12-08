@@ -49,7 +49,9 @@ node scripts/contrast.cjs
 ```
 
 CI runs only the checks that your changed files need, and a final job fails if anything it selected did
-not pass. Add a line to `## Unreleased` in `CHANGELOG.md` for anything a user would notice.
+not pass. Add a line to `## Unreleased` in `CHANGELOG.md` for anything a user would notice, under
+`### Added`, `### Changed`, `### Fixed` or `### Security`. Keep the headings in that order and leave out
+empty ones.
 
 ## Interface guidelines
 
