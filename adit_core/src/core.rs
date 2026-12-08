@@ -304,7 +304,11 @@ impl Core {
         let max_players = props::max_players(&game);
         let eula = props::eula_accepted(&game);
         let playit_exe = server.playit_exe().map(|p| p.display().to_string());
-        let kind_label = server.kind.label();
+        let kind_label = if server.external() {
+            "Script"
+        } else {
+            server.kind.label()
+        };
         let id = server.id.clone();
         self.live(&id, |l| View {
             unmanaged: server.unmanaged(),
