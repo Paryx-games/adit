@@ -12,7 +12,7 @@
 - Uptime on the Overview counts every second with rolling digits, and is hidden while the server is offline.
 - Public access for a custom server is a single page with its own playit program, port forwarding and your domain, without the setup guide or Bedrock.
 - Servers added with "Run a server" can now be backed up and restored.
-- A playit program chosen for a custom server runs inside Adit instead of in its own window. A new terminal button at the top shows what it and Adit's own playit are printing.
+- A playit program chosen for a custom server runs hidden inside Adit instead of in its own window. On the Scripts page, it and any script can be shown in a terminal window instead. A new terminal button at the top shows what it and Adit's own playit are printing.
 - A developer page under Settings, behind a warning: make the next server start fail in any of the ways
   Adit knows, without running or changing the server, and try every notification, dialog and banner.
 - A new version pops up with what changed in it, and Settings shows the same notes formatted.

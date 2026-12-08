@@ -100,6 +100,7 @@ input[type="range"] { width: 100%; accent-color: var(--brand); }
 input[type="checkbox"] { accent-color: var(--brand); width: 16px; height: 16px; flex: none; }
 .check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
 .check input { margin-top: 3px; }
+.check > span { min-width: 0; overflow-wrap: anywhere; }
 .check b { color: var(--contrast); font-weight: 600; display: block; }
 .check small { color: var(--muted); display: block; }
 

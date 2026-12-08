@@ -186,13 +186,20 @@ fn start(
     if !dir.is_dir() {
         return Err("The server folder is missing".into());
     }
-    let mut cmd = crate::runtime::shell_command(&script.command, dir);
+    let window = script.window;
+    let (mut cmd, out) = if window {
+        let cmd = crate::runtime::window_command(&script.command, dir);
+        (cmd, Stdio::null as fn() -> Stdio)
+    } else {
+        let cmd = crate::runtime::shell_command(&script.command, dir);
+        (cmd, Stdio::piped as fn() -> Stdio)
+    };
     cmd.env("ADIT_SERVER_DIR", dir)
         .env("ADIT_EVENT", event.map_or("manual", Trigger::word))
         .envs(extra)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stdin(out())
+        .stdout(out())
+        .stderr(out())
         .kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
@@ -207,17 +214,19 @@ fn start(
             return Err("It is still running, so it was not started again".into());
         }
         let child = cmd.spawn().ctx("Could not run the script")?;
-        all.insert(
-            at.clone(),
-            Run {
-                name: script.name.clone(),
-                event,
-                running: true,
-                input: Some(tx),
-                kill: kill.clone(),
-                ..Run::default()
-            },
-        );
+        let mut run = Run {
+            name: script.name.clone(),
+            event,
+            running: true,
+            // a window takes its own typing
+            input: (!window).then_some(tx),
+            kill: kill.clone(),
+            ..Run::default()
+        };
+        if window {
+            run.push(crate::runtime::IN_WINDOW.into());
+        }
+        all.insert(at.clone(), run);
         child
     };
     core.job.adopt(&child);
@@ -439,7 +448,7 @@ pub fn shells(core: &Core, open: Option<&str>) -> Vec<Shell> {
             );
             shell.state = run.state();
             shell.running = run.running;
-            (shell.input, shell.stop) = (run.running, run.running);
+            (shell.input, shell.stop) = (run.input.is_some(), run.running);
             if run.running {
                 out.push(shell);
             } else {
@@ -550,6 +559,7 @@ mod tests {
             name: name.into(),
             command: command.into(),
             when: vec![Trigger::Join],
+            window: false,
         };
         assert!(save(&core, &id, script("", "ask.bat")).is_err());
         assert!(save(&core, &id, script("Ask", "a\nb")).is_err());
@@ -589,5 +599,11 @@ mod tests {
 
         remove(&core, &id, &sid).unwrap();
         assert!(shells(&core, None).is_empty());
+    }
+
+    #[test]
+    fn scripts_saved_before_the_window_choice_stay_hidden() {
+        let old = r#"{"id":"a","name":"Ask","command":"ask.bat","when":[]}"#;
+        assert!(!serde_json::from_str::<Script>(old).unwrap().window);
     }
 }

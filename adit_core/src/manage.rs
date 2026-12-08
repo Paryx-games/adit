@@ -438,6 +438,7 @@ pub async fn create_with(core: &Arc<Core>, req: NewServer, pack: Option<&Path>) 
         stop_command: String::new(),
         run_playit: false,
         playit_path: String::new(),
+        playit_window: false,
         bedrock: Default::default(),
         scripts: Vec::new(),
         imported: false,
@@ -749,6 +750,7 @@ pub async fn import(core: &Arc<Core>, req: Import) -> R<String> {
         stop_command: String::new(),
         run_playit: false,
         playit_path: String::new(),
+        playit_window: false,
         bedrock: Default::default(),
         scripts: Vec::new(),
         imported: true,
@@ -830,6 +832,7 @@ pub struct Patch {
     pub stop_command: Option<String>,
     pub run_playit: Option<bool>,
     pub playit_path: Option<String>,
+    pub playit_window: Option<bool>,
     pub jar: Option<String>,
     pub backups: Option<BackupPlan>,
     pub sync: Option<SyncPlan>,
@@ -990,6 +993,9 @@ pub fn update(core: &Arc<Core>, id: &str, p: Patch) -> R<()> {
             }
         }
         if s.unmanaged() {
+            if let Some(v) = p.playit_window {
+                s.playit_window = v;
+            }
             if let Some(v) = p.run_playit {
                 s.run_playit = v;
             }

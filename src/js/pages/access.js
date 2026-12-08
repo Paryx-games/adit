@@ -242,7 +242,7 @@ export function accessPage(root, id) {
     const next = String(html`<div class="setting"><div><b>Your own playit program</b><small class="selectable">${s.playitExe || "Optional. Runs while the server does."}</small></div>
         <div class="row"><button class="btn sm" data-act="pickPlayit">${icon("file")}${s.playitExe ? "Change" : "Choose"}</button>
         ${s.playitExe || s.runPlayit ? html`<label class="switch"><input type="checkbox" name="runPlayit" aria-label="Run playit with the server" ${s.runPlayit ? "checked" : ""}><i></i></label>` : ""}</div></div>
-      ${s.runPlayit ? html`<p class="muted">Adit's own playit is not used for this server. Output is under the terminal button at the top.</p>` : ""}`);
+      ${s.runPlayit ? html`<p class="muted">Adit's own playit is not used for this server. ${s.playitWindow ? "It shows in a terminal window." : "Output is under the terminal button at the top."}</p>` : ""}`);
     if (box.innerHTML === "" || next !== drawnOwn) render(box, (drawnOwn = next));
     // two agents would knock each other off, so only one of them is offered
     q(".nw-playit").hidden = s.runPlayit;

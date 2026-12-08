@@ -450,7 +450,8 @@ fn start_own_playit(core: &Arc<Core>, server: &Server) {
     if sys.processes().values().any(|p| p.exe() == Some(&exe)) {
         return core.log(&id, "you", "Playit is already running");
     }
-    let mut child = match spawn_playit(core, &exe, true) {
+    let window = server.playit_window;
+    let mut child = match spawn_playit(core, &exe, true, window) {
         Ok(c) => c,
         Err(e) => return core.log(&id, "warn", format!("Could not start playit: {e}")),
     };
@@ -458,6 +459,9 @@ fn start_own_playit(core: &Arc<Core>, server: &Server) {
     core.live(&id, |l| {
         l.companion = Some(tx);
         l.companion_log.clear();
+        if window {
+            l.companion_log.push_back(IN_WINDOW.into());
+        }
     });
     core.log(&id, "you", "Started playit");
     let core = core.clone();
@@ -487,7 +491,7 @@ fn start_own_playit(core: &Arc<Core>, server: &Server) {
             if plain && refused {
                 plain = false;
                 core.live(&id, |l| l.companion_log.clear());
-                if let Ok(next) = spawn_playit(&core, &exe, false) {
+                if let Ok(next) = spawn_playit(&core, &exe, false, false) {
                     child = next;
                     continue;
                 }
@@ -504,19 +508,25 @@ fn spawn_playit(
     core: &Core,
     exe: &std::path::Path,
     stdout_flag: bool,
+    window: bool,
 ) -> std::io::Result<tokio::process::Child> {
-    let mut cmd = tokio::process::Command::new(exe);
-    if stdout_flag {
-        // plain lines instead of its full screen view
-        cmd.arg("--stdout");
-    }
+    let mut cmd = if window {
+        let mut cmd = in_window(&exe.display().to_string(), "");
+        cmd.stdout(Stdio::null()).stderr(Stdio::null());
+        cmd
+    } else {
+        let mut cmd = tokio::process::Command::new(exe);
+        if stdout_flag {
+            // plain lines instead of its full screen view
+            cmd.arg("--stdout");
+        }
+        cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd
+    };
     if let Some(dir) = exe.parent() {
         cmd.current_dir(dir);
     }
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+    cmd.stdin(Stdio::null()).kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
     let child = cmd.spawn()?;
@@ -573,6 +583,50 @@ pub(crate) fn shell_command(command: &str, dir: &std::path::Path) -> tokio::proc
         c
     } else {
         line_command(&located(command, dir))
+    };
+    cmd.current_dir(dir);
+    cmd
+}
+
+/// What is listed for a program whose output is in a window rather than in Adit.
+pub(crate) const IN_WINDOW: &str = "Running in its own window";
+
+/// Opens `program` in a terminal window of its own, which is Windows Terminal where that is the
+/// default. A hidden PowerShell opens it and waits, so it can still be stopped and its exit code read:
+/// opening it directly would hand the new window the service's own empty input and output.
+fn in_window(program: &str, args: &str) -> tokio::process::Command {
+    const OPEN: &str = "$ErrorActionPreference = 'Stop'; \
+        $run = @{ FilePath = $env:ADIT_PROGRAM; PassThru = $true; Wait = $true }; \
+        if ($env:ADIT_ARGS) { $run.ArgumentList = $env:ADIT_ARGS }; \
+        exit (Start-Process @run).ExitCode";
+    let mut c = tokio::process::Command::new("powershell");
+    // passed through the environment, so nothing in a path or command is read as PowerShell
+    c.args(["-NoProfile", "-NonInteractive", "-Command", OPEN])
+        .env("ADIT_PROGRAM", program)
+        .env("ADIT_ARGS", args);
+    c
+}
+
+/// `shell_command`, but in a window the person can see and type into.
+pub(crate) fn window_command(command: &str, dir: &std::path::Path) -> tokio::process::Command {
+    let bare = command.trim_matches('"');
+    let script = dir.join(bare);
+    let ends = |ext: &str| bare.to_ascii_lowercase().ends_with(ext) && script.is_file();
+    let mut cmd = if ends(".ps1") {
+        in_window(
+            "powershell",
+            &format!(
+                "-NoProfile -ExecutionPolicy Bypass -File \"{}\"",
+                script.display()
+            ),
+        )
+    } else if ends(".sh") {
+        in_window("bash", &format!("\"{}\"", script.display()))
+    } else {
+        in_window(
+            "cmd.exe",
+            &format!("/d /s /c \"{}\"", located(command, dir)),
+        )
     };
     cmd.current_dir(dir);
     cmd

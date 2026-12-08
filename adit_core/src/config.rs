@@ -383,6 +383,9 @@ pub struct Server {
     /// Where that program is, when it was pointed out rather than found.
     #[serde(default)]
     pub playit_path: String,
+    /// Show that program in a terminal window instead of running it hidden inside Adit.
+    #[serde(default)]
+    pub playit_window: bool,
     #[serde(default)]
     pub bedrock: Bedrock,
     /// Programs run alongside this server, in its folder.
@@ -400,6 +403,9 @@ pub struct Script {
     /// When it runs on its own. It can always be run by hand.
     #[serde(default)]
     pub when: Vec<Trigger>,
+    /// Show it in a terminal window instead of running it hidden inside Adit.
+    #[serde(default)]
+    pub window: bool,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
