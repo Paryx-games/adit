@@ -175,7 +175,7 @@ function serverMenu(id, at) {
     }),
     ...(idle && !s.unmanaged ? [item("copy", "Duplicate", () => duplicateServer(id))] : []),
     ...(s.status === "stopped" ? [{ sep: true }, s.unmanaged
-      ? item("x", "Remove from Adit", () => removeServer(id))
+      ? item("x", "Remove from Adit", () => removeServer(id), { danger: true })
       : item("trash", "Remove", () => removeServer(id), { danger: true })] : []),
   ], { start: true, cls: "server-menu" });
 }

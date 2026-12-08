@@ -123,7 +123,7 @@ export function optionsPage(root, id) {
         <button class="btn sm" data-act="duplicate" ${s.status !== "stopped" || s.task || !s.installed ? "disabled" : ""}>${icon("copy")}Duplicate</button></div></div></section>`}
 
       ${s.unmanaged ? html`<section class="card"><h2>Remove from Adit</h2><div class="body">
-        <div class="setting"><div><b>Take it off the list</b><small>Your files and backups are not deleted.</small></div><button class="btn sm" data-act="delete" ${s.status !== "stopped" ? "disabled" : ""}>Remove</button></div>
+        <div class="setting"><div><b>Take it off the list</b><small>Your files and backups are not deleted.</small></div><button class="btn sm stop" data-act="delete" ${s.status !== "stopped" ? "disabled" : ""}>Remove</button></div>
         <div class="setting"><div><b>Force kill</b><small>Ends a frozen server without saving.</small></div><button class="btn sm" data-act="kill" data-id="${id}" ${s.status === "stopped" ? "disabled" : ""}>Force kill</button></div>
       </div></section>` : html`<section class="card danger-zone"><h2>Danger zone</h2><div class="body">
         <div class="setting"><div><b>Force kill</b><small>Ends a frozen server without saving.</small></div><button class="btn sm stop" data-act="kill" data-id="${id}" ${s.status === "stopped" ? "disabled" : ""}>Force kill</button></div>

@@ -797,7 +797,7 @@ export async function removeServer(id, before) {
   const s = server(id);
   // nothing of a custom server's is ever deleted, so there is nothing to choose or to type
   const choice = s.unmanaged
-    ? (await confirm("Remove from Adit", `Take ${s.name} out of Adit? Your files and backups are not deleted.`, "Remove")) && { deleteFiles: false }
+    ? (await confirm("Remove from Adit", `Take ${s.name} out of Adit? Your files and backups are not deleted.`, "Remove", true)) && { deleteFiles: false }
     : await modal({
     title: `Remove ${s.name}`,
     body: html`<p>Type the server name to confirm.</p><input class="input" name="n" autocomplete="off" aria-label="Server name">

@@ -15,7 +15,7 @@ export function commandOptions(root, id) {
       <div class="setting wide"><div><b>Restart after a crash</b><small>Starts it again if it ends on its own with an error.</small></div><label class="switch"><input type="checkbox" name="recovery" aria-label="Restart after a crash" ${s.recovery.enabled ? "checked" : ""}><i></i></label></div>
     </div></section>
     <section class="card"><h2>Remove from Adit</h2><div class="body">
-      <div class="setting"><div><b>Take it off the list</b><small>Your files and backups are not deleted.</small></div><button class="btn sm" data-act="remove">Remove</button></div>
+      <div class="setting"><div><b>Take it off the list</b><small>Your files and backups are not deleted.</small></div><button class="btn sm stop" data-act="remove">Remove</button></div>
     </div></section>
   </div>`);
   root.appendChild(page);
