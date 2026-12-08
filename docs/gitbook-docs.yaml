@@ -1,0 +1,12 @@
+$schema: https://api.gitbook.com/gitbook-docs.yaml
+site:
+  title: Adit Docs
+  structure:
+    # GitBook matches entries by key. Changing one replaces the space.
+    - type: space
+      key: documentation
+      title: Documentation
+      path: documentation
+      default: true
+      content:
+        directory: ./
