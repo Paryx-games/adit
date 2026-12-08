@@ -102,7 +102,8 @@ const SCREENS = [
   }],
   ["bootFail", "Start-up failure", () => {
     bootScreen.show();
-    bootScreen.fail("Could not reach the service: connection refused", () => { bootScreen.service("ok", "Connected"); bootScreen.hide(); });
+    bootScreen.service("wait", "Connecting...");
+    setTimeout(() => bootScreen.fail("Could not reach the service: connection refused", () => { bootScreen.service("ok", "Connected"); bootScreen.hide(); }), 900);
   }],
 ];
 
