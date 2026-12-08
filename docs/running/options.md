@@ -4,14 +4,17 @@ description: Memory, Java, game settings and the message of the day.
 
 # Server options
 
-Press **Save changes** after editing. On a running server, changes apply after a restart.
+Pick a section on the left (**New in v0.4.0**), then press **Save changes** after editing. On a running server, changes apply after a restart.
 
-* **General** - name, icon, public address and starting with the service
+* **General** - name, icon, starting with the service and your public address
+* **Game settings** - the world, players, rules and performance, and **All properties** for the rest of `server.properties`
 * **Message of the day** - a formatting toolbar and preview, with optional rotation between messages
 * **Java and memory** - how much memory, which Java and extra JVM arguments, including Aikar's flags
-* **Game settings** - the common `server.properties` values, and **All properties** for the rest
-* **Software** - change the Minecraft version. Adit backs up first. Going back to an older version can corrupt a world.
-* **Duplicate** - a second copy with the same world, add-ons and settings, for example to try an update
+* **Automation** - restarting after a crash, and schedules
+* **Files and version** - the server folder, changing the Minecraft version and duplicating the server. Adit backs up before a version change. Going back to an older version can corrupt a world.
+* **Remove** - force kill a frozen server, or remove it
+
+PvP and command blocks are offered only for Minecraft versions before 1.21.9.
 
 Scripts and custom servers have fewer options.
 

@@ -692,3 +692,18 @@ input[type="checkbox"]:not(.switch input):focus-visible { outline: 2px solid var
 .rl-slide output { width: 2ch; text-align: right; color: var(--contrast); font-weight: 600; font-variant-numeric: tabular-nums; }
 .eula-home:empty { display: none; }
 @media (max-width: 720px) { .rl-slide { width: 130px; } }
+
+/* a server's Options: icons on headings, labels and rows */
+.h-t, .f-t { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.h-t > .i { width: 18px; height: 18px; flex: none; color: var(--muted); }
+.f-t > .i { width: 15px; height: 15px; flex: none; color: var(--muted); }
+.danger-zone .h-t > .i { color: var(--red); }
+.setting.opt { justify-content: flex-start; }
+.setting.opt > .i { width: 18px; height: 18px; flex: none; color: var(--muted); }
+.setting.opt > .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.setting.opt + .setting.opt { border-top: 1px solid var(--s4); }
+.setting.opt > .input, .setting.opt > .ui-ctl { width: 220px; flex: none; }
+.setting.opt > .ui-num { width: 130px; flex: none; }
+.set-pages { display: grid; gap: 16px; min-width: 0; }
+@media (max-width: 760px) { .set-nav .set-link { white-space: nowrap; } }
+@media (max-width: 720px) { .setting.opt { flex-wrap: wrap; } .setting.opt > .grow { flex-basis: calc(100% - 40px); } }

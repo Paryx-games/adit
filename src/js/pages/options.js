@@ -1,29 +1,43 @@
 import { motdEditor } from "../motd.js";
-import { gamemodeOptions, difficultyOptions } from "../worldgen.js";
+import { gamemodeOptions, difficultyOptions, readsRuleProperties } from "../worldgen.js";
+import { mark, cardHead, fieldLabel, settingRow, switchRow, sectionNav } from "../settings-ui.js";
 import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, ask, modal, dialog, toast, gb, iconPicker, pickPicture, refreshIcon, powerActions, duplicateServer, removeServer, software } from "../core.js";
 
-// settings shown with friendly controls; anything else is in the full list below
-const FIELDS = [
-  ["server-port", "Port", "number"],
-  ["max-players", "Player slots", "number"],
-  ["gamemode", "Default gamemode", gamemodeOptions],
-  ["difficulty", "Difficulty", difficultyOptions],
-  ["view-distance", "View distance", "number", "Chunks sent to players"],
-  ["simulation-distance", "Simulation distance", "number", "Chunks that keep ticking"],
-  ["spawn-protection", "Spawn protection", "number", "Radius only operators can edit"],
-  ["level-name", "World folder", "text"],
-  ["level-seed", "World seed", "text", "Only used when a world is generated"],
-  ["online-mode", "Verify accounts with Mojang (Online mode)", "bool", "Turning this off lets anyone use any name"],
-  ["pvp", "Player versus player", "bool"],
-  ["hardcore", "Hardcore", "bool"],
-  ["allow-flight", "Allow flight", "bool"],
-  ["enable-command-block", "Command blocks", "bool"],
-  ["white-list", "Whitelist", "bool"],
+// settings shown with friendly controls, as [property, label, type, help, icon]; the rest are in the full list below
+const GAME = [
+  ["World", [
+    ["level-name", "World folder", "text", "Which folder the world is kept in.", "folder"],
+    ["level-seed", "World seed", "text", "Only used when a world is generated.", "dices"],
+    ["gamemode", "Default gamemode", gamemodeOptions, "What new players start in.", "gamepad-2"],
+    ["difficulty", "Difficulty", difficultyOptions, "How hard monsters and hunger hit.", "swords"],
+    ["hardcore", "Hardcore", "bool", "One life: dying puts a player in spectator.", "skull"],
+  ]],
+  ["Players", [
+    ["max-players", "Player slots", "number", "How many can be on at once.", "users"],
+    ["online-mode", "Verify accounts with Mojang (Online mode)", "bool", "Turning this off lets anyone use any name.", "shield"],
+    ["white-list", "Whitelist", "bool", "Only people you add on the Players page can join.", "crown"],
+  ]],
+  ["Rules", [
+    ["pvp", "Player versus player", "bool", "Players can hurt each other.", "sword"],
+    ["allow-flight", "Allow flight", "bool", "Stops players being kicked for flying, for example with mods.", "bird"],
+    ["enable-command-block", "Command blocks", "bool", "Lets command blocks run.", "puzzle"],
+    ["spawn-protection", "Spawn protection", "number", "Radius only operators can edit.", "house"],
+  ]],
+  ["Performance and network", [
+    ["view-distance", "View distance", "range", "Chunks sent to players. Lower is easier on this computer.", "mountain"],
+    ["simulation-distance", "Simulation distance", "range", "Chunks that keep ticking.", "compass"],
+    ["server-port", "Port", "number", "The number players connect to.", "anchor"],
+  ]],
 ];
 const ALWAYS = ["server-port", "max-players", "gamemode", "difficulty", "online-mode", "white-list"];
+// ignored in server.properties from 1.21.9, where they became game rules
+const OLD_RULES = ["pvp", "enable-command-block"];
+const SECTIONS = [["general", "General", "home"], ["game", "Game settings", "gamepad-2"], ["motd", "Message of the day", "palette"], ["java", "Java and memory", "cpu"], ["automation", "Automation", "clock"], ["files", "Files and version", "folder"], ["remove", "Remove", "trash"]];
+let lastSection = "general";
 const AIKAR = "-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1";
 
 export function optionsPage(root, id) {
+  let section = lastSection;
   let props = {}, javas = [], versions = null, alive = true;
   const changedProps = {}, changedServer = {}, changedRec = {}, changedUpnp = {}, changedSync = {};
   const s0 = server(id);
@@ -41,94 +55,120 @@ export function optionsPage(root, id) {
     q(".ob-note").textContent = server(id).status === "stopped" ? "You have unsaved changes." : "Unsaved changes. They apply after a restart.";
   }
 
-  function field([key, label, type, help, wide]) {
+  function field([key, label, type, help, glyphName]) {
     const v = props[key] ?? "";
-    if (type === "bool")
-      return html`<div class="setting"><div><b>${label}</b>${help ? html`<small>${help}</small>` : ""}</div><label class="switch"><input type="checkbox" data-prop="${key}" aria-label="${label}" ${v === "true" ? "checked" : ""}><i></i></label></div>`;
-    const control = typeof type === "function"
-      ? html`<select class="input" data-prop="${key}">${type(v)}</select>`
-      : html`<input class="input" type="${type}" data-prop="${key}" value="${v}">`;
-    return html`<label class="field ${wide ? "wide" : ""}"><span>${label}</span>${control}${help ? html`<small>${help}</small>` : ""}</label>`;
+    if (type === "bool") return switchRow(glyphName, label, help, html`data-prop="${key}"`, v === "true");
+    let control;
+    if (typeof type === "function") control = html`<select class="input" data-prop="${key}" aria-label="${label}">${type(v)}</select>`;
+    else if (type === "range") {
+      // a value set by hand outside the usual range must still show as it is
+      const n = +v || 10;
+      control = html`<div class="rl-slide"><input type="range" data-prop="${key}" aria-label="${label}" min="${Math.min(3, n)}" max="${Math.max(32, n)}" value="${n}"><output>${n}</output></div>`;
+    } else control = html`<input class="input" type="${type}" data-prop="${key}" aria-label="${label}" value="${v}">`;
+    return settingRow(glyphName, label, help, control, key);
+  }
+
+  function showSection() {
+    const nav = q(".set-nav");
+    if (!nav) return;
+    const { unmanaged } = server(id);
+    const list = SECTIONS.filter(([k]) => !unmanaged || (k !== "game" && k !== "motd"));
+    if (!list.some(([k]) => k === section)) section = "general";
+    lastSection = section;
+    render(nav, sectionNav(list, section));
+    page.querySelectorAll(".set-sec").forEach((x) => { x.hidden = x.dataset.section !== section; });
   }
 
   function body() {
     const s = server(id);
-    const shown = FIELDS.filter((f) => f[0] in props || ALWAYS.includes(f[0]));
+    const old = readsRuleProperties(s.mcVersion);
+    const groups = GAME.map(([name, fields]) => [name, fields.filter(([k]) => (k in props || ALWAYS.includes(k)) && (old || !OLD_RULES.includes(k)))]).filter(([, fields]) => fields.length);
     const maxMb = state.system.memoryMb || 16384;
-    render(q(".ob-body"), html`
-      <section class="card"><h2>General</h2><div class="body form">
-        <label class="field"><span>Name</span><input class="input" data-key="name" value="${s.name}" maxlength="40"></label>
-        <div class="setting wide"><div><b>Use my own public address</b><small>Normally the address on the Overview is the playit one, and Adit keeps it up to date. Turn this on only if you use port forwarding or your own domain.</small></div><label class="switch"><input type="checkbox" data-key="publicCustom" aria-label="Use my own public address" ${s.publicCustom ? "checked" : ""}><i></i></label></div>
-        <label class="field wide"><span>Public address</span><input class="input" data-key="publicAddress" value="${s.publicAddress}" placeholder="play.example.net" ${s.publicCustom ? "" : "disabled"}><small>Shown on the Overview for sharing.</small></label>
-        <div class="field wide"><span>Icon</span>${iconPicker(s.icon, { sid: id })}</div>
-        <div class="wide">
-          ${[["autoStart", "Start with the service", "Starts this server whenever the Adit service starts, which is when you sign in if that is switched on in Settings."], ["monitoring", "Live monitoring", "TPS and player locations over RCON, protected by a random password. Applies on the next start."]].filter(([k]) => k !== "monitoring" || !s.unmanaged).map(([k, l, h]) => html`<div class="setting"><div><b>${l}</b><small>${h}</small></div><label class="switch"><input type="checkbox" data-key="${k}" aria-label="${l}" ${s[k] ? "checked" : ""}><i></i></label></div>`)}
-        </div></div></section>
+    const busy = s.status !== "stopped" || !!s.task;
+    const sec = (name, content) => html`<div class="set-sec" data-section="${name}" ${name === section ? "" : "hidden"}>${content}</div>`;
+    render(q(".ob-body"), html`<div class="set-layout">
+      <nav class="set-nav" aria-label="Option sections"></nav>
+      <div class="set-pages">
+      ${sec("general", html`
+        <section class="card">${cardHead("home", "General")}<div class="body form">
+          <label class="field wide">${fieldLabel("flag", "Name")}<input class="input" data-key="name" value="${s.name}" maxlength="40"></label>
+          <div class="field wide">${fieldLabel("palette", "Icon")}${iconPicker(s.icon, { sid: id })}</div>
+          <div class="wide">
+            ${switchRow("play", "Start with the service", "Starts this server whenever the Adit service starts, which is when you sign in if that is switched on in Settings.", html`data-key="autoStart"`, s.autoStart)}
+            ${s.unmanaged ? "" : switchRow("pulse", "Live monitoring", "TPS and player locations over RCON, protected by a random password. Applies on the next start.", html`data-key="monitoring"`, s.monitoring)}
+          </div></div></section>
 
-      ${s.unmanaged ? "" : html`<section class="card"><h2>Message of the day <button class="btn sm" data-act="uploadIcon">${icon("upload")}Upload server icon</button></h2><div class="body ob-motd"></div></section>`}
+        <section class="card">${cardHead("globe", "Public access")}<div class="body">
+          ${settingRow("users", "Let friends join from outside your network", "Port forwarding and UPnP, playit.gg, and a custom domain are set up on this server's Public access tab.", html`<a class="btn sm" href="#/server/${id}/access" style="text-decoration:none">${icon("globe")}Open Public access</a>`)}
+          ${switchRow("anchor", "Use my own public address", "Normally the address on the Overview is the playit one, and Adit keeps it up to date. Turn this on only if you use port forwarding or your own domain.", html`data-key="publicCustom"`, s.publicCustom)}
+          <label class="field" style="margin-top:8px">${fieldLabel("globe", "Public address")}<input class="input" data-key="publicAddress" value="${s.publicAddress}" placeholder="play.example.net" ${s.publicCustom ? "" : "disabled"}><small>Shown on the Overview for sharing.</small></label>
+        </div></section>`)}
 
-      ${s.origin ? html`<section class="card"><h2>Original folder <span class="chip">${icon("folder")}Imported from this PC</span></h2><div class="body form">
-        <p class="muted wide">Adit runs its own copy of this server. The folder it was imported from, <b class="mono">${s.origin.path}</b>, is left alone unless you sync. A sync only adds or replaces newer files and never deletes anything.</p>
-        <div class="setting wide"><div><b>Copy changes back after the server stops</b><small>Runs after a clean stop, not after a crash, so a damaged world is not copied over the original.</small></div><label class="switch"><input type="checkbox" data-sync="pushOnStop" aria-label="Copy changes back after the server stops" ${s.origin.sync.pushOnStop ? "checked" : ""}><i></i></label></div>
-        <div class="setting wide"><div><b>Pick up changes before the server starts</b><small>Copies files that are newer in the original folder, for example after editing it by hand. Stop anything running there first.</small></div><label class="switch"><input type="checkbox" data-sync="pullOnStart" aria-label="Pick up changes before the server starts" ${s.origin.sync.pullOnStart ? "checked" : ""}><i></i></label></div>
-        <div class="row wide"><button class="btn" data-act="syncPull" ${s.status !== "stopped" || s.task ? "disabled" : ""}>${icon("download")}Update from original</button><button class="btn" data-act="syncPush" ${s.status !== "stopped" || s.task ? "disabled" : ""}>${icon("upload")}Copy to original</button></div>
-        <p class="muted wide" role="status">${s.origin.lastResult ? html`${s.origin.lastResult}${s.origin.lastSync ? html` · ${new Date(s.origin.lastSync).toLocaleString()}` : ""}` : "Not synced yet."}</p>
-      </div></section>` : ""}
+      ${s.unmanaged ? "" : sec("game", html`
+        <section class="card">${cardHead("gamepad-2", "Game settings", html`<small>server.properties</small>`)}<div class="body rl">
+          ${groups.map(([name, fields]) => html`<div class="rl-group"><h3>${name}</h3>${fields.map(field)}</div>`)}
+        </div></section>
+        <section class="card">${cardHead("file-cog", "All properties", html`<button class="btn sm" data-act="toggleAll">${icon("chev-d")}Show</button>`)}<div class="body ob-all" hidden></div></section>`)}
 
-      <section class="card"><h2>Crash recovery</h2><div class="body form">
-        <div class="setting wide"><div><b>Restart after a crash</b><small>Starts the server again when it stops without being asked to. Stopping it yourself never restarts it.</small></div><label class="switch"><input type="checkbox" data-rec="enabled" aria-label="Restart after a crash" ${s.recovery.enabled ? "checked" : ""}><i></i></label></div>
-        <label class="field"><span>Wait before restarting (seconds)</span><input class="input" type="number" min="1" max="3600" data-rec="delaySecs" value="${s.recovery.delaySecs}"></label>
-        <label class="field"><span>Give up after this many restarts</span><input class="input" type="number" min="1" max="50" data-rec="maxRestarts" value="${s.recovery.maxRestarts}"></label>
-        <label class="field"><span>Counted within (minutes)</span><input class="input" type="number" min="1" max="1440" data-rec="windowMins" value="${s.recovery.windowMins}"><small>A server that keeps crashing is left stopped, with the reason in its console.</small></label>
-        <div class="setting wide"><div><b>Wait longer after each crash</b><small>Doubles the wait every time, up to 15 minutes.</small></div><label class="switch"><input type="checkbox" data-rec="backoff" aria-label="Wait longer after each crash" ${s.recovery.backoff ? "checked" : ""}><i></i></label></div>
-        <div class="setting wide"><div><b>Also restart after a clean exit</b><small>For a server that shuts itself down without being asked, for example from a plugin.</small></div><label class="switch"><input type="checkbox" data-rec="onCleanExit" aria-label="Also restart after a clean exit" ${s.recovery.onCleanExit ? "checked" : ""}><i></i></label></div>
-      </div></section>
+      ${s.unmanaged ? "" : sec("motd", html`
+        <section class="card">${cardHead("palette", "Message of the day", html`<button class="btn sm" data-act="uploadIcon">${icon("upload")}Upload server icon</button>`)}<div class="body ob-motd"></div></section>`)}
 
-      <section class="card"><h2>Schedules <button class="btn sm" data-act="addSchedule">${icon("plus")}Add</button></h2>
-        <ul class="rows ob-sched"></ul>
-        <div class="body muted">Times are in this computer's time zone. Schedules run while the Adit service runs, so keep it running in the background (Settings) for them to work with the window closed.</div></section>
+      ${sec("java", html`
+        <section class="card">${cardHead("cpu", "Java and memory")}<div class="body form">
+          <label class="field wide"><span class="f-t">${mark("zap")}Memory: <b class="ob-mem">${gb(s.memoryMb)} GB</b></span><input type="range" data-key="memoryMb" min="512" max="${maxMb - (maxMb % 512)}" step="512" value="${s.memoryMb}"><small>This computer has ${gb(maxMb)} GB. Leave a few GB for the system.</small></label>
+          <label class="field wide">${fieldLabel("box", "Java runtime")}<div class="row"><select class="input grow" data-key="javaPath" style="width:auto">
+            <option value="" data-icon="redo">Automatic (Java ${s.javaMajor}, downloaded if missing)</option>
+            ${javas.map((j) => html`<option value="${j.path}" data-icon="cpu" ${j.path === s.javaPath ? "selected" : ""}>Java ${j.version} - ${j.path}</option>`)}
+            ${s.javaPath && !javas.some((j) => j.path === s.javaPath) ? html`<option value="${s.javaPath}" data-icon="file" selected>${s.javaPath}</option>` : ""}
+          </select><button class="btn sm" data-act="browseJava">${icon("folder")}Browse</button></div></label>
+          <label class="field">${fieldLabel("check", "Required Java version")}<input class="input" type="number" min="8" max="99" data-key="javaMajor" value="${s.javaMajor}"></label>
+          ${s.imported ? html`<label class="field">${fieldLabel("file", "Server jar")}<input class="input" data-key="jar" value="${s.jar}"></label>` : html`<div></div>`}
+          <label class="field wide">${fieldLabel("term", "Extra JVM arguments")}<textarea class="input mono" rows="3" data-key="jvmArgs" spellcheck="false">${s.jvmArgs}</textarea><small><a class="link" data-act="aikar">Use Aikar's flags</a>, a common garbage collector tuning for Minecraft.</small></label>
+        </div></section>`)}
 
-      <section class="card"><h2>Public access</h2><div class="body"><div class="setting"><div><b>Let friends join from outside your network</b><small>Port forwarding and UPnP, playit.gg, and a custom domain are set up on this server's Public access tab.</small></div><a class="btn sm" href="#/server/${id}/access" style="text-decoration:none">${icon("globe")}Open Public access</a></div></div></section>
+      ${sec("automation", html`
+        <section class="card">${cardHead("redo", "Crash recovery")}<div class="body">
+          ${switchRow("redo", "Restart after a crash", "Starts the server again when it stops without being asked to. Stopping it yourself never restarts it.", html`data-rec="enabled"`, s.recovery.enabled)}
+          ${[["delaySecs", "clock", "Wait before restarting", "Seconds.", 3600], ["maxRestarts", "flag", "Give up after this many restarts", "A server that keeps crashing is left stopped, with the reason in its console.", 50], ["windowMins", "pulse", "Counted within", "Minutes.", 1440]].map(([k, g, label, help, max]) =>
+            settingRow(g, label, help, html`<input class="input" type="number" min="1" max="${max}" data-rec="${k}" aria-label="${label}" value="${s.recovery[k]}">`, k))}
+          ${switchRow("moon", "Wait longer after each crash", "Doubles the wait every time, up to 15 minutes.", html`data-rec="backoff"`, s.recovery.backoff)}
+          ${switchRow("stop", "Also restart after a clean exit", "For a server that shuts itself down without being asked, for example from a plugin.", html`data-rec="onCleanExit"`, s.recovery.onCleanExit)}
+        </div></section>
 
-      <section class="card"><h2>Java and memory</h2><div class="body form">
-        <label class="field wide"><span>Memory: <b class="ob-mem">${gb(s.memoryMb)} GB</b></span><input type="range" data-key="memoryMb" min="512" max="${maxMb - (maxMb % 512)}" step="512" value="${s.memoryMb}"><small>This computer has ${gb(maxMb)} GB. Leave a few GB for the system.</small></label>
-        <label class="field wide"><span>Java runtime</span><div class="row"><select class="input grow" data-key="javaPath" style="width:auto">
-          <option value="">Automatic (Java ${s.javaMajor}, downloaded if missing)</option>
-          ${javas.map((j) => html`<option value="${j.path}" ${j.path === s.javaPath ? "selected" : ""}>Java ${j.version} - ${j.path}</option>`)}
-          ${s.javaPath && !javas.some((j) => j.path === s.javaPath) ? html`<option value="${s.javaPath}" selected>${s.javaPath}</option>` : ""}
-        </select><button class="btn sm" data-act="browseJava">Browse</button></div></label>
-        <label class="field"><span>Required Java version</span><input class="input" type="number" min="8" max="99" data-key="javaMajor" value="${s.javaMajor}"></label>
-        ${s.imported ? html`<label class="field"><span>Server jar</span><input class="input" data-key="jar" value="${s.jar}"></label>` : html`<div></div>`}
-        <label class="field wide"><span>Extra JVM arguments</span><textarea class="input mono" rows="3" data-key="jvmArgs" spellcheck="false">${s.jvmArgs}</textarea><small><a class="link" data-act="aikar">Use Aikar's flags</a>, a common garbage collector tuning for Minecraft.</small></label>
-      </div></section>
+        <section class="card">${cardHead("clock", "Schedules", html`<button class="btn sm" data-act="addSchedule">${icon("plus")}Add</button>`)}
+          <ul class="rows ob-sched"></ul>
+          <div class="body muted">Times are in this computer's time zone. Schedules run while the Adit service runs, so keep it running in the background (Settings) for them to work with the window closed.</div></section>`)}
 
-      ${s.unmanaged ? "" : html`<section class="card"><h2>Game settings <small>server.properties</small></h2><div class="body">
-        <div class="form">${shown.filter((f) => f[2] !== "bool").map(field)}</div>
-        <div style="margin-top:12px">${shown.filter((f) => f[2] === "bool").map(field)}</div>
-      </div></section>
+      ${sec("files", html`
+        ${s.origin ? html`<section class="card">${cardHead("folder", "Original folder", html`<span class="chip">${icon("folder")}Imported from this PC</span>`)}<div class="body form">
+          <p class="muted wide">Adit runs its own copy of this server. The folder it was imported from, <b class="mono">${s.origin.path}</b>, is left alone unless you sync. A sync only adds or replaces newer files and never deletes anything.</p>
+          <div class="wide">
+            ${switchRow("upload", "Copy changes back after the server stops", "Runs after a clean stop, not after a crash, so a damaged world is not copied over the original.", html`data-sync="pushOnStop"`, s.origin.sync.pushOnStop)}
+            ${switchRow("download", "Pick up changes before the server starts", "Copies files that are newer in the original folder, for example after editing it by hand. Stop anything running there first.", html`data-sync="pullOnStart"`, s.origin.sync.pullOnStart)}
+          </div>
+          <div class="row wide"><button class="btn" data-act="syncPull" ${busy ? "disabled" : ""}>${icon("download")}Update from original</button><button class="btn" data-act="syncPush" ${busy ? "disabled" : ""}>${icon("upload")}Copy to original</button></div>
+          <p class="muted wide" role="status">${s.origin.lastResult ? html`${s.origin.lastResult}${s.origin.lastSync ? html` · ${new Date(s.origin.lastSync).toLocaleString()}` : ""}` : "Not synced yet."}</p>
+        </div></section>` : html`<section class="card">${cardHead("folder", "Server folder")}<div class="body">
+          ${settingRow("folder", html`<span class="selectable">${s.dir}</span>`, "The server's files. Adit's own settings and backups stay in Adit's data folder.", html`<div class="row"><button class="btn sm" data-act="openDir">${icon("folder")}Open</button><button class="btn sm" data-act="moveDir" ${s.status !== "stopped" ? "disabled" : ""}>${icon("external")}Move...</button></div>`)}
+        </div></section>`}
 
-      <section class="card"><h2>All properties <button class="btn sm" data-act="toggleAll">Show</button></h2><div class="body ob-all" hidden></div></section>`}
+        ${s.unmanaged ? "" : html`<section class="card">${cardHead("box", "Software", html`<small>${software(s, `${s.kindLabel} ${s.mcVersion}`)}${s.build ? ` · build ${s.build}` : ""}</small>`)}<div class="body">
+          <p class="muted" style="margin-bottom:10px">Changing version backs the server up first. Going back to an older version can corrupt a world.</p>
+          <div class="row"><select class="input ob-version" style="width:220px" aria-label="Version"><option>Loading versions...</option></select>
+          <button class="btn" data-act="version" disabled>${icon("download")}Install version</button></div></div></section>
+        <section class="card">${cardHead("copy", "Copy")}<div class="body">
+          ${settingRow("copy", "Duplicate this server", "Makes a second server with the same world, add-ons and settings, for example to try an update.", html`<button class="btn sm" data-act="duplicate" ${busy || !s.installed ? "disabled" : ""}>${icon("copy")}Duplicate</button>`)}
+        </div></section>`}`)}
 
-      ${!s.unmanaged ? html`<section class="card"><h2>Software <small>${software(s, `${s.kindLabel} ${s.mcVersion}`)}${s.build ? ` · build ${s.build}` : ""}</small></h2><div class="body">
-        <p class="muted" style="margin-bottom:10px">Changing version backs the server up first. Going back to an older version can corrupt a world.</p>
-        <div class="row"><select class="input ob-version" style="width:220px" aria-label="Version"><option>Loading versions...</option></select>
-        <button class="btn" data-act="version" disabled>${icon("download")}Install version</button></div></div></section>` : ""}
-
-      ${s.origin ? "" : html`<section class="card"><h2>Server folder</h2><div class="body">
-        <div class="setting"><div><b class="selectable">${s.dir}</b><small>The server's files. Adit's own settings and backups stay in Adit's data folder.</small></div>
-        <div class="row"><button class="btn sm" data-act="openDir">${icon("folder")}Open</button><button class="btn sm" data-act="moveDir" ${s.status !== "stopped" ? "disabled" : ""}>Move...</button></div></div></div></section>`}
-
-      ${s.unmanaged ? "" : html`<section class="card"><h2>Copy</h2><div class="body">
-        <div class="setting"><div><b>Duplicate this server</b><small>Makes a second server with the same world, add-ons and settings, for example to try an update.</small></div>
-        <button class="btn sm" data-act="duplicate" ${s.status !== "stopped" || s.task || !s.installed ? "disabled" : ""}>${icon("copy")}Duplicate</button></div></div></section>`}
-
-      ${s.unmanaged ? html`<section class="card"><h2>Remove from Adit</h2><div class="body">
-        <div class="setting"><div><b>Take it off the list</b><small>Your files and backups are not deleted.</small></div><button class="btn sm stop" data-act="delete" ${s.status !== "stopped" ? "disabled" : ""}>Remove</button></div>
-        <div class="setting"><div><b>Force kill</b><small>Ends a frozen server without saving.</small></div><button class="btn sm" data-act="kill" data-id="${id}" ${s.status === "stopped" ? "disabled" : ""}>Force kill</button></div>
-      </div></section>` : html`<section class="card danger-zone"><h2>Danger zone</h2><div class="body">
-        <div class="setting"><div><b>Force kill</b><small>Ends a frozen server without saving.</small></div><button class="btn sm stop" data-act="kill" data-id="${id}" ${s.status === "stopped" ? "disabled" : ""}>Force kill</button></div>
-        <div class="setting"><div><b>Remove server</b><small>${s.origin ? "Removes this server from Adit. The original folder it was imported from is never touched." : s.imported ? "Takes it out of Adit. You choose whether the files stay." : "Deletes this server. Files go to the Recycle Bin."}</small></div><button class="btn sm danger" data-act="delete" ${s.status !== "stopped" ? "disabled" : ""}>${icon("trash")}Remove</button></div>
-      </div></section>`}`);
+      ${sec("remove", s.unmanaged ? html`<section class="card">${cardHead("trash", "Remove from Adit")}<div class="body">
+          ${settingRow("trash", "Take it off the list", "Your files and backups are not deleted.", html`<button class="btn sm stop" data-act="delete" ${s.status !== "stopped" ? "disabled" : ""}>${icon("trash")}Remove</button>`)}
+          ${settingRow("zap", "Force kill", "Ends a frozen server without saving.", html`<button class="btn sm" data-act="kill" data-id="${id}" ${s.status === "stopped" ? "disabled" : ""}>${mark("zap")}Force kill</button>`)}
+        </div></section>` : html`<section class="card danger-zone">${cardHead("alert", "Danger zone")}<div class="body">
+          ${settingRow("zap", "Force kill", "Ends a frozen server without saving.", html`<button class="btn sm stop" data-act="kill" data-id="${id}" ${s.status === "stopped" ? "disabled" : ""}>${icon("stop")}Force kill</button>`)}
+          ${settingRow("trash", "Remove server", s.origin ? "Removes this server from Adit. The original folder it was imported from is never touched." : s.imported ? "Takes it out of Adit. You choose whether the files stay." : "Deletes this server. Files go to the Recycle Bin.", html`<button class="btn sm danger" data-act="delete" ${s.status !== "stopped" ? "disabled" : ""}>${icon("trash")}Remove</button>`)}
+        </div></section>`)}
+      </div></div>`);
+    showSection();
     loadVersions();
     schedules();
     motdCard();
@@ -210,6 +250,7 @@ export function optionsPage(root, id) {
 
   const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const WHAT = { restart: "Restart", start: "Start", stop: "Stop", backup: "Back up", command: "Run command" };
+  const SYMBOL = { restart: "redo", start: "play", stop: "stop", backup: "archive", command: "term" };
   const span = (m) => (m % 1440 === 0 ? `${m / 1440} day${m === 1440 ? "" : "s"}` : m % 60 === 0 ? `${m / 60} hour${m === 60 ? "" : "s"}` : `${m} minutes`);
   function describe(x) {
     const what = x.action === "command" ? `Run /${x.command}` : WHAT[x.action];
@@ -221,9 +262,9 @@ export function optionsPage(root, id) {
     const box = q(".ob-sched");
     if (!box) return;
     render(box, list.length
-      ? html`${list.map((x) => html`<li data-mk="${x.id}"><span class="bi">${icon("clock")}</span><div class="grow"><b>${x.label || WHAT[x.action]}</b><small>${describe(x)}</small></div>
+      ? html`${list.map((x) => html`<li data-mk="${x.id}"><span class="bi">${icon(SYMBOL[x.action] || "clock")}</span><div class="grow"><b>${x.label || WHAT[x.action]}</b><small>${describe(x)}</small></div>
           <label class="switch"><input type="checkbox" data-sched="${x.id}" aria-label="${x.label || WHAT[x.action]} enabled" ${x.enabled ? "checked" : ""}><i></i></label>
-          <button class="btn sm" data-act="editSchedule" data-sid="${x.id}">Edit</button>
+          <button class="btn sm" data-act="editSchedule" data-sid="${x.id}">${icon("file-cog")}Edit</button>
           <button class="btn sm icon" data-act="deleteSchedule" data-sid="${x.id}" aria-label="Delete ${x.label || WHAT[x.action]}" data-tip="Delete">${icon("trash")}</button></li>`)}`
       : html`<li class="muted">Nothing scheduled. Add a nightly restart, a backup or a command.</li>`);
   }
@@ -231,7 +272,8 @@ export function optionsPage(root, id) {
 
   async function editSchedule(existing) {
     const x = existing || { label: "", enabled: true, action: "restart", command: "", repeat: "daily", time: "04:00", days: [0, 1, 2, 3, 4, 5, 6], everyMins: 360, warnMins: [5, 1], lastRun: 0, id: "" };
-    const pick = (name, list, value) => html`<select class="input" name="${name}">${list.map(([v, l]) => html`<option value="${v}" ${v === value ? "selected" : ""}>${l}</option>`)}</select>`;
+    const art = { ...SYMBOL, daily: "redo", weekly: "grid", every: "clock" };
+    const pick = (name, list, value) => html`<select class="input" name="${name}">${list.map(([v, l]) => html`<option value="${v}" data-icon="${art[v] || "clock"}" ${v === value ? "selected" : ""}>${l}</option>`)}</select>`;
     const out = await modal({
       title: existing ? "Edit schedule" : "New schedule",
       body: html`<div class="form">
@@ -323,6 +365,7 @@ export function optionsPage(root, id) {
       page.querySelectorAll(`[data-prop="${key}"], [data-raw="${key}"]`).forEach((o) => {
         if (o !== t) o.type === "checkbox" ? (o.checked = value === "true") : (o.value = value);
       });
+      page.querySelectorAll(`.rl-slide [data-prop="${key}"]`).forEach((o) => { o.nextElementSibling.textContent = o.value; });
     } else if (t.dataset.rec || t.dataset.upnp) {
       const group = t.dataset.rec ? "recovery" : "upnp", key = t.dataset.rec || t.dataset.upnp;
       const target = t.dataset.rec ? changedRec : changedUpnp;
@@ -391,6 +434,7 @@ export function optionsPage(root, id) {
 
   actions(page, {
     kill: powerActions.kill,
+    section: (t) => { section = t.dataset.section; showSection(); },
     uploadIcon: () => uploadIcon(),
     openDir: () => attempt(() => invoke("reveal", { id, what: "server", path: "" })),
     moveDir: async () => {
@@ -424,7 +468,7 @@ export function optionsPage(root, id) {
     toggleAll: (t) => {
       const box = q(".ob-all");
       box.hidden = !box.hidden;
-      t.textContent = box.hidden ? "Show" : "Hide";
+      render(t, html`${icon("chev-d")}${box.hidden ? "Show" : "Hide"}`);
       if (!box.hidden) allProps();
     },
     syncPull: async () => {

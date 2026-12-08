@@ -6,6 +6,7 @@ import { roll } from "../motion.js";
 import { exportDialog } from "../clientpack.js";
 import { scriptDialog, playitDialog } from "./scripts.js";
 import { stepRail, reviewSummary, ruleMenu } from "../wizard.js";
+import { cardHead, fieldLabel, settingRow, switchRow, sectionNav } from "../settings-ui.js";
 import { gamemodeOptions, difficultyOptions, typeOptions } from "../worldgen.js";
 
 // asked once each time Adit is open
@@ -134,6 +135,12 @@ export function developerPage(root) {
       <div style="justify-self:stretch">${reviewSummary({ icon: "grass", title: "test-server", detail: "Paper 1.21.4", rows: [[0, "Preset", "Survival"], [1, "Software", "Paper 1.21.4"], [4, "Server", "4 GB memory, 20 players"]] })}</div>
       <div class="field" style="justify-self:stretch"><span>Dropdowns with icons</span><div class="row"><select class="input" aria-label="Test gamemode" style="width:200px">${gamemodeOptions("survival")}</select><select class="input" aria-label="Test difficulty" style="width:200px">${difficultyOptions("normal")}</select><select class="input" aria-label="Test world type" style="width:260px">${typeOptions("1.21.4", "normal")}</select></div></div>
       <div class="rl" style="justify-self:stretch">${ruleMenu()}</div>
+      <div class="set-nav" style="position:static">${sectionNav([["general", "General", "home"], ["game", "Game settings", "gamepad-2"], ["java", "Java and memory", "cpu"]], "game")}</div>
+      <section class="card" style="justify-self:stretch">${cardHead("gamepad-2", "Options card", html`<small>Made-up settings</small>`)}<div class="body">
+        <label class="field">${fieldLabel("flag", "Name")}<input class="input" value="test-server" aria-label="Test name"></label>
+        ${switchRow("shield", "Test switch", "With an icon beside it.", html`data-test="a"`, true)}
+        ${settingRow("copy", "Test action", "A row with a button.", html`<button type="button" class="btn sm">${icon("copy")}Duplicate</button>`)}
+      </div></section>
     </div></section>
     <section class="card"><h2>Banners <small>Their buttons do nothing here.</small></h2><div class="body" style="display:grid;gap:10px">${BANNERS.map((s) => banners(s))}${softwareUpdateBanner("Paper", true)}${softwareUpdateBanner("Paper", false)}${MISSING.map((m) => missingBanner(m, false))}</div></section>
   </div>`);

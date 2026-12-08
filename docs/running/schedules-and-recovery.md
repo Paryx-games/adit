@@ -4,7 +4,7 @@ description: Restart on a timetable, and after a crash.
 
 # Schedules and crash recovery
 
-Both are in the server's **Options**.
+Both are in the server's **Options**, under **Automation** (**New in v0.4.0**).
 
 ## Schedules
 
