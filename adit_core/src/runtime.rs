@@ -208,8 +208,11 @@ pub async fn start(core: &Arc<Core>, id: &str) -> R<()> {
         return Err("This server has not finished installing".into());
     }
     let mut busy = Busy::begin(core, id, "Preparing to start")?;
+    let fault = core.fault.lock().unwrap_or_else(|e| e.into_inner()).take();
     // a start that cannot proceed is still a fine moment to pick up edits made in the original folder
-    crate::sync::pull_before_start(core, id, &mut busy).await;
+    if fault.is_none() {
+        crate::sync::pull_before_start(core, id, &mut busy).await;
+    }
     // reserve the slot before the first await so a double click cannot launch twice
     let run = core.live(id, |l| {
         if l.status != Status::Stopped {
@@ -218,6 +221,7 @@ pub async fn start(core: &Arc<Core>, id: &str) -> R<()> {
         l.status = Status::Starting;
         l.run += 1;
         l.run_seq = l.seq;
+        l.faked = fault.is_some();
         l.stop_requested = false;
         l.players.clear();
         l.uuids.clear();
@@ -229,7 +233,10 @@ pub async fn start(core: &Arc<Core>, id: &str) -> R<()> {
         Ok(l.run)
     })?;
     core.changed();
-    let result = launch(core, &server, run, &mut busy).await;
+    let result = match fault {
+        Some(fault) => pretend(core, &server, run, &mut busy, fault).await,
+        None => launch(core, &server, run, &mut busy).await,
+    };
     if let Err(e) = &result {
         core.live(id, |l| {
             l.status = Status::Stopped;
@@ -240,6 +247,94 @@ pub async fn start(core: &Arc<Core>, id: &str) -> R<()> {
     }
     drop(busy);
     result
+}
+
+/// Plays out a developer test in place of a launch. No process is started.
+async fn pretend(
+    core: &Arc<Core>,
+    server: &Server,
+    run: u64,
+    busy: &mut Busy,
+    fault: &'static str,
+) -> R<()> {
+    let id = server.id.clone();
+    core.log(&id, "warn", "Developer test: this start is faked");
+    if fault == "java_download" {
+        for done in 1..=6u64 {
+            busy.progress("Downloading Java", done, Some(10));
+            sleep(Duration::from_millis(250)).await;
+        }
+    }
+    if let Some(why) = crate::faults::refusal(fault, props::port(&server.game_dir())) {
+        return Err(why);
+    }
+    let lines = crate::faults::output(fault, server.java_major);
+    let print = |core: &Core, id: &str| {
+        for line in &lines {
+            core.log(id, parse::level(line, true), line.clone());
+        }
+    };
+    let online = |core: &Core, id: &str| {
+        core.live(id, |l| {
+            l.status = Status::Running;
+            l.started_at = Some(now_ms());
+        });
+        core.changed();
+    };
+    match fault {
+        "stop_timeout" => {
+            let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+            let kill = Arc::new(Notify::new());
+            core.live(&id, |l| {
+                l.stdin = Some(tx);
+                l.kill = Some(kill.clone());
+            });
+            online(core, &id);
+            let core = core.clone();
+            tokio::spawn(async move {
+                tokio::select! {
+                    _ = kill.notified() => {}
+                    _ = rx.recv() => {
+                        sleep(Duration::from_secs(4)).await;
+                        core.log(&id, "err", "The server did not stop in time and was killed");
+                    }
+                }
+                core.live(&id, |l| l.stop_requested = true);
+                exited(&core, &id, run, Some(1));
+            });
+        }
+        "missing_plugin" => {
+            online(core, &id);
+            print(core, &id);
+            diagnosed(core, &id, true);
+            core.live(&id, |l| l.stop_requested = true);
+            exited(core, &id, run, Some(0));
+        }
+        "crash" | "gave_up" => {
+            core.want_running(&id, true);
+            online(core, &id);
+            let core = core.clone();
+            tokio::spawn(async move {
+                sleep(Duration::from_secs(2)).await;
+                for line in &lines {
+                    core.log(&id, "err", line.clone());
+                }
+                exited(&core, &id, run, Some(1));
+                if fault == "gave_up" {
+                    let why =
+                        "Not restarting again: 3 restarts in the last 10 minutes did not help.";
+                    core.log(&id, "err", why);
+                    core.alert(&id, "crashed", why);
+                }
+            });
+        }
+        _ => {
+            print(core, &id);
+            core.want_running(&id, true);
+            exited(core, &id, run, Some(1));
+        }
+    }
+    Ok(())
 }
 
 /// Records why a run went wrong, if its output says.
@@ -559,13 +654,16 @@ fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
         .flatten()
         .map(|p| format!("{}. ", p.title))
         .unwrap_or_default();
-    if !failed {
+    let faked = core.live(id, |l| l.faked);
+    if !failed && !faked {
         crate::sync::push_after_stop(core, id);
         crate::backups::after_stop(core, id);
     }
     core.players_changed(id);
     core.changed();
-    logs_after_stop(core, id);
+    if !faked {
+        logs_after_stop(core, id);
+    }
     {
         let (core, id) = (core.clone(), id.to_string());
         tokio::spawn(async move { net::close_for(&core, &id).await });

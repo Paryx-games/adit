@@ -1169,6 +1169,62 @@ mod tests {
         assert!(installed_target(d.path(), Kind::Quilt, "26.2", "0.30.2").is_none());
     }
 
+    #[tokio::test]
+    async fn every_developer_test_ends_in_a_stopped_server_that_says_why() {
+        use crate::core::Status;
+        let tmp = tempfile::tempdir().unwrap();
+        let core = Arc::new(Core::new(
+            tmp.path().join("data"),
+            crate::config::Store::default(),
+        ));
+        let id = add_command(
+            &core,
+            CommandServer {
+                name: "Test".into(),
+                command: "never-run".into(),
+                folder: tmp.path().display().to_string(),
+                stop_command: "stop".into(),
+            },
+        )
+        .unwrap();
+        // read as a Minecraft server, so that its failures are explained
+        core.edit_server(&id, |s| s.command.clear()).unwrap();
+        for fault in crate::faults::ALL {
+            let seq = core.live(&id, |l| l.seq);
+            *core.fault.lock().unwrap() = Some(fault.id);
+            let _ = crate::runtime::start(&core, &id).await;
+            if fault.id == "stop_timeout" {
+                crate::runtime::stop(&core, &id).unwrap();
+            }
+            for _ in 0..120 {
+                if core.live(&id, |l| l.status == Status::Stopped) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            core.live(&id, |l| {
+                assert_eq!(l.status, Status::Stopped, "{}", fault.id);
+                let said = l.console.iter().filter(|c| c.seq > seq).count();
+                assert!(said > 1, "{}", fault.id);
+                let explained = l.error.is_some() || l.problem.is_some();
+                assert!(explained || fault.id == "stop_timeout", "{}", fault.id);
+                let needs_reason = [
+                    "heap",
+                    "wrong_java",
+                    "bind",
+                    "world_open",
+                    "missing_mod",
+                    "client_mod",
+                    "bad_world",
+                    "missing_plugin",
+                ];
+                if needs_reason.contains(&fault.id) {
+                    assert!(l.problem.is_some(), "{}", fault.id);
+                }
+            });
+        }
+    }
+
     #[cfg(windows)]
     #[tokio::test]
     async fn a_command_server_is_read_from_the_folder_its_script_runs_in() {

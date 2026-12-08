@@ -1,0 +1,146 @@
+/* Tools for developing Adit: fake failures for the next server start, and a look at every notice,
+   dialog and banner. Nothing here changes a server. */
+import { html, icon, el, render, actions, invoke, attempt, confirm, modal, toast, banners, fixLabel, offerUpdate } from "../core.js";
+import { bootScreen } from "../boot.js";
+
+// asked once each time Adit is open
+let agreed = false;
+
+const TOASTS = [
+  ["ok", "Success", () => toast("Settings saved")],
+  ["err", "Error", () => toast("Could not reach Modrinth: the request timed out", true)],
+  ["act", "With a button", () => toast("Sodium installed", false, { label: "Restart", run: () => toast("Restart pressed") })],
+  ["long", "Long", () => toast("Could not move the folder to the Recycle Bin because a file in it is open in another program. Close it and try again, or move the folder by hand. ".repeat(2), true)],
+  ["many", "Six at once", () => { for (let i = 1; i <= 6; i++) setTimeout(() => toast(`Notification ${i} of 6`, i % 3 === 0), i * 90); }],
+];
+
+const ALERTS = [
+  ["Test server crashed", "It ran out of memory. Adit is starting it again."],
+  ["Test server crashed", "It is not running."],
+  ["Test server did not start", "Port 25565 is already in use."],
+  ["Test server was not backed up", "There is not enough space on the disk."],
+  ["Test server has a backup that was not copied", "The second folder could not be reached."],
+];
+
+const FIXES = [
+  ["It ran out of memory", "It had 4 GB. Giving it 6 GB should help.", { kind: "memory", mb: 6144 }],
+  ["Wrong Java version", "This needs Java 25. Adit can get it.", { kind: "java", major: 25 }],
+  ["Its port is taken", "Another program, often another server, is using the same port.", { kind: "port", port: 25566 }],
+  ["Something it needs is missing", "Not installed: fabric-api.", { kind: "install", projects: ["fabric-api"] }],
+  ["A mod stopped the server", "testmod failed while the server was loading it.", { kind: "disable", file: "testmod.jar" }],
+  ["The Minecraft EULA is not accepted", "Minecraft will not run until you agree to its licence.", { kind: "eula" }],
+  ["The world could not be loaded", "It may be damaged. A backup can bring it back.", { kind: "backups" }],
+  ["The world is already open", "Another copy of this server is still running.", null],
+];
+
+const sample = (extra) => ({ id: "", installed: true, task: null, error: null, problem: null, ...extra });
+const BANNERS = [
+  sample({ task: { label: "Downloading Java 25", progress: 0.42 } }),
+  sample({ task: { label: "Preparing to start", progress: null } }),
+  sample({ error: "The server stopped unexpectedly (exit code 1). Check the console." }),
+  sample({ installed: false }),
+  ...FIXES.map(([title, detail, fix]) => sample({ problem: { title, detail, fix } })),
+];
+
+const DIALOGS = [
+  ["stop", "Stop with players online", () => confirm("Stop server", "2 players are online and will be disconnected.", "Stop")],
+  ["kill", "Force kill", () => confirm("Force kill server", "Unsaved world changes will be lost.", "Kill", true)],
+  ["restore", "Restore a backup", () => confirm("Restore backup", 'Replace the server files with "Manual backup"? A safety backup of the current files is made first.', "Restore")],
+  ["problem", "A server failed", () => modal({ title: `Test server: ${FIXES[0][0]}`, body: html`<p>${FIXES[0][1]}</p>`, buttons: [{ label: "Not now", value: null }, { label: fixLabel(FIXES[0][2]), cls: "go", value: "fix" }] })],
+  ["update", "Update available", () => offerUpdate(
+    { newer: true, latest: "9.9.9", url: "", notes: "### Test notes\n\n- Something **new**.\n- Something `fixed`." },
+    () => toast("Nothing is installed in a test"),
+  )],
+];
+
+/** Shows a screen or strip for a few seconds, then puts things back. */
+const SCREENS = [
+  ["service", "Lost the service", () => {
+    const box = document.getElementById("svcBanner");
+    render(box, html`${icon("alert")}<span>Lost the connection to the Adit service. Your servers are not affected. Reconnecting...</span>`);
+    box.hidden = false;
+    setTimeout(() => { box.hidden = true; }, 4000);
+  }],
+  ["boot", "Start-up screen", () => {
+    bootScreen.show();
+    bootScreen.service("wait", "Connecting...");
+    setTimeout(() => { bootScreen.service("ok", "Connected"); bootScreen.hide(); }, 2500);
+  }],
+  ["bootFail", "Start-up failure", () => {
+    bootScreen.show();
+    bootScreen.fail("Could not reach the service: connection refused", () => { bootScreen.service("ok", "Connected"); bootScreen.hide(); });
+  }],
+];
+
+const buttons = (act, list) => html`<div class="row" style="flex-wrap:wrap">${list.map(([key, label]) => html`<button class="btn sm" data-act="${act}" data-k="${key}">${label}</button>`)}</div>`;
+
+export function developerPage(root) {
+  let faults = [], armed = null, delay = 0, alive = true;
+  const page = el(html`<div style="display:contents">
+    <div class="head"><div class="grow"><h1 class="title">Developer</h1><p>For testing Adit. Nothing here changes a server.</p></div><a class="btn" href="#/settings">Back to Settings</a></div>
+    <section class="card"><h2>Next server start <small class="dv-armed"></small></h2><div class="body dv-faults" style="display:grid;gap:14px"></div></section>
+    <section class="card"><h2>Notifications</h2><div class="body" style="display:grid;gap:14px">
+      <div class="field"><span>In Adit</span>${buttons("toast", TOASTS)}</div>
+      <div class="setting"><div><b>Wait 5 seconds first</b><small>Switch to another window to see the Windows notification.</small></div><label class="switch"><input type="checkbox" name="delay" aria-label="Wait 5 seconds first"><i></i></label></div>
+      <div class="field"><span>Alerts from the service</span>${buttons("alert", ALERTS.map(([title, body], i) => [i, `${title.replace("Test server ", "")}${i === 1 ? ", not restarting" : ""}`]))}</div>
+    </div></section>
+    <section class="card"><h2>Dialogs</h2><div class="body">${buttons("dialog", DIALOGS)}</div></section>
+    <section class="card"><h2>Screens</h2><div class="body">${buttons("screen", SCREENS)}</div></section>
+    <section class="card"><h2>Banners <small>Their buttons do nothing here.</small></h2><div class="body" style="display:grid;gap:10px">${BANNERS.map((s) => banners(s))}</div></section>
+  </div>`);
+
+  function draw() {
+    const groups = [...new Set(faults.map((f) => f.group))];
+    const chosen = faults.find((f) => f.id === armed);
+    page.querySelector(".dv-armed").textContent = chosen ? `Waiting: ${chosen.label}` : "Starts normally";
+    render(page.querySelector(".dv-faults"), html`
+      <p class="muted" style="margin:0">Pick one, then start any server. It is used once. The server is not run and fix buttons change nothing. If it restarts after a crash, that restart is real.</p>
+      ${groups.map((g) => html`<div class="field"><span>${g}</span><div class="row" style="flex-wrap:wrap">${faults.filter((f) => f.group === g).map((f) => html`<button class="btn sm ${f.id === armed ? "go" : ""}" aria-pressed="${f.id === armed}" data-act="arm" data-k="${f.id}">${f.label}</button>`)}</div></div>`)}`);
+  }
+  async function load() {
+    await attempt(async () => {
+      const got = await invoke("dev_faults");
+      faults = got.faults;
+      armed = got.armed;
+    });
+    if (alive) draw();
+  }
+
+  async function open() {
+    if (!agreed) {
+      agreed = !!(await modal({
+        title: "For developers only",
+        body: html`<p>These tools are for testing Adit. Touching things here may break the application.</p>`,
+        buttons: [{ label: "Go back", value: false }, { label: "I understand", cls: "go", value: true }],
+      }));
+    }
+    if (!alive) return;
+    if (!agreed) {
+      location.hash = "#/settings";
+      return;
+    }
+    root.appendChild(page);
+    load();
+  }
+
+  page.addEventListener("change", (e) => { if (e.target.name === "delay") delay = e.target.checked ? 5 : 0; });
+  actions(page, {
+    // picking the armed one again clears it
+    arm: async (t) => {
+      const next = armed === t.dataset.k ? null : t.dataset.k;
+      if (await attempt(() => invoke("dev_arm", { fault: next || "" }))) {
+        armed = next;
+        draw();
+      }
+    },
+    toast: (t) => TOASTS.find((x) => x[0] === t.dataset.k)[2](),
+    alert: (t) => {
+      const [title, body] = ALERTS[+t.dataset.k];
+      attempt(() => invoke("dev_alert", { title, body, delay }));
+    },
+    dialog: (t) => DIALOGS.find((x) => x[0] === t.dataset.k)[2](),
+    screen: (t) => SCREENS.find((x) => x[0] === t.dataset.k)[2](),
+  });
+  open();
+  return { destroy() { alive = false; } };
+}

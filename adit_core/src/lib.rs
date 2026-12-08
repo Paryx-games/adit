@@ -24,6 +24,7 @@ mod detect;
 mod diagnose;
 mod discover;
 mod download;
+mod faults;
 mod files;
 mod icons;
 mod inspect;

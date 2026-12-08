@@ -93,6 +93,8 @@ pub struct Live {
     pub error: Option<String>,
     /// Why the last run failed, where Adit can tell.
     pub problem: Option<Problem>,
+    /// This run is a developer test, so nothing may be done to the server on its account.
+    pub faked: bool,
     /// The console line count when this run began, so older runs are not read again.
     pub run_seq: u64,
     /// Console replies someone is waiting for, by the start of the message.
@@ -149,6 +151,8 @@ pub struct Core {
     /// Ports opened on the router, by server, and whether UDP was opened too.
     pub mappings: Mutex<HashMap<String, Vec<(u16, bool)>>>,
     pub started_at: i64,
+    /// A developer test waiting for the next server start.
+    pub fault: Mutex<Option<&'static str>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -162,6 +166,7 @@ impl Core {
         let logs = crate::logs::Logs::new(root.join("logs"));
         logs.configure(&store.settings);
         Self {
+            fault: Mutex::new(None),
             logs,
             root,
             events: Events::new(),

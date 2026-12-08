@@ -8,6 +8,7 @@ import { motion, swapPage, reveal, dismiss, play, enterBlocks, OUT, still } from
 import { home } from "./pages/home.js";
 import { newPage } from "./pages/new.js";
 import { settingsPage } from "./pages/settings.js";
+import { developerPage } from "./pages/developer.js";
 import { accessPage } from "./pages/access.js";
 import { bootScreen } from "./boot.js";
 import { overview } from "./pages/overview.js";
@@ -39,6 +40,7 @@ function parse(hash) {
   const p = hash.replace(/^#\/?/, "").split("/");
   if (p[0] === "new") return { name: "new", mode: ["import", "command", "modpack"].includes(p[1]) ? p[1] : "create" };
   if (p[0] === "settings") return { name: "settings" };
+  if (p[0] === "developer") return { name: "developer" };
   if (p[0] === "server" && server(p[1])) {
     // an address without a tab is "open this server": where you left it, or your chosen first tab
     const wanted = p[2] || leftOn.get(p[1]) || state.settings.serverTab;
@@ -79,7 +81,7 @@ async function navigate() {
   if ((location.hash || "#/") !== currentHash) navigate();
 }
 
-const LABELS = { home: "Home", new: "New server", settings: "Settings" };
+const LABELS = { home: "Home", new: "New server", settings: "Settings", developer: "Developer" };
 let firstMount = true;
 
 function mount(next) {
@@ -102,7 +104,7 @@ function mount(next) {
     if (route.player) page = playerPage(fresh, route.id, route.player);
     else if (route.name === "server" && route.tab === "options" && server(route.id)?.command) page = commandOptions(fresh, route.id);
     else if (route.name === "server") page = TABS.find((t) => t[0] === route.tab)[3](fresh, route.id);
-    else page = { home, new: newPage, settings: settingsPage }[route.name](fresh, route);
+    else page = { home, new: newPage, settings: settingsPage, developer: developerPage }[route.name](fresh, route);
     paint(fresh);
   });
   // every change of page slides in without ever starting invisible, then its blocks settle one after another

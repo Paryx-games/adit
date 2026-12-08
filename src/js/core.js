@@ -705,7 +705,7 @@ export const installUpdate = (version) => {
 
 let offering = false;
 /** Shows a newer version and what changed in it, in the middle of the window. */
-export async function offerUpdate(u = state.update) {
+export async function offerUpdate(u = state.update, onAccept = installUpdate) {
   if (!u?.newer || offering) return;
   offering = true;
   const install = await modal({
@@ -720,7 +720,7 @@ export async function offerUpdate(u = state.update) {
     buttons: [{ label: "Later", value: false }, { label: "Install and restart", cls: "go", value: true }],
   });
   offering = false;
-  if (install) await installUpdate(u.latest);
+  if (install) await onAccept(u.latest);
 }
 
 export function actionsForLinks(node) {

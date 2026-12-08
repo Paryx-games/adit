@@ -132,6 +132,9 @@ async fn apply_fix(core: &Arc<Core>, id: &str) -> R<()> {
     let problem = core
         .live(id, |l| l.problem.clone())
         .ok_or("There is nothing to fix")?;
+    if core.live(id, |l| l.faked) {
+        return Err("Developer test: nothing was changed".into());
+    }
     let result = match problem.fix.clone() {
         Some(Fix::Memory { mb }) => core.edit_server(id, |s| s.memory_mb = mb),
         Some(Fix::Java { major }) => core.edit_server(id, |s| {
@@ -346,6 +349,31 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
                 l.problem = None;
             });
             core.changed();
+            done()
+        }
+        "dev_faults" => {
+            let armed = *core.fault.lock().unwrap_or_else(|e| e.into_inner());
+            out(Ok(
+                serde_json::json!({ "faults": crate::faults::ALL, "armed": armed }),
+            ))
+        }
+        "dev_arm" => {
+            let wanted = a.get::<String>("fault")?;
+            *core.fault.lock().unwrap_or_else(|e| e.into_inner()) = crate::faults::known(&wanted);
+            done()
+        }
+        // sent a little later if asked, so the window can be left to see the Windows notification
+        "dev_alert" => {
+            let (title, body) = (a.get::<String>("title")?, a.get::<String>("body")?);
+            let delay = a.get::<u64>("delay")?.min(30);
+            let core = core.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
+                core.events.emit(
+                    "alert",
+                    serde_json::json!({ "id": "", "title": title, "body": body }),
+                );
+            });
             done()
         }
         "apply_fix" => apply_fix(core, &id()?).await.and_then(|()| done()),

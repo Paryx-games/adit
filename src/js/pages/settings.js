@@ -2,7 +2,7 @@ import { html, icon, el, render, actions, state, invoke, attempt, confirm, dialo
 import { THEMES, themePref, setTheme } from "../theme.js";
 import { reveal, enterBlocks } from "../motion.js";
 
-const SECTIONS = [["appearance", "Appearance", "palette"], ["servers", "Servers", "grid"], ["service", "Background service", "gear"], ["updates", "Updates and about", "download"], ["integrations", "Integrations", "box"]];
+const SECTIONS = [["appearance", "Appearance", "palette"], ["servers", "Servers", "grid"], ["service", "Background service", "gear"], ["updates", "Updates and about", "download"], ["integrations", "Integrations", "box"], ["developer", "Developer", "term"]];
 let lastSection = "appearance";
 
 export function settingsPage(root) {
@@ -152,6 +152,11 @@ export function settingsPage(root) {
   actionsForLinks(q(".st-upd"));
   actions(page, {
     sec: (t) => {
+      // a page of its own, which warns before it shows anything
+      if (t.dataset.sec === "developer") {
+        location.hash = "#/developer";
+        return;
+      }
       if (lastSection === t.dataset.sec) return;
       lastSection = t.dataset.sec;
       sections();
