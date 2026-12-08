@@ -68,7 +68,7 @@ export function contentPage(root, id) {
       return;
     }
     const hidden = dismissed();
-    render(q(".ct-missing"), html`${(listing.missing || []).filter((m) => !(m.unsure && hidden.includes(m.projectId))).map((m) => html`<div class="banner" data-mk="missing-${m.projectId}">${icon("alert")}<div class="grow"><b>${m.title} is ${m.disabledFile ? "turned off" : "missing"}</b>${m.neededBy.join(", ")} will not load without it.</div>
+    render(q(".ct-missing"), html`${(listing.missing || []).filter((m) => !(m.unsure && hidden.includes(m.projectId))).map((m) => html`<div class="banner" data-mk="missing-${m.projectId}">${icon("alert")}<div class="grow"><b>${m.title} is ${m.disabledFile ? "turned off" : "missing"}</b>${m.unsure ? `Adit can't tell if your server needs it for ${m.neededBy.join(", ")}.` : `${m.neededBy.join(", ")} may not load without it.`}</div>
       <button class="btn sm go" data-act="need" data-project="${m.projectId}" data-title="${m.title}" data-file="${m.disabledFile || ""}" ${s.task || (m.disabledFile && locked()) ? "disabled" : ""}>${m.disabledFile ? "Turn on" : "Install"}</button>
       ${m.unsure ? html`<button class="btn sm" data-act="notNeeded" data-project="${m.projectId}" data-tip="It may only be needed on players' computers">Dismiss</button>` : ""}</div>`)}`);
     const items = listing.items;
@@ -181,7 +181,7 @@ export function contentPage(root, id) {
     if (!box) return;
     const it = listing.items.find((i) => i.file === box.dataset.file);
     const others = !box.checked && it ? dependants(it) : [];
-    if (others.length && !(await confirm("Turn off", `${others.join(", ")} will not load without ${it.title}.`, "Turn off anyway"))) {
+    if (others.length && !(await confirm("Turn off", `${others.join(", ")} may not load without ${it.title}.`, "Turn off anyway"))) {
       box.checked = true;
       return;
     }
@@ -232,7 +232,7 @@ export function contentPage(root, id) {
     remove: async (t) => {
       const it = listing.items.find((i) => i.file === t.dataset.file);
       const others = it ? dependants(it) : [];
-      const warning = others.length ? ` ${others.join(", ")} will not load without it.` : "";
+      const warning = others.length ? ` ${others.join(", ")} may not load without it.` : "";
       if (!(await confirm("Delete file", `Move ${t.dataset.file} to the Recycle Bin?${warning}`, "Delete", true))) return;
       await attempt(() => invoke("content_remove", { id, file: t.dataset.file }));
       load();
