@@ -30,6 +30,7 @@ pub struct Client {
     closed: Arc<Notify>,
     pub pid: u32,
     pub version: String,
+    pub build: String,
 }
 
 impl Client {
@@ -59,8 +60,13 @@ impl Client {
         .await
         .map_err(|_| "The Adit service did not answer".to_string())?
         .ctx("The Adit service sent something unexpected")?;
-        let (pid, version) = match welcome {
-            Some(FromService::Welcome { pid, version, .. }) => (pid, version),
+        let (pid, version, build) = match welcome {
+            Some(FromService::Welcome {
+                pid,
+                version,
+                build,
+                ..
+            }) => (pid, version, build),
             Some(FromService::Refused { reason }) => return Err(reason),
             _ => return Err("The Adit service sent something unexpected".into()),
         };
@@ -135,6 +141,7 @@ impl Client {
             closed,
             pid,
             version,
+            build,
         })
     }
 
@@ -171,6 +178,31 @@ impl Client {
             .unwrap_or_else(|e| e.into_inner())
             .take()
             .unwrap_or_else(|| self.events.subscribe())
+    }
+
+    /// Whether the service was started by an earlier build of Adit.
+    pub fn outdated(&self) -> bool {
+        crate::update::is_outdated(&self.version, &self.build)
+    }
+
+    /// Stops the service when no server or file operation would be interrupted.
+    pub async fn retire_if_idle(&self, root: &Path) -> bool {
+        let Ok(status) = self.call("can_close", serde_json::json!({})).await else {
+            return false;
+        };
+        // anything unreadable counts as busy
+        if status["active"].as_bool() != Some(false) || status["running"].as_u64() != Some(0) {
+            return false;
+        }
+        // the reply can be lost as the service exits, so wait for it to withdraw service.json
+        let _ = self.call("quit", serde_json::json!({})).await;
+        for _ in 0..100 {
+            if read_info(root).is_none_or(|info| info.pid != self.pid) {
+                return true;
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+        false
     }
 
     pub fn is_alive(&self) -> bool {

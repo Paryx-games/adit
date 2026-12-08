@@ -37,6 +37,9 @@ pub enum FromService {
         protocol: u32,
         pid: u32,
         version: String,
+        /// Empty from releases and from services older than this field.
+        #[serde(default)]
+        build: String,
     },
     Refused {
         reason: String,

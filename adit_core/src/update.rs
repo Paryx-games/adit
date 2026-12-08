@@ -76,6 +76,33 @@ pub fn is_newer_stable_release(remote: &str, local: &str) -> bool {
     matches!((parse(remote), parse(local_version)), (Some(remote), Some(local)) if remote > local || (remote == local && is_prerelease))
 }
 
+/// Tells apart two builds of one version. Releases are told apart by their version alone.
+pub fn build_id() -> &'static str {
+    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ID.get_or_init(|| {
+        if !cfg!(debug_assertions) {
+            return String::new();
+        }
+        std::env::current_exe()
+            .and_then(std::fs::metadata)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis().to_string())
+            .unwrap_or_default()
+    })
+}
+
+/// Whether a running service comes from an earlier build than this one. A newer one is left alone.
+pub fn is_outdated(version: &str, build: &str) -> bool {
+    outdated((CURRENT, build_id()), (version, build))
+}
+
+fn outdated(mine: (&str, &str), theirs: (&str, &str)) -> bool {
+    is_newer_stable_release(mine.0, theirs.0)
+        || (mine.0 == theirs.0 && !mine.1.is_empty() && mine.1 != theirs.1)
+}
+
 fn release_tag(version: &str) -> Option<String> {
     let version = version.strip_prefix('v').unwrap_or(version);
     let parts = version.split('.').collect::<Vec<_>>();
@@ -420,6 +447,17 @@ mod tests {
             changelog("## New\n- Two.\n\n## SHA256\n- abc", "v1.2.0"),
             "## New\n- Two."
         );
+    }
+
+    #[test]
+    fn only_an_earlier_service_is_outdated() {
+        assert!(outdated(("0.3.0", ""), ("0.2.0", "")));
+        assert!(!outdated(("0.2.0", ""), ("0.3.0", "")));
+        assert!(!outdated(("0.3.0", ""), ("0.3.0", "")));
+        // a rebuilt development copy, including one whose service predates build ids
+        assert!(outdated(("0.3.0", "2"), ("0.3.0", "1")));
+        assert!(outdated(("0.3.0", "2"), ("0.3.0", "")));
+        assert!(!outdated(("0.3.0", "2"), ("0.3.0", "2")));
     }
 
     #[test]

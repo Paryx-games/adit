@@ -1,6 +1,6 @@
 // Window shell, routing and event wiring.
 
-import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, logo, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer, offerUpdate } from "./core.js";
+import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, logo, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer, offerUpdate, confirm } from "./core.js";
 import { THEMES, applyTheme, setTheme, onTheme } from "./theme.js";
 import { tooltips } from "./tooltips.js";
 import { watchControls } from "./ui.js";
@@ -400,7 +400,20 @@ function banner(status) {
   box.hidden = status.connected;
   if (!status.connected) {
     render(box, html`${icon("alert")}<span>Lost the connection to the Adit service. Your servers are not affected. Reconnecting${status.error ? html`: ${status.error}` : "..."}</span>`);
+  } else {
+    outdatedBanner();
   }
+}
+
+/** Only shows while servers keep an older service alive; an idle one is replaced without asking. */
+async function outdatedBanner() {
+  if (!(await invoke("service_outdated").catch(() => false))) return;
+  const box = $("svcBanner");
+  render(box, html`${icon("alert")}<span>An older Adit is still running your servers. It updates once they stop.</span><button class="btn sm">Restart now</button>`);
+  box.querySelector("button").onclick = async () => {
+    if (await confirm("Restart Adit?", "Your running servers will stop.", "Restart", true)) attempt(() => invoke("restart_service"));
+  };
+  box.hidden = false;
 }
 
 /* ---------- updates ---------- */
@@ -449,6 +462,8 @@ async function boot() {
     booted = true;
     popProblems();
     bootScreen.hide();
+    // a window opened after the service connected has missed that news
+    outdatedBanner();
     checkUpdate();
   } catch (e) {
     bootScreen.fail(`Could not reach the service: ${e}`, boot);

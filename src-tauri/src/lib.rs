@@ -94,6 +94,18 @@ async fn quit(app: tauri::AppHandle, link: L<'_>) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+async fn service_outdated(link: L<'_>) -> Result<bool, String> {
+    Ok(link.current().await.is_some_and(|c| c.outdated()))
+}
+
+/// Stops the service and its servers; the window then starts a service of its own build.
+#[tauri::command]
+async fn restart_service(link: L<'_>) -> Result<(), String> {
+    let _ = link.call("quit", json!({})).await;
+    Ok(())
+}
+
 /// Installs a downloaded update: the helper waits for Adit to exit, so everything is stopped first.
 #[tauri::command]
 async fn update_install(app: tauri::AppHandle, link: L<'_>, version: String) -> Result<(), String> {
@@ -157,7 +169,9 @@ pub fn run(in_tray: bool) {
             reveal,
             close_window,
             quit,
-            update_install
+            update_install,
+            service_outdated,
+            restart_service
         ])
         .build(tauri::generate_context!())
         .expect("error while running Adit")

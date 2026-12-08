@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::{broadcast::error::RecvError, RwLock};
-use tokio::time::{sleep, Instant};
+use tokio::time::{interval, sleep, Instant};
 
 pub struct Link {
     pub root: PathBuf,
@@ -18,6 +18,8 @@ pub struct Link {
 
 impl Link {
     pub fn new(root: PathBuf, exe: PathBuf) -> Self {
+        // taken before a rebuild can replace the file on disk
+        adit_core::update::build_id();
         Self {
             root,
             exe,
@@ -47,11 +49,18 @@ impl Link {
 /// Connects, forwards what the service says to the window, and reconnects when it goes away.
 pub async fn supervise(app: AppHandle, link: Arc<Link>) {
     let mut failures = 0u32;
+    // once per run, so a service that still differs afterwards is not restarted over and over
+    let mut retired = false;
     loop {
         match connect_or_start(&link.root, &link.exe, "interface").await {
             Ok(client) => {
                 failures = 0;
                 let client = Arc::new(client);
+                if !retired && client.outdated() && client.retire_if_idle(&link.root).await {
+                    retired = true;
+                    continue;
+                }
+                let mut idle_check = interval(Duration::from_secs(30));
                 let mut feed = client.subscribe();
                 *link.client.write().await = Some(client.clone());
                 let _ = app.emit(
@@ -76,6 +85,13 @@ pub async fn supervise(app: AppHandle, link: Arc<Link>) {
                             Err(RecvError::Closed) => break,
                         },
                         () = client.closed() => break,
+                        // a busy one is replaced as soon as its servers have stopped
+                        _ = idle_check.tick(), if !retired && client.outdated() => {
+                            if client.retire_if_idle(&link.root).await {
+                                retired = true;
+                                break;
+                            }
+                        }
                     }
                 }
                 *link.client.write().await = None;

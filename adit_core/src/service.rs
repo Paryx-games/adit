@@ -67,6 +67,7 @@ fn acquire_lock(root: &Path) -> R<Lock> {
 pub async fn run(root: PathBuf) -> R<()> {
     std::fs::create_dir_all(&root).ctx("Could not create the data folder")?;
     let _lock = acquire_lock(&root)?;
+    crate::update::build_id();
     let store = Store::load_or_recover(&root)?;
     let core = Arc::new(Core::new(root.clone(), store));
 
@@ -212,6 +213,7 @@ async fn serve(core: Arc<Core>, token: Arc<String>, stream: TcpStream) {
         protocol: PROTOCOL,
         pid: std::process::id(),
         version: env!("CARGO_PKG_VERSION").to_string(),
+        build: crate::update::build_id().to_string(),
     };
     if write_frame(&mut writer, &welcome, HELLO_LIMIT)
         .await
@@ -353,6 +355,19 @@ mod tests {
             read_info(dir.path()).is_none(),
             "service.json should be removed on exit"
         );
+    }
+
+    #[tokio::test]
+    async fn an_idle_service_can_be_retired() {
+        let (dir, service) = start().await;
+        let client = Client::connect(dir.path(), "test").await.unwrap();
+        assert!(!client.outdated(), "the same build is not outdated");
+        assert!(client.retire_if_idle(dir.path()).await);
+        timeout(Duration::from_secs(10), service)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
     }
 
     #[tokio::test]
