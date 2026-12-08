@@ -108,11 +108,11 @@ A Windows panel for running Minecraft servers on your own PC. Create Paper, Vani
 
 ## Screenshots
 
-![Your servers, with status and quick start](docs/screenshots/home.png)
+![Your servers, with status and quick start](images/home.png)
 
-![A server's Overview with live stats, console and addresses](docs/screenshots/overview.png)
+![A server's Overview with live stats, console and addresses](images/overview.png)
 
-![Creating a server from a preset](docs/screenshots/new-server.png)
+![Creating a server from a preset](images/new-server.png)
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -165,7 +165,7 @@ Report suspicious behaviour or security concerns through [SECURITY.md](SECURITY.
 6. **Settings** - Pages for themes, default memory, Java runtimes, the background service, log limits and updates.
 
 | Tab | What it does |
-|-----|--------------|
+| ----- | -------------- |
 | Home | All servers with status, totals, quick start and stop |
 | New | Create from presets or a modpack, import an existing folder or run your own script |
 | Overview | Live players, TPS, memory, CPU, console, chart, addresses, backups |
@@ -194,7 +194,7 @@ Each server has a **Public access** tab that helps friends outside your home net
 Players can type a name you own, such as `mc.example.com`, with no port. Add an SRV record at your DNS provider that points at your tunnel (or your own address):
 
 | Field | Value |
-|-------|-------|
+| ------- | ------- |
 | Type | `SRV` |
 | Name | `_minecraft._tcp.mc` |
 | Priority | `0` |
