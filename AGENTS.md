@@ -1,5 +1,50 @@
 # Agent instructions
 
+Adit is a Windows 10/11 panel for running Minecraft servers: a Rust core (`adit_core`), a Tauri shell
+(`src-tauri`) and a plain JavaScript interface (`src`). See `CONTRIBUTING.md` for the layout and checks.
+Do not add code paths for other platforms unless asked.
+
+## Releases
+
+**Do not release until I say so.** No version bump, tag, release workflow run or published release, even
+when the changelog and checks are ready. Being asked to commit or push is not being asked to release.
+
+## Where code goes
+
+- `adit_core`: everything that is not a window. A new feature is a function reached through
+  `adit_core::api::call`.
+- `src-tauri`: the window, the tray and the few things that need a desktop. No business logic.
+- `src`: presentation only. Surface errors where the person can see them, never only in the console.
+- Never block async work on disk, process or Win32 calls, and never hold a lock across an `.await`.
+- After an `.await`, assume state changed: check the server still exists and is still in the same state.
+- Every background task needs an owner and a way to stop.
+
+## Files, secrets and outside services
+
+- Write Adit's own state with `util::write_atomic`. New settings need a serde default so older files load.
+- Do not change on-disk formats or paths without a migration.
+- Never log or return keys, tokens or passwords. Add new secret names to the redaction in `devlog.rs`.
+- Treat downloads, API replies, imported folders and anything the interface sends as untrusted.
+- APIs change: check the status before parsing, tolerate missing fields and unknown values, and verify a
+  response shape against the real service or its documentation, not memory.
+- Prefer existing dependencies. A new one needs a concrete reason.
+
+## Working on a change
+
+- Small, targeted changes. No drive-by refactors.
+- New behaviour gets a test with made-up data.
+- Anything a person would notice goes in `CHANGELOG.md` in the same commit, under the pending
+  `## vX.Y.Z` section, or `## Unreleased` once that version is published.
+- Check the diff, not just that the build passes.
+- Before calling it done, trace the failure paths: double clicks, closing the window mid-task, partial
+  success, a failed save, timeouts and broken replies.
+- Say what was verified, what was not, and what you noticed but left alone.
+
+## Stop and ask first
+
+Before removing a feature, a destructive migration, a large architectural change or weakening any
+protection.
+
 ## Product principle: keep it simple for the person using it
 
 Adit is meant to be a simple app. The person using it should not have to understand networking, DNS or tunnels to get a server online.
