@@ -8,6 +8,8 @@ description: Keep Adit and your server software current.
 
 Adit asks GitHub for the newest release when it opens. Nothing is installed until you press **Install and restart**, which stops your servers cleanly first. The installer is checked against the published checksum.
 
+**New in v0.3.1.** The installer shows its progress and opens Adit again when it finishes.
+
 You can also check by hand in **Settings** under **Updates and about**.
 
 ## Server software

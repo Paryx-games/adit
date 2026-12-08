@@ -108,7 +108,24 @@ async fn restart_service(link: L<'_>) -> Result<(), String> {
     Ok(())
 }
 
-/// Installs a downloaded update: the helper waits for Adit to exit, so everything is stopped first.
+/// Says that an update could not be installed, with the release page open to do it by hand.
+fn update_failed(app: &tauri::AppHandle, then: impl FnOnce() + Send + 'static) {
+    use tauri_plugin_dialog::DialogExt;
+    let _ = tauri_plugin_opener::open_url(adit_core::update::LATEST_PAGE, None::<&str>);
+    app.dialog()
+        .message("Adit could not finish installing the update. The GitHub release page is open so you can install it by hand.")
+        .title("Adit update")
+        .show(move |_| then());
+}
+
+/// The same message for the developer page, without closing anything.
+#[tauri::command]
+async fn preview_update_failed(app: tauri::AppHandle) {
+    update_failed(&app, || {});
+}
+
+/// Installs a downloaded update. The installer replaces the running program, so every server is
+/// stopped before it starts.
 #[tauri::command]
 async fn update_install(app: tauri::AppHandle, link: L<'_>, version: String) -> Result<(), String> {
     let staged = link
@@ -122,13 +139,26 @@ async fn update_install(app: tauri::AppHandle, link: L<'_>, version: String) -> 
         .as_str()
         .ok_or("The update did not download")?
         .to_string();
-    let exe = std::env::current_exe().map_err(|e| format!("Could not find Adit: {e}"))?;
-    if let Err(e) = adit_core::update::spawn_worker(&exe, std::path::Path::new(&path), &sha) {
+    let installer = std::path::PathBuf::from(&path);
+    // checked before anything stops, so a bad download leaves the servers running
+    let check = {
+        let (installer, sha) = (installer.clone(), sha.clone());
+        tokio::task::spawn_blocking(move || adit_core::update::check_staged(&installer, &sha))
+    };
+    if let Err(e) = check.await.map_err(|e| e.to_string()).and_then(|r| r) {
         let _ = link.call("update_discard", json!({ "path": path })).await;
         return Err(e);
     }
     link.quit().await;
-    app.exit(0);
+    let launch =
+        tokio::task::spawn_blocking(move || adit_core::update::launch_installer(&installer, &sha));
+    if matches!(launch.await, Ok(Ok(()))) {
+        app.exit(0);
+    } else {
+        // the service has already stopped, so there is nothing to go back to
+        let exit = app.clone();
+        update_failed(&app, move || exit.exit(0));
+    }
     Ok(())
 }
 
@@ -172,6 +202,7 @@ pub fn run(in_tray: bool) {
             close_window,
             quit,
             update_install,
+            preview_update_failed,
             service_outdated,
             restart_service
         ])

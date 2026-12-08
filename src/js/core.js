@@ -5,7 +5,7 @@ import { GLYPHS } from "./glyphs.js";
 
 const tauri = window.__TAURI__;
 // these need the desktop, everything else is answered by the background service
-const LOCAL = new Set(["reveal", "quit", "close_window", "update_install", "service_outdated", "restart_service"]);
+const LOCAL = new Set(["reveal", "quit", "close_window", "update_install", "preview_update_failed", "service_outdated", "restart_service"]);
 // the dev log is on in debug builds of the service, or by running localStorage.setItem("adit.dev", "1")
 const devOn = () => state.system?.dev || localStorage.getItem("adit.dev") === "1";
 const QUIET = new Set(["snapshot", "feed", "system_info", "playit_status", "suggest_port", "player_detail", "item_icons", "item_catalog"]);

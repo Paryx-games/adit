@@ -17,7 +17,7 @@ const CHECKSUM_ASSET: &str = "SHA256SUMS.txt";
 const MAX_RELEASE_METADATA_BYTES: usize = 1024 * 1024;
 const MAX_CHECKSUM_BYTES: usize = 64 * 1024;
 const MAX_INSTALLER_BYTES: usize = 256 * 1024 * 1024;
-const LATEST_PAGE: &str = "https://github.com/Paryx-games/adit/releases/latest";
+pub const LATEST_PAGE: &str = "https://github.com/Paryx-games/adit/releases/latest";
 const STAGE_PREFIX: &str = "adit-update-";
 
 #[derive(Deserialize)]
@@ -272,6 +272,7 @@ pub async fn stage(version: &str) -> R<Staged> {
         std::env::temp_dir().join(format!("{STAGE_PREFIX}{:032x}.exe", rand::random::<u128>()));
     let write_to = path.clone();
     tokio::task::spawn_blocking(move || -> io::Result<()> {
+        clear_staged(&std::env::temp_dir(), Duration::from_secs(3600));
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -343,84 +344,47 @@ pub fn valid_sha256(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-const WORKER: &str = r#"
-$ErrorActionPreference = 'Stop'
-$appPath = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('@@APP_PATH@@'))
-$installer = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('@@INSTALLER_PATH@@'))
-$checksum = '@@CHECKSUM@@'
-try {
-    $deadline = [DateTime]::UtcNow.AddSeconds(120)
-    do {
-        $running = Get-Process -Name 'adit' -ErrorAction SilentlyContinue |
-            Where-Object { $_.Path -and $_.Path -ieq $appPath }
-        if (-not $running) { break }
-        if ([DateTime]::UtcNow -ge $deadline) { throw 'Adit is still running.' }
-        Start-Sleep -Milliseconds 300
-    } while ($true)
-
-    $actualChecksum = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($actualChecksum -ne $checksum) { throw 'The staged installer failed verification.' }
-    $process = Start-Process -FilePath $installer -ArgumentList @('/S', '/UPDATE', '/R') -Wait -PassThru
-    if ($process.ExitCode -ne 0) { throw 'The installer returned an error.' }
-} catch {
-    try { Start-Process -FilePath 'explorer.exe' -ArgumentList '@@LATEST_RELEASE_URL@@' } catch {}
-    try {
-        Add-Type -AssemblyName System.Windows.Forms
-        [System.Windows.Forms.MessageBox]::Show('Adit could not finish installing the update. The GitHub release page is open so you can install it by hand.', 'Adit update') | Out-Null
-    } catch {}
-} finally {
-    Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
-}
-"#;
-
-fn utf16_base64(bytes: impl Iterator<Item = u16>) -> String {
-    use base64::{engine::general_purpose::STANDARD, Engine};
-    STANDARD.encode(bytes.flat_map(u16::to_le_bytes).collect::<Vec<_>>())
-}
-
-fn encode_path(path: &Path) -> String {
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStrExt;
-        utf16_base64(path.as_os_str().encode_wide())
-    }
-    #[cfg(not(windows))]
-    {
-        utf16_base64(path.to_string_lossy().encode_utf16())
-    }
-}
-
-pub fn worker_script(executable: &Path, installer: &Path, checksum: &str) -> String {
-    WORKER
-        .replace("@@APP_PATH@@", &encode_path(executable))
-        .replace("@@INSTALLER_PATH@@", &encode_path(installer))
-        .replace("@@CHECKSUM@@", &checksum.to_ascii_lowercase())
-        .replace("@@LATEST_RELEASE_URL@@", LATEST_PAGE)
-}
-
-/// Starts a hidden helper that waits for Adit to exit, checks the installer again and runs it.
-pub fn spawn_worker(executable: &Path, installer: &Path, checksum: &str) -> R<()> {
+/// Whether the staged installer is still the file that was downloaded and verified.
+pub fn check_staged(installer: &Path, checksum: &str) -> R<()> {
     if !is_staged_installer(installer) || !valid_sha256(checksum) {
         return Err("That is not an installer Adit downloaded".into());
     }
-    let script = worker_script(executable, installer, checksum);
-    let encoded = utf16_base64(script.encode_utf16());
-    let mut cmd = std::process::Command::new("powershell.exe");
-    cmd.args([
-        "-NoProfile",
-        "-NonInteractive",
-        "-WindowStyle",
-        "Hidden",
-        "-EncodedCommand",
-        &encoded,
-    ])
-    .stdin(std::process::Stdio::null())
-    .stdout(std::process::Stdio::null())
-    .stderr(std::process::Stdio::null());
-    crate::util::no_window(&mut cmd);
-    cmd.spawn()
+    match verify_sha256_file(installer, &checksum.to_ascii_lowercase()) {
+        Ok(true) => Ok(()),
+        _ => Err("The downloaded installer failed verification".into()),
+    }
+}
+
+/// Checks the installer once more and runs it with its progress window showing. It closes what is
+/// left of Adit, installs over it and opens it again, so the caller must stop the servers first.
+pub fn launch_installer(installer: &Path, checksum: &str) -> R<()> {
+    check_staged(installer, checksum)?;
+    std::process::Command::new(installer)
+        .args(["/P", "/UPDATE", "/R"])
+        .spawn()
         .map(|_| ())
-        .map_err(|e| format!("Could not start the installer helper: {e}"))
+        .map_err(|e| format!("Could not start the installer: {e}"))
+}
+
+/// Removes installers left by earlier updates, which cannot delete themselves while running. A
+/// recent one is kept, because it may be about to run.
+fn clear_staged(folder: &Path, older_than: Duration) {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age >= older_than);
+        if old && name.starts_with(STAGE_PREFIX) && name.ends_with(".exe") {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Removes an installer that was staged but never used.
@@ -522,32 +486,38 @@ mod tests {
         assert!(!verify_sha256_file(&path, &"0".repeat(64)).unwrap());
     }
 
-    #[test]
-    fn the_helper_script_carries_paths_encoded_and_waits_for_adit() {
-        let script = worker_script(
-            Path::new(r"C:\Users\O'Connor\Adit\adit.exe"),
-            Path::new(r"C:\Temp\adit-update-x.exe"),
-            &"AB".repeat(32),
-        );
-        assert!(!script.contains("O'Connor"));
-        assert!(script.contains("Get-Process -Name 'adit'"));
-        assert!(script.contains(&"ab".repeat(32)));
-        assert!(script.contains("Get-FileHash"));
-        assert!(!script.contains("@@"));
+    fn staged(contents: &[u8]) -> PathBuf {
+        let path =
+            std::env::temp_dir().join(format!("{STAGE_PREFIX}{:032x}.exe", rand::random::<u128>()));
+        fs::write(&path, contents).unwrap();
+        path
     }
 
     #[test]
-    fn the_helper_refuses_unstaged_installers() {
-        let err = spawn_worker(
-            Path::new("adit.exe"),
-            Path::new("C:/Windows/notepad.exe"),
-            &"a".repeat(64),
-        );
-        assert!(err.is_err());
-        let path =
-            std::env::temp_dir().join(format!("{STAGE_PREFIX}{:032x}.exe", rand::random::<u128>()));
-        fs::write(&path, b"x").unwrap();
-        assert!(spawn_worker(Path::new("adit.exe"), &path, "not-a-hash").is_err());
+    fn only_a_verified_staged_installer_may_run() {
+        let path = staged(b"synthetic installer");
+        let sum = hex(&Sha256::digest(b"synthetic installer"));
+        assert!(check_staged(&path, &sum).is_ok());
+        assert!(check_staged(&path, &sum.to_ascii_uppercase()).is_ok());
+        assert!(check_staged(&path, "not-a-hash").is_err());
+        fs::write(&path, b"swapped").unwrap();
+        assert!(check_staged(&path, &sum).is_err());
+        assert!(launch_installer(&path, &sum).is_err());
         fs::remove_file(path).unwrap();
+        assert!(launch_installer(Path::new("C:/Windows/notepad.exe"), &"a".repeat(64)).is_err());
+    }
+
+    #[test]
+    fn only_old_installers_of_its_own_are_cleared_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let ours = dir.path().join(format!("{STAGE_PREFIX}{:032x}.exe", 1));
+        let other = dir.path().join("adit-setup.exe");
+        fs::write(&ours, b"x").unwrap();
+        fs::write(&other, b"x").unwrap();
+        clear_staged(dir.path(), Duration::from_secs(3600));
+        assert!(ours.exists(), "one that was just downloaded is kept");
+        clear_staged(dir.path(), Duration::ZERO);
+        assert!(!ours.exists());
+        assert!(other.exists());
     }
 }

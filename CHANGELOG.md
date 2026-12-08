@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Installing an update now shows the installer's progress, and no longer goes through a hidden PowerShell script, which antivirus software could flag.
+
 ## v0.3.0
 
 ### Added

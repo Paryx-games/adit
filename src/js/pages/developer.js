@@ -56,6 +56,7 @@ const DIALOGS = [
     { newer: true, latest: "9.9.9", url: "", notes: "### Test notes\n\n- Something **new**.\n- Something `fixed`." },
     () => toast("Nothing is installed in a test"),
   )],
+  ["updateFailed", "Update failed", () => attempt(() => invoke("preview_update_failed"))],
   ["restart", "Older service running", restartDialog],
   ["export", "Export client mods", () => exportDialog({
     loader: "Fabric", mcVersion: "1.21.1",
