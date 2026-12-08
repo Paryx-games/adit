@@ -53,6 +53,12 @@ export function contentPage(root, id) {
 
   const locked = () => noun() !== "datapack" && server(id).status !== "stopped";
 
+  // warnings Adit was not sure of that the person has waved away, per server
+  const dismissKey = `adit.not-needed.${id}`;
+  const dismissed = () => {
+    try { return JSON.parse(localStorage.getItem(dismissKey)) || []; } catch { return []; }
+  };
+
   function drawInstalled() {
     const s = server(id);
     q(".ct-sub").textContent = `${noun()[0].toUpperCase() + noun().slice(1)}s for ${s.kindLabel} ${s.mcVersion}`
@@ -61,8 +67,10 @@ export function contentPage(root, id) {
       render(q(".ct-list"), html`<li class="muted">${error || "Reading files..."}</li>`);
       return;
     }
-    render(q(".ct-missing"), html`${(listing.missing || []).map((m) => html`<div class="banner" data-mk="missing-${m.projectId}">${icon("alert")}<div class="grow"><b>${m.title} is ${m.disabledFile ? "turned off" : "missing"}</b>${m.neededBy.join(", ")} will not load without it.</div>
-      <button class="btn sm go" data-act="need" data-project="${m.projectId}" data-title="${m.title}" data-file="${m.disabledFile || ""}" ${s.task || (m.disabledFile && locked()) ? "disabled" : ""}>${m.disabledFile ? "Turn on" : "Install"}</button></div>`)}`);
+    const hidden = dismissed();
+    render(q(".ct-missing"), html`${(listing.missing || []).filter((m) => !(m.unsure && hidden.includes(m.projectId))).map((m) => html`<div class="banner" data-mk="missing-${m.projectId}">${icon("alert")}<div class="grow"><b>${m.title} is ${m.disabledFile ? "turned off" : "missing"}</b>${m.neededBy.join(", ")} will not load without it.</div>
+      <button class="btn sm go" data-act="need" data-project="${m.projectId}" data-title="${m.title}" data-file="${m.disabledFile || ""}" ${s.task || (m.disabledFile && locked()) ? "disabled" : ""}>${m.disabledFile ? "Turn on" : "Install"}</button>
+      ${m.unsure ? html`<button class="btn sm" data-act="notNeeded" data-project="${m.projectId}" data-tip="It may only be needed on players' computers">Dismiss</button>` : ""}</div>`)}`);
     const items = listing.items;
     const updates = items.filter((i) => i.update);
     q(".ct-count").textContent = `${items.length} installed`
@@ -228,6 +236,10 @@ export function contentPage(root, id) {
       if (!(await confirm("Delete file", `Move ${t.dataset.file} to the Recycle Bin?${warning}`, "Delete", true))) return;
       await attempt(() => invoke("content_remove", { id, file: t.dataset.file }));
       load();
+    },
+    notNeeded: (t) => {
+      localStorage.setItem(dismissKey, JSON.stringify([...dismissed(), t.dataset.project]));
+      drawInstalled();
     },
     need: async (t) => {
       const { project, title, file } = t.dataset;

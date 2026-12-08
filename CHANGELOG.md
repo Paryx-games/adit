@@ -8,7 +8,9 @@
 - The Overview says when Paper, Purpur, Fabric, Quilt, Forge or NeoForge has a newer build for your
   Minecraft version, and updates it in one click after a backup.
 - Quitting Adit no longer leaves a new background service running, which could stop an update installing.
-- Software icons beside a server stay grey until you point at them.
+- Missing mod warnings leave out what only players' computers need and what your server software cannot
+  load. Where Adit cannot tell, you can dismiss the warning.
+- Software icons and names beside a server stay grey, and fade into their colour when you point at them.
 - New fonts: Geist for the interface and Sora for headings, instead of Inter.
 - A newer Adit replaces an older background service by itself. While servers are running it waits for them
   to stop, or you can restart it at once.

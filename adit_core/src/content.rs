@@ -101,6 +101,9 @@ pub struct Item {
     pub url: String,
     /// Projects this file cannot load without.
     pub requires: Vec<String>,
+    /// Modrinth's `server_side`: required, optional, unsupported (client only) or unknown.
+    #[serde(skip)]
+    pub server_side: String,
 }
 
 #[derive(Serialize)]
@@ -135,6 +138,8 @@ pub struct Missing {
     pub needed_by: Vec<String>,
     /// Set when it is installed but turned off.
     pub disabled_file: Option<String>,
+    /// Adit cannot tell whether the server needs it or only players do.
+    pub unsure: bool,
 }
 
 #[derive(Serialize)]
@@ -365,6 +370,7 @@ async fn describe(
             item.title = s(&p["title"]);
             item.slug = s(&p["slug"]);
             item.icon = s(&p["icon_url"]);
+            item.server_side = s(&p["server_side"]);
             item.url = project_page(p);
         }
         if let Some(u) = updates.get(hash.as_str()) {
@@ -405,7 +411,9 @@ pub async fn list(core: &Core, id: &str, check_updates: bool) -> R<Listing> {
     let missing = if slot == Slot::Datapacks {
         Vec::new()
     } else {
-        missing(core, &items).await.unwrap_or_default()
+        missing(core, &items, &loaders(&server, slot))
+            .await
+            .unwrap_or_default()
     };
     Ok(Listing {
         missing,
@@ -431,33 +439,73 @@ async fn projects(core: &Core, ids: &[String]) -> R<Vec<Value>> {
     .await
 }
 
-/// Required projects that no enabled file provides, with the titles of what needs them.
-fn unmet(items: &[Item]) -> Vec<(String, Vec<String>)> {
+/// A requirement no enabled file provides.
+#[derive(Debug, PartialEq)]
+struct Unmet {
+    project_id: String,
+    needed_by: Vec<String>,
+    /// One of those says itself that it runs on servers.
+    on_server: bool,
+}
+
+/// Required projects that no enabled file provides. Client only files are not asked what they need,
+/// as a server does not run them.
+fn unmet(items: &[Item]) -> Vec<Unmet> {
     let have: HashSet<&str> = items
         .iter()
         .filter(|i| i.enabled)
         .map(|i| i.project_id.as_str())
         .collect();
-    let mut out: Vec<(String, Vec<String>)> = Vec::new();
-    for item in items.iter().filter(|i| i.enabled) {
+    let mut out: Vec<Unmet> = Vec::new();
+    for item in items
+        .iter()
+        .filter(|i| i.enabled && i.server_side != "unsupported")
+    {
+        let on_server = item.server_side == "required";
         for id in item.requires.iter().filter(|r| !have.contains(r.as_str())) {
-            match out.iter_mut().find(|(p, _)| p == id) {
-                Some((_, needed_by)) => needed_by.push(item.title.clone()),
-                None => out.push((id.clone(), vec![item.title.clone()])),
+            match out.iter_mut().find(|u| u.project_id == *id) {
+                Some(u) => {
+                    u.needed_by.push(item.title.clone());
+                    u.on_server |= on_server;
+                }
+                None => out.push(Unmet {
+                    project_id: id.clone(),
+                    needed_by: vec![item.title.clone()],
+                    on_server,
+                }),
             }
         }
     }
     out
 }
 
-async fn missing(core: &Core, items: &[Item]) -> R<Vec<Missing>> {
+/// Whether a server could use this project at all: not client only, and made for its software.
+fn for_server(project: &Value, loaders: &[&str]) -> bool {
+    let fits = project["loaders"].as_array().is_none_or(|made| {
+        made.is_empty()
+            || made
+                .iter()
+                .any(|m| loaders.iter().any(|l| m.as_str() == Some(l)))
+    });
+    fits && project["server_side"] != "unsupported"
+}
+
+async fn missing(core: &Core, items: &[Item], loaders: &[&str]) -> R<Vec<Missing>> {
     let unmet = unmet(items);
-    let ids: Vec<String> = unmet.iter().map(|(id, _)| id.clone()).collect();
+    let ids: Vec<String> = unmet.iter().map(|u| u.project_id.clone()).collect();
     let known = projects(core, &ids).await?;
     Ok(unmet
         .into_iter()
-        .filter_map(|(project_id, needed_by)| {
-            let project = known.iter().find(|p| p["id"] == project_id.as_str())?;
+        .filter_map(|u| {
+            let Unmet {
+                project_id,
+                needed_by,
+                on_server,
+            } = u;
+            let project = known
+                .iter()
+                .find(|p| p["id"] == project_id.as_str())
+                .filter(|p| for_server(p, loaders))?;
             let title = project["title"].as_str()?.to_string();
             // the same thing from another site, or under another file, counts as being there
             let provided = items.iter().any(|i| {
@@ -472,6 +520,7 @@ async fn missing(core: &Core, items: &[Item]) -> R<Vec<Missing>> {
                 title,
                 needed_by,
                 disabled_file,
+                unsure: !(on_server && project["server_side"] == "required"),
             })
         })
         .collect())
@@ -867,10 +916,31 @@ mod tests {
             item("b", true, &["lib"]),
             item("api", true, &[]),
             item("off", false, &["other"]),
+            Item {
+                server_side: "unsupported".into(),
+                ..item("client", true, &["screens"])
+            },
         ];
         assert_eq!(
             unmet(&items),
-            vec![("lib".to_string(), vec!["A".to_string(), "B".to_string()])]
+            vec![Unmet {
+                project_id: "lib".into(),
+                needed_by: vec!["A".into(), "B".into()],
+                on_server: false,
+            }]
         );
+    }
+
+    #[test]
+    fn a_server_is_not_asked_for_what_it_cannot_use() {
+        let project = |side: &str, made: &[&str]| json!({ "server_side": side, "loaders": made });
+        assert!(for_server(&project("optional", &["fabric"]), &["fabric"]));
+        assert!(for_server(&project("unknown", &[]), &["fabric"]));
+        assert!(!for_server(
+            &project("unsupported", &["fabric"]),
+            &["fabric"]
+        ));
+        // a Quilt library means nothing to a Fabric server
+        assert!(!for_server(&project("optional", &["quilt"]), &["fabric"]));
     }
 }
