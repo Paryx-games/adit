@@ -1,3 +1,7 @@
+@font-face{font-family:"Geist";src:url("fonts/geist-latin-wght-normal.woff2") format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Geist";src:url("fonts/geist-latin-ext-wght-normal.woff2") format("woff2");font-weight:100 900;font-display:swap;unicode-range:U+0100-02BA,U+1E00-1E9F,U+2020,U+20A0-20AB,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Sora";src:url("fonts/sora-latin-wght-normal.woff2") format("woff2");font-weight:100 800;font-display:swap}
+@font-face{font-family:"Sora";src:url("fonts/sora-latin-ext-wght-normal.woff2") format("woff2");font-weight:100 800;font-display:swap;unicode-range:U+0100-02BA,U+1E00-1E9F,U+2020,U+20A0-20AB,U+2C60-2C7F,U+A720-A7FF}
 @font-face{font-family:"JetBrains Mono";src:url("fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");font-weight:100 800;font-display:swap}
 /* dark and oled surfaces follow modrinth's variables.scss, light and retro are close approximations */
 :root,
@@ -62,7 +66,8 @@
 }
 :root {
   --r: 16px;
-  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --sans: "Geist", "Segoe UI", system-ui, sans-serif;
+  --display: "Sora", var(--sans);
   --mono: "JetBrains Mono", Consolas, monospace;
 }
 * {
@@ -538,6 +543,13 @@ main {
   width: 16px;
   height: 16px;
 }
+h1,
+h2,
+h3,
+.stat strong {
+  font-family: var(--display);
+}
+
 .stat strong {
   display: block;
   font-size: 24px;
