@@ -31,6 +31,7 @@ const FIXES = [
   ["The Minecraft EULA is not accepted", "Minecraft will not run until you agree to its licence.", { kind: "eula" }],
   ["The world could not be loaded", "It may be damaged. A backup can bring it back.", { kind: "backups" }],
   ["The world is already open", "Another copy of this server is still running.", null],
+  ["timeout does not work in this script", "The timeout command needs a keyboard, which Adit does not give a script. To wait 5 seconds, use ping -n 6 127.0.0.1 >nul instead.", { kind: "script", file: "start.bat" }],
 ];
 
 const sample = (extra) => ({ id: "", installed: true, task: null, error: null, problem: null, ...extra });

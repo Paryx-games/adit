@@ -16,13 +16,85 @@ pub struct Problem {
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Fix {
-    Memory { mb: u32 },
-    Java { major: u32 },
-    Port { port: u16 },
-    Install { projects: Vec<String> },
-    Disable { file: String },
+    Memory {
+        mb: u32,
+    },
+    Java {
+        major: u32,
+    },
+    Port {
+        port: u16,
+    },
+    Install {
+        projects: Vec<String>,
+    },
+    Disable {
+        file: String,
+    },
     Eula,
     Backups,
+    /// Opens the server's script to be changed by hand.
+    Script {
+        file: String,
+    },
+}
+
+/// The batch file a script server runs.
+pub struct Batch {
+    /// Where it is inside the server folder.
+    pub file: String,
+    /// Whether it uses `start`, which puts programs in windows of their own.
+    pub opens_windows: bool,
+}
+
+/// Windows' `timeout` wants a keyboard and gives up when input is piped, as a server's is here.
+fn timeout_problem(log: &str, batch: Option<&Batch>) -> Option<Problem> {
+    if !log.contains("Input redirection is not supported") {
+        return None;
+    }
+    let mut detail = String::from(
+        "The timeout command needs a keyboard, which Adit does not give a script. To wait 5 seconds, use ping -n 6 127.0.0.1 >nul instead.",
+    );
+    if batch.is_some_and(|b| b.opens_windows) {
+        detail.push_str(
+            " It also uses start, which opens programs in their own windows where Adit cannot see or stop them. Run the server on its own line instead.",
+        );
+    }
+    problem(
+        "timeout does not work in this script",
+        detail,
+        batch.map(|b| Fix::Script {
+            file: b.file.clone(),
+        }),
+    )
+}
+
+fn batch(dir: &std::path::Path, command: &str) -> Option<Batch> {
+    let path = dir.join(command.trim().trim_matches('"'));
+    let kind = path.extension()?.to_str()?.to_ascii_lowercase();
+    if !matches!(kind.as_str(), "bat" | "cmd") {
+        return None;
+    }
+    // only one the Files page can open
+    let inside = path.strip_prefix(dir).ok()?;
+    if inside
+        .components()
+        .any(|c| !matches!(c, std::path::Component::Normal(_)))
+    {
+        return None;
+    }
+    let text = std::fs::read(&path).ok()?;
+    let opens_windows = String::from_utf8_lossy(&text).lines().any(|line| {
+        let first = line.trim_start().trim_start_matches('@').split_whitespace();
+        first
+            .into_iter()
+            .next()
+            .is_some_and(|word| word.eq_ignore_ascii_case("start"))
+    });
+    Some(Batch {
+        file: inside.to_str()?.replace('\\', "/"),
+        opens_windows,
+    })
 }
 
 pub struct Context<'a> {
@@ -144,6 +216,9 @@ fn gigabytes(mb: u32) -> String {
 
 pub fn diagnose(log: &str, cx: &Context) -> Option<Problem> {
     let has = |needle: &str| log.contains(needle);
+    if let Some(found) = timeout_problem(log, None) {
+        return Some(found);
+    }
     // what Windows and other programs are left with
     let spare = cx.total_mb.saturating_sub(2048);
 
@@ -273,7 +348,7 @@ fn find_mod(server: &Server, id: &str) -> Option<String> {
 
 /// Reads what this run printed. `running` keeps to problems a server can run with.
 pub fn check(core: &Core, id: &str, running: bool) -> Option<Problem> {
-    let server = core.server(id).ok().filter(|s| !s.external())?;
+    let server = core.server(id).ok()?;
     let log = core.live(id, |l| {
         let since = l.run_seq;
         l.console
@@ -284,6 +359,11 @@ pub fn check(core: &Core, id: &str, running: bool) -> Option<Problem> {
             .collect::<Vec<_>>()
             .join("\n")
     });
+    // nothing else Adit can fix applies to a command it knows nothing about
+    if server.external() {
+        let batch = batch(&server.dir, &server.command);
+        return timeout_problem(&log, batch.as_ref()).filter(|_| !running);
+    }
     if running {
         return missing_problem(&log);
     }
@@ -395,6 +475,29 @@ mod tests {
                 projects: vec!["vault".into(), "luckperms".into()]
             })
         );
+    }
+
+    #[test]
+    fn a_script_that_waits_with_timeout() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("start.bat"),
+            "@echo off\r\nstart \"Test\" cmd /k java -jar server.jar\r\ntimeout /t 2 >nul\r\nexit\r\n",
+        )
+        .unwrap();
+        let log = "ERROR: Input redirection is not supported, exiting the process immediately.";
+        let found = timeout_problem(log, batch(dir.path(), "start.bat").as_ref()).unwrap();
+        assert_eq!(
+            found.fix,
+            Some(Fix::Script {
+                file: "start.bat".into()
+            })
+        );
+        assert!(found.detail.contains("their own windows"));
+
+        // one outside the server folder cannot be opened from Adit
+        assert!(batch(dir.path(), "..\\start.bat").is_none());
+        assert_eq!(run(log).unwrap().fix, None);
     }
 
     #[test]

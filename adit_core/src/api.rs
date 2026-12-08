@@ -148,7 +148,9 @@ async fn apply_fix(core: &Arc<Core>, id: &str) -> R<()> {
         Some(Fix::Install { projects }) => install_missing(core, id, &projects).await,
         Some(Fix::Disable { file }) => content::toggle(core, id, &file),
         Some(Fix::Eula) => props::write_eula(&core.server(id)?.game_dir()),
-        Some(Fix::Backups) | None => Err("That needs doing by hand".to_string()),
+        Some(Fix::Backups | Fix::Script { .. }) | None => {
+            Err("That needs doing by hand".to_string())
+        }
     };
     core.live(id, |l| match &result {
         Ok(()) => {

@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, server, invoke, attempt, confirm, ask, popup, dialog, bytes, when, toast, copy, contentName } from "../core.js";
+import { html, icon, el, render, actions, server, invoke, attempt, confirm, ask, popup, dialog, bytes, when, toast, copy, contentName, wanted } from "../core.js";
 import { enterBlocks, pulse } from "../motion.js";
 import { loadMonaco, languageOf } from "../monaco.js";
 
@@ -43,6 +43,15 @@ export function filesPage(root, id) {
     </div>
   </div>`);
   root.appendChild(page);
+  // a banner's "Open start.bat" lands here
+  async function openWanted() {
+    if (wanted.file?.id !== id) return;
+    const { path } = wanted.file;
+    wanted.file = null;
+    if (await mayDiscard()) edit(path);
+  }
+  window.addEventListener("adit:file", openWanted);
+  queueMicrotask(openWanted);
   const q = (s) => page.querySelector(s);
   const dirty = () => open && ed && ed.getValue() !== open.original;
   const visible = () => entries
@@ -277,6 +286,6 @@ export function filesPage(root, id) {
   return {
     canLeave: mayDiscard,
     drop: addPaths,
-    destroy() { alive = false; closeEditor(); document.removeEventListener("keydown", keys); },
+    destroy() { alive = false; closeEditor(); document.removeEventListener("keydown", keys); window.removeEventListener("adit:file", openWanted); },
   };
 }

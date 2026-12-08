@@ -40,6 +40,7 @@ pub const ALL: &[Fault] = &[
     fault("bad_mod", FAILED, "A mod stops the server"),
     fault("client_mod", FAILED, "A client-only mod"),
     fault("bad_world", FAILED, "World cannot be loaded"),
+    fault("script_timeout", FAILED, "A script uses timeout"),
     fault("unknown", FAILED, "Exits for no known reason"),
     fault("crash", LATER, "Crashes after starting"),
     fault("gave_up", LATER, "Crashes until restarting is given up"),
@@ -102,6 +103,9 @@ pub fn output(id: &str, java_major: u32) -> Vec<String> {
             "Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER",
         )],
         "bad_world" => vec![error("Failed to load level")],
+        "script_timeout" => vec![
+            "ERROR: Input redirection is not supported, exiting the process immediately.".into(),
+        ],
         "missing_plugin" => vec![error("Unknown/missing dependency plugins: [Vault]")],
         "crash" | "gave_up" => vec![error("Encountered an unexpected exception in the server tick loop")],
         _ => vec![error("Something went wrong")],

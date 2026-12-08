@@ -862,13 +862,23 @@ export function fixLabel(fix) {
     case "disable": return "Turn the mod off and start";
     case "eula": return "Accept the EULA and start";
     case "backups": return "Show backups";
+    case "script": return `Open ${fix.file}`;
     default: return "";
   }
 }
 
+/** A file the Files page should open when it is next shown, or at once if it is showing. */
+export const wanted = { file: null };
+
 export async function applyFix(id) {
   const s = server(id);
   if (!s?.problem?.fix) return;
+  if (s.problem.fix.kind === "script") {
+    wanted.file = { id, path: s.problem.fix.file };
+    if (location.hash === `#/server/${id}/files`) window.dispatchEvent(new CustomEvent("adit:file"));
+    else location.hash = `#/server/${id}/files`;
+    return;
+  }
   if (s.problem.fix.kind === "backups") {
     location.hash = `#/server/${id}/backups`;
     return;
