@@ -346,3 +346,10 @@ test('watcher waits out a rate limit, gives up quietly on a long one and surface
   limited(h, 1, apiError(500));
   await assert.rejects(watch(h, 5), /Synthetic error/);
 });
+
+test('release builds can find the cache CI saved', () => {
+  // rust-cache hashes CARGO and RUST environment variables into its key, so both workflows must set the same
+  const read = (name) => require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'workflows', name), 'utf8');
+  const cacheEnv = (text) => [...new Set(text.match(/^s+(?:CARGO|RUST)[A-Z_]*:.*$/gm)?.map((line) => line.trim()) || [])].sort();
+  assert.deepEqual(cacheEnv(read('release.yml')), cacheEnv(read('ci.yml')));
+});
