@@ -5,6 +5,7 @@ import { bootScreen } from "../boot.js";
 import { roll } from "../motion.js";
 import { exportDialog } from "../clientpack.js";
 import { scriptDialog, playitDialog } from "./scripts.js";
+import { stepRail, reviewSummary } from "../wizard.js";
 
 // asked once each time Adit is open
 let agreed = false;
@@ -128,6 +129,8 @@ export function developerPage(root) {
       <button class="btn sm stop" type="button">${icon("trash")}Remove from Adit</button>
       <div class="row">${software({ kind: "custom", command: "run.bat" }, "Script")}${software({ kind: "custom", command: "" }, "Custom")}</div>
       <div class="field"><span>Uptime</span><b class="dv-uptime"></b></div>
+      <div class="field" style="justify-self:stretch"><span>New server steps</span>${stepRail(["Preset", "Software", "World", "Server", "Create"], ["Survival", "Paper", "Survival", "test-server"], 2, 3)}</div>
+      <div style="justify-self:stretch">${reviewSummary({ icon: "grass", title: "test-server", detail: "Paper 1.21.4", rows: [[0, "Preset", "Survival"], [1, "Software", "Paper 1.21.4"], [3, "Server", "4 GB memory, 20 players"]] })}</div>
     </div></section>
     <section class="card"><h2>Banners <small>Their buttons do nothing here.</small></h2><div class="body" style="display:grid;gap:10px">${BANNERS.map((s) => banners(s))}${softwareUpdateBanner("Paper", true)}${softwareUpdateBanner("Paper", false)}${MISSING.map((m) => missingBanner(m, false))}</div></section>
   </div>`);

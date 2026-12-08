@@ -6,21 +6,17 @@ description: Create a server from a preset or a modpack.
 
 ![Creating a server from a preset](../.gitbook/assets/new-server.png)
 
+**New in v0.3.2.** Creating a server is a guide in five steps. Press the number of a step you have been to, or **Back**, to change an earlier choice.
+
 {% stepper %}
-{% step %}
-### Open New server
-
-Choose **Create**.
-{% endstep %}
-
 {% step %}
 ### Pick a preset
 
-A preset fills in the settings below it, and you can change any of them: Survival, Creative build, Hardcore, Empty void, Minigames, Modded, Low-end PC or Busy community.
+Open **New server**, choose **Create** and pick Survival, Creative build, Hardcore, Empty void, Minigames, Modded, Low-end PC or Busy community. A preset fills in the later steps, and you can change any of it.
 {% endstep %}
 
 {% step %}
-### Pick the software and version
+### Pick the software
 
 | Software | What it is |
 | --- | --- |
@@ -31,22 +27,31 @@ A preset fills in the settings below it, and you can change any of them: Surviva
 | NeoForge | The modern successor to Forge. |
 | Forge | The long running mod loader with a huge library. |
 | Quilt | Fabric compatible loader with extra features. |
-
-Tick **Show snapshots and pre-releases** to see more versions.
 {% endstep %}
 
 {% step %}
-### Name it and set it up
+### Set up the world
 
-Choose the memory, port, player slots and world. Adit suggests a free port. Keep **Verify accounts with Mojang** on unless you know you need offline mode.
+Choose the gamemode, difficulty, world type and seed, and whether it has structures or is hardcore.
+{% endstep %}
+
+{% step %}
+### Name the server
+
+Give it a name, then check the Minecraft version, icon, memory and player slots.
 {% endstep %}
 
 {% step %}
 ### Create and start
 
-Accept the [Minecraft EULA](https://aka.ms/MinecraftEULA), press **Create server**, then **Start**.
+Check the summary, accept the [Minecraft EULA](https://aka.ms/MinecraftEULA), press **Create server**, then **Start**.
 {% endstep %}
 {% endstepper %}
+
+## All the settings
+
+Press **Expand** to see everything on one page. This adds snapshots and pre-releases, where the server is stored, the port, the message of the day and **Verify accounts with Mojang**. Adit suggests a free port, and verification should stay on unless you know you need offline mode. **Fewer details** returns to the guide with your choices kept.
+
 
 ## From a modpack
 

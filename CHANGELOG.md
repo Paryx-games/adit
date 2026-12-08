@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Creating a server is now a step by step guide: preset, software, world, server, then a summary to check before creating. **Expand** shows every setting on one page as before, and Adit remembers which you prefer.
+
+### Fixed
+
+- Choosing a preset that does not ask for a particular amount of memory now uses your default from Settings, not 4 GB.
+
 ## v0.3.1
 
 ### Changed

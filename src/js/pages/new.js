@@ -1,5 +1,6 @@
-import { html, icon, el, render, actions, state, invoke, attempt, dialog, toast, gb, iconPicker, pickPicture, logo, glyph, EULA_URL, actionsForLinks } from "../core.js";
-import { enterBlocks } from "../motion.js";
+import { html, icon, el, render, actions, state, invoke, attempt, dialog, toast, gb, iconPicker, pickPicture, logo, glyph, paint, EULA_URL, actionsForLinks } from "../core.js";
+import { enter, enterBlocks, dismiss } from "../motion.js";
+import { stepRail, reviewSummary } from "../wizard.js";
 import { typeOptions, generation } from "../worldgen.js";
 
 const TYPES = [
@@ -32,6 +33,11 @@ const PRESETS = [
 
 const PRESET_ICONS = { survival: "swords", creative: "hammer", hardcore: "skull", void: "cloud", minigames: "gamepad-2", modded: "puzzle", light: "leaf", busy: "castle" };
 
+const STEPS = ["Preset", "Software", "World", "Server", "Create"];
+const LAST = STEPS.length - 1;
+const EXPANDED = "adit.new.expanded";
+const title = (word) => word.charAt(0).toUpperCase() + word.slice(1);
+
 const memoryField = (value) => {
   const max = state.system.memoryMb || 16384;
   return html`<label class="field wide"><span>Memory: <b class="mem-label">${gb(value)} GB</b></span><input type="range" name="memory" min="1024" max="${max - (max % 512)}" step="512" value="${value}"><small>This computer has ${gb(max)} GB.</small></label>`;
@@ -41,9 +47,11 @@ const eulaField = html`<label class="check wide"><input type="checkbox" name="eu
 
 export function newPage(root, route = {}) {
   let mode = ["import", "command", "modpack"].includes(route.mode) ? route.mode : "create", preset = "survival", extra = BASE, kind = "paper", picked = "grass", pickedFile = null, versions = [], versionError = "", run = 0, found = null, folder = "", alive = true;
+  // the guide shows one step at a time, and Expand shows every setting on one page
+  let expanded = localStorage.getItem(EXPANDED) === "1", step = 0, reached = 0;
   const page = el(html`<div style="display:contents">
     <div class="head"><div class="grow"><h1 class="title">New server</h1><p>Create one, start from a modpack, bring in a folder you already have, or run your own script.</p></div></div>
-    <div class="row"><div class="seg"><button data-act="mode" data-k="create" aria-pressed="true">Create</button><button data-act="mode" data-k="modpack" aria-pressed="false">Modpack</button><button data-act="mode" data-k="import" aria-pressed="false">Import existing</button><button data-act="mode" data-k="command" aria-pressed="false">Run a server</button></div></div>
+    <div class="row"><div class="seg"><button data-act="mode" data-k="create" aria-pressed="true">Create</button><button data-act="mode" data-k="modpack" aria-pressed="false">Modpack</button><button data-act="mode" data-k="import" aria-pressed="false">Import existing</button><button data-act="mode" data-k="command" aria-pressed="false">Run a server</button></div><span class="grow"></span><button class="btn sm nw-expand" data-act="expand"></button></div>
     <form class="nw-command" style="display:none" autocomplete="off">
       <section class="card"><h2>Your own server <small>Adit only starts, stops and watches it.</small></h2><div class="body form">
         <label class="field wide"><span>Name</span><input class="input" name="name" maxlength="40" required></label>
@@ -53,32 +61,36 @@ export function newPage(root, route = {}) {
       </div></section>
       <div class="row" style="justify-content:flex-end"><button class="btn go" type="submit">${icon("plus")}Add server</button></div>
     </form>
-    <form class="nw-create" style="display:contents" autocomplete="off">
-      <section class="card"><h2>Preset <small>Fills in the settings below. Change anything afterwards.</small></h2><div class="body"><div class="picks">${PRESETS.map(([k, l, d]) => html`<button type="button" class="pick tint" data-act="preset" data-k="${k}" aria-pressed="${k === preset}"><b>${glyph(PRESET_ICONS[k])}${l}</b><small>${d}</small></button>`)}</div></div></section>
-      <section class="card"><h2>Software</h2><div class="body"><div class="picks kinds">${TYPES.map(([k, l, d]) => html`<button type="button" class="pick tint" data-act="kind" style="--tint: var(--sw-${k}, var(--contrast))" data-k="${k}" aria-pressed="${k === kind}"><b>${logo(k)}${l}</b><small>${d}</small></button>`)}</div></div></section>
-      <section class="card"><h2>Server</h2><div class="body form">
+    <div class="nw-stage">
+    <div class="nw-rail"></div>
+    <form class="nw-create" style="display:contents" autocomplete="off" novalidate>
+      <section class="card" data-step="0"><h2 tabindex="-1">Preset <small>Fills in the settings below. Change anything afterwards.</small></h2><div class="body"><div class="picks">${PRESETS.map(([k, l, d]) => html`<button type="button" class="pick tint" data-act="preset" data-k="${k}" aria-pressed="${k === preset}"><b>${glyph(PRESET_ICONS[k])}${l}</b><small>${d}</small></button>`)}</div></div></section>
+      <section class="card" data-step="1"><h2 tabindex="-1">Software</h2><div class="body"><div class="picks kinds">${TYPES.map(([k, l, d]) => html`<button type="button" class="pick tint" data-act="kind" style="--tint: var(--sw-${k}, var(--contrast))" data-k="${k}" aria-pressed="${k === kind}"><b>${logo(k)}${l}</b><small>${d}</small></button>`)}</div></div></section>
+      <section class="card" data-step="3"><h2 tabindex="-1">Server</h2><div class="body form">
         <label class="field"><span>Name</span><input class="input" name="name" maxlength="40" placeholder="survival-smp" required></label>
-        <div class="field"><span>Minecraft version</span><select class="input" name="version" aria-label="Minecraft version"></select><label class="check"><input type="checkbox" name="snapshots"><small>Show snapshots and pre-releases</small></label></div>
+        <div class="field"><span>Minecraft version</span><select class="input" name="version" aria-label="Minecraft version"></select><label class="check adv"><input type="checkbox" name="snapshots"><small>Show snapshots and pre-releases</small></label></div>
         <div class="field wide"><span>Icon</span>${iconPicker(picked, { server: false })}</div>
         ${memoryField(Math.min(state.settings.defaultMemoryMb || 4096, state.system.memoryMb || 4096))}
-        <div class="field wide"><label class="check"><input type="checkbox" name="elsewhere"><span><b>Store it somewhere else</b><small>Otherwise it goes in ${state.settings.serversDir || state.system.serversDir}.</small></span></label>
+        <div class="field wide adv"><label class="check"><input type="checkbox" name="elsewhere"><span><b>Store it somewhere else</b><small>Otherwise it goes in ${state.settings.serversDir || state.system.serversDir}.</small></span></label>
           <div class="row nw-where" hidden style="margin-top:8px"><input class="input grow" name="folder" placeholder="Folder to put the server in" aria-label="Folder to put the server in" spellcheck="false" style="width:auto"><button type="button" class="btn" data-act="pickFolder">${icon("folder")}Browse</button></div></div>
-        <label class="field"><span>Port</span><input class="input" name="port" type="number" min="1024" max="65535" value="25565" required></label>
+        <label class="field adv"><span>Port</span><input class="input" name="port" type="number" min="1024" max="65535" value="25565" required></label>
         <label class="field"><span>Player slots</span><input class="input" name="slots" type="number" min="1" max="1000" value="20" required></label>
       </div></section>
-      <section class="card"><h2>World</h2><div class="body form">
+      <section class="card" data-step="2"><h2 tabindex="-1">World</h2><div class="body form">
         <label class="field"><span>Gamemode</span><select class="input" name="gamemode"><option>survival</option><option>creative</option><option>adventure</option><option>spectator</option></select></label>
         <label class="field"><span>Difficulty</span><select class="input" name="difficulty"><option>peaceful</option><option>easy</option><option selected>normal</option><option>hard</option></select></label>
         <label class="field"><span>World type</span><select class="input" name="level" aria-label="World type"></select></label>
         <label class="field"><span>Seed</span><input class="input" name="seed" placeholder="Random"></label>
-        <label class="field wide"><span>Message of the day</span><input class="input" name="motd" placeholder="A Minecraft Server" maxlength="120"></label>
+        <label class="field wide adv"><span>Message of the day</span><input class="input" name="motd" placeholder="A Minecraft Server" maxlength="120"></label>
         <label class="check"><input type="checkbox" name="structures" checked><span><b>Structures</b><small>Villages, temples and more.</small></span></label>
         <label class="check"><input type="checkbox" name="hardcore"><span><b>Hardcore</b><small>Death means spectating.</small></span></label>
-        <label class="check wide"><input type="checkbox" name="online" checked><span><b>Verify accounts with Mojang</b><small>Keep this on unless you know you need offline mode.</small></span></label>
+        <label class="check wide adv"><input type="checkbox" name="online" checked><span><b>Verify accounts with Mojang</b><small>Keep this on unless you know you need offline mode.</small></span></label>
         ${eulaField}
       </div></section>
-      <div class="row" style="justify-content:flex-end"><button class="btn go" type="submit">${icon("download")}Create server</button></div>
+      <section class="card wz-only" data-step="4"><h2 tabindex="-1">Ready to create</h2><div class="body"><div class="rv-body"></div><div class="rv-eula"></div></div></section>
+      <div class="row nw-foot"><button type="button" class="btn nw-back" data-act="wzBack">Back</button><span class="grow"></span><button type="button" class="btn go nw-next" data-act="wzNext">Next</button><button class="btn go nw-submit" type="submit">${icon("download")}Create server</button></div>
     </form>
+    </div>
     <div class="nw-modpack" style="display:none">
       <section class="card"><h2>Modpack <small>From Modrinth, or a .mrpack file.</small></h2>
         <div class="body"><div class="row"><input class="input grow pk-q" type="search" placeholder="Search modpacks" aria-label="Search modpacks" spellcheck="false" style="width:auto"><button class="btn" data-act="pickPack">${icon("file")}Choose file</button></div></div>
@@ -94,7 +106,79 @@ export function newPage(root, route = {}) {
   root.appendChild(page);
   const q = (s) => page.querySelector(s);
   const create = q(".nw-create");
+  const stage = q(".nw-stage");
+  const eula = create.querySelector('[name="eula"]').closest("label");
+  const eulaHome = eula.parentElement;
+  const section = (i) => create.querySelector(`[data-step="${i}"]`);
   actionsForLinks(page);
+
+  /* ---------- the guide ---------- */
+
+  function summary() {
+    const f = create.elements;
+    const software = TYPES.find((t) => t[0] === kind)[1];
+    const version = create.version.value || versionError || "Loading...";
+    const name = f.namedItem("name").value.trim();
+    const world = create.level.selectedOptions[0]?.textContent || "";
+    const values = [PRESETS.find((p) => p[0] === preset)[1], software, title(f.gamemode.value), name];
+    const rows = [
+      [0, "Preset", values[0]],
+      [1, "Software", `${software} ${version}`],
+      [2, "World", [title(f.gamemode.value), f.hardcore.checked ? "Hardcore" : title(f.difficulty.value), world].filter(Boolean).join(", ")],
+      [3, "Server", `${gb(+f.memory.value)} GB memory, ${f.slots.value} players`],
+    ];
+    if (f.elsewhere.checked && f.folder.value.trim()) rows.push([3, "Folder", f.folder.value.trim()]);
+    return { values, review: { icon: picked === "file" ? "grass" : picked, picture: picked === "file" ? pickedFile?.data : "", title: name || "Unnamed server", detail: `${software} ${version}`, rows } };
+  }
+
+  function drawGuide() {
+    const guided = !expanded;
+    create.classList.toggle("guided", guided);
+    create.querySelectorAll("[data-step]").forEach((s) => s.classList.toggle("on", +s.dataset.step === step));
+    const home = guided ? q(".rv-eula") : eulaHome;
+    if (eula.parentElement !== home) home.appendChild(eula);
+    q(".nw-back").classList.toggle("off", !guided || step === 0);
+    q(".nw-next").classList.toggle("off", !guided || step === LAST);
+    q(".nw-submit").classList.toggle("off", guided && step !== LAST);
+    const toggle = q(".nw-expand");
+    toggle.setAttribute("aria-expanded", expanded);
+    render(toggle, html`${icon(expanded ? "chev-d" : "chev-r")}${expanded ? "Fewer details" : "Expand"}`);
+    const { values, review } = summary();
+    render(q(".nw-rail"), guided ? stepRail(STEPS, values, step, reached) : html``);
+    if (guided && step === LAST) render(q(".rv-body"), reviewSummary(review));
+  }
+
+  /** A fading copy of the step being left, kept out of the form so its fields are not counted twice. */
+  function leaving(old, direction) {
+    const ghost = old.cloneNode(true);
+    ghost.querySelectorAll("[popover]").forEach((n) => n.remove());
+    for (const n of [ghost, ...ghost.querySelectorAll("*")]) for (const a of ["name", "id", "for", "popovertarget", "data-act", "data-step"]) n.removeAttribute(a);
+    ghost.classList.add("nw-ghost");
+    Object.assign(ghost.style, { top: `${old.offsetTop}px`, left: `${old.offsetLeft}px`, width: `${old.offsetWidth}px` });
+    stage.appendChild(ghost);
+    paint(ghost);
+    dismiss(ghost, [{ opacity: 1, translate: "0px 0px" }, { opacity: 0, translate: `${-direction * 24}px 0px` }]);
+  }
+
+  function go(to) {
+    // the name is the one thing that has no default, so nothing gets past that step without it
+    const name = create.elements.namedItem("name");
+    if (to > 3 && !name.value.trim()) {
+      if (step === 3) { name.value = ""; return name.reportValidity(); }
+      to = 3;
+    }
+    if (to === step) return;
+    const direction = Math.sign(to - step);
+    leaving(section(step), direction);
+    step = to;
+    reached = Math.max(reached, step);
+    drawGuide();
+    const now = section(step);
+    enter(now, { x: direction * 24, y: 0 });
+    enterBlocks(now, ".pick, .field, .check, .rv-row");
+    (step === 3 && !name.value ? name : now.querySelector("h2")).focus({ preventScroll: true });
+    q(".nw-rail").scrollIntoView({ block: "nearest" });
+  }
 
   let world = "normal";
   function drawWorlds() {
@@ -110,6 +194,7 @@ export function newPage(root, route = {}) {
       : list.length ? html`${list.map((v) => html`<option>${v.id}</option>`)}` : html`<option value="">Loading...</option>`);
     q('.nw-create [type="submit"]').disabled = !list.length;
     drawWorlds();
+    drawGuide();
   }
   async function loadVersions() {
     const mine = ++run;
@@ -133,13 +218,29 @@ export function newPage(root, route = {}) {
     if (e.target.name === "snapshots") drawVersions();
     if (e.target.name === "version") drawWorlds();
     if (e.target.name === "level") world = e.target.value;
+    if (create.contains(e.target)) drawGuide();
+  });
+  page.addEventListener("change", (e) => { if (create.contains(e.target)) drawGuide(); });
+  create.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || expanded || step === LAST || !e.target.matches("input:not([type=checkbox])")) return;
+    e.preventDefault();
+    go(step + 1);
   });
 
   create.onsubmit = async (e) => {
     e.preventDefault();
     const f = create;
-    if (!f.eula.checked) return toast("Agree to the Minecraft EULA to create a server", true);
     const button = f.querySelector('[type="submit"]');
+    if (button.disabled) return;
+    if (!expanded && step !== LAST) return go(step + 1);
+    const bad = [...f.elements].find((x) => x.willValidate && !x.validity.valid);
+    if (bad) {
+      // an invalid field the guide is not showing is only reachable with everything open
+      if (!expanded && bad.closest(".adv")) setExpanded(true);
+      else if (!expanded) go(+bad.closest("[data-step]").dataset.step);
+      return bad.reportValidity();
+    }
+    if (!f.eula.checked) return toast("Agree to the Minecraft EULA to create a server", true);
     button.disabled = true;
     const request = {
       name: f.elements.name.value, kind, mcVersion: f.version.value, memoryMb: +f.memory.value, port: +f.port.value, icon: picked === "file" ? "grass" : picked,
@@ -268,7 +369,9 @@ export function newPage(root, route = {}) {
     extra = { ...BASE, ...PRESETS.find((p) => p[0] === name)[3] };
     const f = create.elements;
     const max = state.system.memoryMb || 16384;
-    f.memory.value = Math.min(extra.memory, max - (max % 512));
+    // only a preset that asks for its own amount overrides the default from Settings
+    const wanted = PRESETS.find((p) => p[0] === name)[3].memory ?? (state.settings.defaultMemoryMb || BASE.memory);
+    f.memory.value = Math.min(wanted, max - (max % 512));
     f.memory.closest("label").querySelector(".mem-label").textContent = `${gb(+f.memory.value)} GB`;
     f.slots.value = extra.slots;
     f.gamemode.value = extra.gamemode;
@@ -284,6 +387,14 @@ export function newPage(root, route = {}) {
       pressed("kind", kind);
       loadVersions();
     } else drawWorlds();
+    drawGuide();
+  }
+
+  function setExpanded(next) {
+    expanded = next;
+    localStorage.setItem(EXPANDED, next ? "1" : "0");
+    drawGuide();
+    enterBlocks(create);
   }
 
   const script = q(".nw-command");
@@ -302,23 +413,39 @@ export function newPage(root, route = {}) {
   function setMode(next, animate) {
     mode = next;
     page.querySelectorAll('[data-act="mode"]').forEach((b) => b.setAttribute("aria-pressed", b.dataset.k === mode));
-    create.style.display = mode === "create" ? "contents" : "none";
+    stage.style.display = mode === "create" ? "" : "none";
+    q(".nw-expand").hidden = mode !== "create";
     q(".nw-import").style.display = mode === "import" ? "contents" : "none";
     q(".nw-modpack").style.display = mode === "modpack" ? "contents" : "none";
     if (mode === "modpack" && !packs) searchPacks();
     script.style.display = mode === "command" ? "contents" : "none";
-    if (animate) enterBlocks({ create, modpack: q(".nw-modpack"), import: q(".nw-import"), command: script }[mode]);
+    if (animate) enterBlocks({ create: stage, modpack: q(".nw-modpack"), import: q(".nw-import"), command: script }[mode]);
   }
   setMode(mode, false);
 
   actions(page, {
-    preset: (t) => applyPreset(t.dataset.k),
-    mode: (t) => setMode(t.dataset.k, true),
-    kind: (t) => {
-      kind = t.dataset.k;
-      pressed("kind", kind);
-      loadVersions();
+    // the second half of a double click would land on whatever the next step put there
+    preset: (t, e) => {
+      if (expanded) return applyPreset(t.dataset.k);
+      if (e.detail > 1) return;
+      // picking the same preset again keeps what was changed since
+      if (t.dataset.k !== preset) applyPreset(t.dataset.k);
+      go(step + 1);
     },
+    mode: (t) => setMode(t.dataset.k, true),
+    kind: (t, e) => {
+      if (!expanded && e.detail > 1) return;
+      if (t.dataset.k !== kind) {
+        kind = t.dataset.k;
+        pressed("kind", kind);
+        loadVersions();
+      }
+      if (!expanded) go(step + 1);
+    },
+    expand: () => setExpanded(!expanded),
+    wzStep: (t) => go(+t.dataset.stepTo),
+    wzBack: () => go(step - 1),
+    wzNext: (t, e) => { if (e.detail <= 1) go(step + 1); },
     icon: async (t) => {
       const choice = t.dataset.iconName;
       if (choice === "file") {
@@ -332,6 +459,7 @@ export function newPage(root, route = {}) {
       }
       picked = choice;
       pressed("icon", picked);
+      drawGuide();
     },
     browse: async () => {
       const path = await dialog.open({ directory: true, title: "Select a server folder" });
@@ -339,7 +467,7 @@ export function newPage(root, route = {}) {
     },
     pickFolder: async () => {
       const path = await dialog.open({ directory: true, title: "Folder to put the server in" });
-      if (path) create.folder.value = path;
+      if (path) { create.folder.value = path; drawGuide(); }
     },
     pickScript: async () => {
       const path = await dialog.open({ title: "Choose the script that starts the server", filters: [{ name: "Scripts", extensions: ["bat", "cmd", "ps1", "sh", "exe"] }, { name: "All files", extensions: ["*"] }] });
