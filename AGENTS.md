@@ -16,6 +16,27 @@ run, with its console, files, scripts and backups, plus public access, playit an
 from the console. No RCON, so no TPS or tick time, and no add-on, world or game settings pages. Use
 `Server::unmanaged` (`unmanaged` in the interface) to tell them apart. Removing one never deletes files.
 
+On screen, a server added with "Run a server" is **Script** and an imported unmanaged one is **Custom**.
+Each explains itself on hover without mentioning the other. Say that removing one keeps its files; do not
+call it a danger zone.
+
+## Scripts and running programs
+
+- Programs Adit starts run hidden and are listed under Running programs. A terminal window is a choice per
+  program, off by default.
+- A hidden program has piped input, so commands that need a keyboard, such as `timeout`, fail.
+- An idle older background service is replaced without asking. While it is running servers, ask first.
+
+## Notices
+
+- A server's banners come from `banners()` in `src/js/core.js`. The shell pins them to the top of all of
+  that server's pages, so pages do not draw their own.
+- App-wide strips, such as a lost service, stay above everything, dialogs included.
+- Buttons match their notice: red in errors, orange in warnings, green only for success and progress.
+- Anything to type or run goes in backticks and is drawn with `coded()`, so a click copies it.
+- A failure Adit can recognise gets its own problem in `diagnose.rs`: a plain title, what to do, a fix
+  button where there is one, and a matching fault in `faults.rs`.
+
 ## Where code goes
 
 - `adit_core`: everything that is not a window. A new feature is a function reached through
@@ -46,6 +67,8 @@ from the console. No RCON, so no TPS or tick time, and no add-on, world or game 
 - Anything a person would notice goes in `CHANGELOG.md` in the same commit, under the pending
   `## vX.Y.Z` section, or `## Unreleased` once that version is published.
 - Check the diff, not just that the build passes.
+- Try changes in the app with `ADIT_DATA_DIR` set to a throwaway folder, never against real servers, and
+  never stop a background service you did not start.
 - Before calling it done, trace the failure paths: double clicks, closing the window mid-task, partial
   success, a failed save, timeouts and broken replies.
 - Say what was verified, what was not, and what you noticed but left alone.
