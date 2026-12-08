@@ -2,7 +2,8 @@
 
 ## v0.3.0
 
-- A server's error and progress banners stay at the top of all its pages while you scroll, and the lost connection strip stays above everything.
+- A server's error and progress banners float at the top of all its pages while you scroll, and the lost connection strip floats above everything, without moving the page. The older service strip can be dismissed.
+- The startup screen shows only the window buttons around it.
 - Buttons in error and warning notices are red or orange to match, instead of green.
 - A script server that fails because its script waits with `timeout` now says so, with what to use instead and a button to open the script. Click the command to copy it.
 - Every server has a **Scripts** page. Add your own programs and run them by hand, or when the server starts, is ready, stops, crashes or restarts, after a backup, or when a player joins or leaves. A script server's own script is listed there too.

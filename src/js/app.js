@@ -524,6 +524,8 @@ function banner(status) {
 
 // asked once each time the window opens; the banner stays for later
 let askedRestart = false;
+// it floats over the page, so it can be put away until the window is next opened
+let putAway = false;
 
 async function askRestart() {
   askedRestart = true;
@@ -533,10 +535,11 @@ async function askRestart() {
 
 /** Only shows while servers keep an older service alive; an idle one is replaced without asking. */
 async function outdatedBanner() {
-  if (!(await invoke("service_outdated").catch(() => false))) return;
+  if (!(await invoke("service_outdated").catch(() => false)) || putAway) return;
   const box = $("svcBanner");
   render(box, outdatedStrip());
   box.querySelector("button").onclick = askRestart;
+  box.querySelector("[data-close]").onclick = () => { putAway = true; box.hidden = true; };
   box.hidden = false;
   // not over the loading screen, which boot() clears before asking again
   if (booted && !askedRestart) askRestart();

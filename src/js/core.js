@@ -798,7 +798,7 @@ export const restartDialog = () => modal({
 });
 
 /** The strip along the top while an older service is still running servers. */
-export const outdatedStrip = () => html`${icon("alert")}<span>An older Adit is still running your servers. It updates once they stop.</span><button class="btn sm">Restart now</button>`;
+export const outdatedStrip = () => html`${icon("alert")}<span>An older Adit is still running your servers. It updates once they stop.</span><button class="btn sm">Restart now</button><button class="btn sm icon" data-close aria-label="Dismiss" data-tip="Dismiss">${icon("x")}</button>`;
 
 export const softwareUpdateBanner = (label, stopped) => html`<div class="banner" data-mk="banner-software">${icon("download")}<div class="grow"><b>${label} has an update</b>${stopped ? "Your server is backed up first." : "Stop the server to install it."}</div>
   ${stopped ? html`<button class="btn sm go" data-act="updateSoftware">Update</button>` : ""}

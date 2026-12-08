@@ -86,7 +86,7 @@ body {
   font: 14px/1.5 var(--sans);
   display: grid;
   grid-template-columns: var(--rail-w) var(--side-w) minmax(0, 1fr);
-  grid-template-rows: 48px auto 1fr;
+  grid-template-rows: 48px 1fr;
   overflow: hidden;
   transition: grid-template-columns 0.2s ease;
 }
@@ -166,7 +166,7 @@ button {
 /* main rail */
 .rail {
   grid-column: 1;
-  grid-row: 1 / -1;
+  grid-row: 1 / 3;
   background: var(--s2);
   border-right: 1px solid var(--s4);
   display: flex;
@@ -189,7 +189,7 @@ body:not(.rail-open) .rail .item {
 /* server sidebar */
 .side {
   grid-column: 2;
-  grid-row: 3;
+  grid-row: 2;
   background: var(--s2);
   border-right: 1px solid var(--s4);
   display: flex;
@@ -365,7 +365,7 @@ body.side-collapsed .shead {
 /* main */
 main {
   grid-column: 3;
-  grid-row: 3;
+  grid-row: 2;
   overflow: hidden auto;
   min-width: 0;
   padding: 20px 24px 40px;

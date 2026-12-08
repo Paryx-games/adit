@@ -32,6 +32,9 @@ call it a danger zone.
 - A server's banners come from `banners()` in `src/js/core.js`. The shell pins them to the top of all of
   that server's pages, so pages do not draw their own.
 - App-wide strips, such as a lost service, stay above everything, dialogs included.
+- Banners and strips float over the page and never push or shrink it. One that can outlast the moment needs
+  a way to dismiss it.
+- The startup screen shows nothing around it but the window buttons.
 - Buttons match their notice: red in errors, orange in warnings, green only for success and progress.
 - Anything to type or run goes in backticks and is drawn with `coded()`, so a click copies it.
 - A failure Adit can recognise gets its own problem in `diagnose.rs`: a plain title, what to do, a fix
