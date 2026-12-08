@@ -73,7 +73,7 @@
 ![Tauri](https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/built-with/tauri/cozy.svg)
 ![Windows](https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/supported/windows/cozy.svg)
 
-A Windows panel for running Minecraft servers on your own PC. Create Paper, Vanilla, Fabric, Purpur, NeoForge, Forge or Quilt servers in a few clicks, watch them live, install content from Modrinth and CurseForge, and let friends join over the internet. The design is inspired by Modrinth.
+A Windows panel for running Minecraft servers on your own PC. Create Paper, Vanilla, Fabric, Purpur, NeoForge, Forge or Quilt servers in a few clicks, watch them live, install content from Modrinth and CurseForge, and let friends join over the internet. The interface is inspired by Modrinth's, but is not an exact copy of it.
 
 > [!NOTE]
 > **Windows only.** Adit is built and tested for Windows 10 and 11 on x64. Server processes are tied to the app with Windows job objects, autostart uses the registry and the installer is NSIS. Other platforms are not supported.
