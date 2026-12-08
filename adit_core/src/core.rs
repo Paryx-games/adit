@@ -157,6 +157,7 @@ pub struct Core {
     pub started_at: i64,
     /// A developer test waiting for the next server start.
     pub fault: Mutex<Option<&'static str>>,
+    pub runs: crate::scripts::Runs,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -171,6 +172,7 @@ impl Core {
         logs.configure(&store.settings);
         Self {
             fault: Mutex::new(None),
+            runs: Default::default(),
             logs,
             root,
             events: Events::new(),
@@ -296,6 +298,7 @@ impl Core {
         lock(&self.live)
             .values()
             .any(|l| l.status != Status::Stopped || l.task.is_some())
+            || crate::scripts::any_running(self)
     }
 
     pub fn view(&self, server: Server) -> View {

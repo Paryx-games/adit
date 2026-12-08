@@ -2,6 +2,8 @@
 
 ## v0.3.0
 
+- Every server has a **Scripts** page. Add your own programs and run them by hand, or when the server starts, is ready, stops, crashes or restarts, after a backup, or when a player joins or leaves. A script server's own script is listed there too.
+- The terminal button at the top lists what is running with its latest line. Open one for its full log, to stop it, or to type into it.
 - Modded servers have **Export client mods**: it lists what players need, with the dependencies, and saves a `.mrpack` or `.zip` to send to friends.
 - The Content page is now called Mods or Plugins, after what the server takes.
 - Custom servers are now only run: console, files and backups, plus public access and playit. Adit no longer turns on RCON for them or shows TPS, add-ons, worlds or game settings.

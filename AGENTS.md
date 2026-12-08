@@ -12,8 +12,8 @@ when the changelog and checks are ready. Being asked to commit or push is not be
 ## Custom servers
 
 A custom server, either added with "Run a server" or imported as "Custom", is not managed by Adit. It is
-run, with its console, files and backups, plus public access, playit and the player list read from the
-console. No RCON, so no TPS or tick time, and no add-on, world or game settings pages. Use
+run, with its console, files, scripts and backups, plus public access, playit and the player list read
+from the console. No RCON, so no TPS or tick time, and no add-on, world or game settings pages. Use
 `Server::unmanaged` (`unmanaged` in the interface) to tell them apart. Removing one never deletes files.
 
 ## Where code goes

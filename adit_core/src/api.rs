@@ -6,8 +6,8 @@ use crate::diagnose::Fix;
 use crate::util::{Ctx, R};
 use crate::{
     assets, autostart, backups, bedrock, clientpack, content, curseforge, discover, files, icons,
-    inspect, java, manage, modpack, net, players, playit, props, providers, runtime, skins, srv,
-    sync, update, worlds,
+    inspect, java, manage, modpack, net, players, playit, props, providers, runtime, scripts,
+    skins, srv, sync, update, worlds,
 };
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
@@ -289,7 +289,22 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
         }
         "import_server" => out(manage::import(core, a.get("request")?).await),
         "playit_status" => out(Ok(playit::status(core))),
-        "shells" => out(Ok(playit::shells(core))),
+        "shells" => {
+            let open = a.get::<Option<String>>("open")?;
+            out(Ok(scripts::shells(core, open.as_deref())))
+        }
+        "shell_input" => {
+            scripts::input(core, &a.get::<String>("shell")?, &a.get::<String>("text")?)
+                .and_then(|()| done())
+        }
+        "shell_stop" => scripts::stop(core, &a.get::<String>("shell")?).and_then(|()| done()),
+        "script_save" => scripts::save(core, &id()?, a.get("script")?).and_then(|()| done()),
+        "script_remove" => {
+            scripts::remove(core, &id()?, &a.get::<String>("script")?).and_then(|()| done())
+        }
+        "script_run" => {
+            scripts::run_now(core, &id()?, &a.get::<String>("script")?).and_then(|()| done())
+        }
         "playit_install" => playit::install(core).and_then(|()| done()),
         "playit_claim" => out(playit::claim_start(core)),
         "playit_claim_cancel" => {

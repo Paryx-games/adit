@@ -46,6 +46,7 @@ mod rcon;
 mod recovery;
 mod runtime;
 mod schedule;
+mod scripts;
 mod skins;
 mod srv;
 mod sync;

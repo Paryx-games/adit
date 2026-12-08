@@ -439,6 +439,7 @@ pub async fn create_with(core: &Arc<Core>, req: NewServer, pack: Option<&Path>) 
         run_playit: false,
         playit_path: String::new(),
         bedrock: Default::default(),
+        scripts: Vec::new(),
         imported: false,
         origin: None,
         public: Default::default(),
@@ -749,6 +750,7 @@ pub async fn import(core: &Arc<Core>, req: Import) -> R<String> {
         run_playit: false,
         playit_path: String::new(),
         bedrock: Default::default(),
+        scripts: Vec::new(),
         imported: true,
         public: Default::default(),
         motd_rotation: Default::default(),
@@ -1076,6 +1078,7 @@ pub fn delete(core: &Arc<Core>, id: &str, delete_files: bool) -> R<()> {
         Ok(())
     })?;
     core.forget(id);
+    crate::scripts::forget(core, id);
     core.want_running(id, false);
     core.logs.close(id);
     // Adit's own copy of the console goes with the server

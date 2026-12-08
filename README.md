@@ -86,13 +86,14 @@ A Windows panel for running Minecraft servers on your own PC. Create Paper, Vani
 ## Features
 
 - **Quick setup** - Create a server from a preset or a Modrinth modpack, or import an existing folder. Java is detected, and a Temurin runtime is downloaded when none fits
-- **Your own servers** - Run a server from your own script or command, with the console, files, backups and public access. Custom servers are only run: Adit does not manage them, and changes their files only when you do, in Files or by restoring a backup
+- **Your own servers** - Run a server from your own script or command, with the console, files, scripts, backups and public access. Custom servers are only run: Adit does not manage them, and changes their files only when you do, in Files or by restoring a backup
 - **Live overview** - Players, TPS, memory, CPU, a performance chart and the console in one place
 - **Mods and plugins** - Install, update, disable and remove plugins, mods and datapacks from Modrinth or CurseForge, or upload a folder, with dependencies shown before installing
 - **Sharing mods** - Export the mods players need as a `.mrpack` or `.zip`, dependencies included
 - **Bedrock players** - Let them join Paper, Purpur, Fabric and NeoForge servers with one switch
 - **Players and worlds** - Whitelist, operators and bans (also while offline); create, switch, duplicate and reset worlds
 - **Files and backups** - Browse and edit server files, manual and scheduled zip backups, and restore with an automatic safety copy
+- **Scripts** - Run your own programs by hand or when a server starts, stops, crashes, backs up or a player joins, and watch or type into them from the terminal button
 - **Software updates** - Adit says when your server software has a newer build, and updates it after a backup
 - **Crash recovery and schedules** - Restart after a crash with limits and backoff, and schedule restarts, starts, stops, backups and console commands with chat warnings
 - **Public access** - A per-server guide for port forwarding, UPnP, a connection check, [playit.gg](https://playit.gg) set up inside Adit, and your own domain through an SRV record, with a notice when a tunnel address changes

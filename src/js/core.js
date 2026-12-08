@@ -43,6 +43,7 @@ export const SERVER_TABS = [
   ["content", "Content", "box"],
   ["worlds", "Worlds", "globe"],
   ["files", "Files", "folder"],
+  ["scripts", "Scripts", "square-terminal"],
   ["backups", "Backups", "archive"],
   ["access", "Public access", "globe"],
   ["options", "Options", "gear"],

@@ -18,18 +18,19 @@ import { contentPage } from "./pages/content.js";
 import { filesPage } from "./pages/files.js";
 import { backupsPage } from "./pages/backups.js";
 import { optionsPage } from "./pages/options.js";
+import { scriptsPage } from "./pages/scripts.js";
 import { commandOptions } from "./pages/command.js";
 import { worldsPage } from "./pages/worlds.js";
 import { playerPage } from "./pages/player.js";
 
 const $ = (id) => document.getElementById(id);
 
-const PAGES = { overview, console: consolePage, players: playersPage, content: contentPage, worlds: worldsPage, files: filesPage, backups: backupsPage, access: accessPage, options: optionsPage };
+const PAGES = { overview, console: consolePage, players: playersPage, content: contentPage, worlds: worldsPage, files: filesPage, scripts: scriptsPage, backups: backupsPage, access: accessPage, options: optionsPage };
 const TABS = SERVER_TABS.map((t) => [...t, PAGES[t[0]]]);
 
 /** A command server has only the tabs that work without knowing what it runs. */
 const tabsFor = (s) => (s?.unmanaged
-  ? TABS.filter((t) => ["overview", "console", "files", "backups", "access", "options"].includes(t[0]))
+  ? TABS.filter((t) => ["overview", "console", "files", "scripts", "backups", "access", "options"].includes(t[0]))
   : TABS.map((t) => (t[0] === "content" ? [t[0], contentName(s), t[2], t[3]] : t)));
 
 /* ---------- routing ---------- */
@@ -159,7 +160,7 @@ function serverMenu(id, at) {
   const controls = s.status === "stopped" ? (s.installed && !s.task ? [item("play", "Start", () => power(id, "start"))] : [])
     : s.status === "running" ? [item("stop", "Stop", () => power(id, "stop")), item("redo", "Restart", () => power(id, "restart"))]
     : [item("x", "Force kill", () => power(id, "kill"), { danger: true })];
-  const tabs = tabsFor(s).filter(([k]) => ["console", "players", "content", "files", "backups", "options"].includes(k));
+  const tabs = tabsFor(s).filter(([k]) => ["console", "players", "content", "files", "scripts", "backups", "options"].includes(k));
   popup(at, [
     ...controls,
     ...(controls.length ? [{ sep: true }] : []),
@@ -223,45 +224,106 @@ function chrome() {
   search();
 }
 
-/** What Adit is running besides the servers themselves, which have consoles of their own. */
+/** What Adit is running besides the servers it manages, which have consoles of their own. */
 function shellPanel() {
   const menu = $("shellMenu"), button = $("shellBtn");
-  let timer = 0, drawn = "";
+  let timer = 0, open = null, drawn = "";
+  const shown = () => menu.classList.contains("open");
   const link = (lines) => /https:\/\/playit\.gg\/[A-Za-z0-9/_-]+/.exec([...lines].reverse().find((l) => l.includes("https://playit.gg/")) || "")?.[0];
-  async function draw() {
-    let body;
-    try {
-      const shells = await invoke("shells");
-      body = shells.length
-        ? html`${shells.map((s, i) => html`<section data-mk="${i}-${s.name}"><div class="sh-head"><b>${s.name}</b><small>${s.detail}</small>${link(s.lines) ? html`<button type="button" class="btn sm" data-url="${link(s.lines)}">${icon("external")}Open link</button>` : ""}</div><pre class="mono selectable">${s.lines.join("\n") || "No output yet."}</pre></section>`)}`
-        : html`<p class="muted">Nothing is running.</p>`;
-    } catch (e) {
-      body = html`<p class="muted">${String(e)}</p>`;
+
+  function list(shells) {
+    const next = String(shells.length
+      ? html`${shells.map((s) => html`<button type="button" class="sh-item" data-mk="${s.id}" data-shell="${s.id}">
+          <i class="sh-dot" data-on="${s.running}"></i><b>${s.name}</b><small>${s.running ? s.detail : `${s.state} · ${s.detail}`}</small>
+          <code>${s.last || "No output yet."}</code></button>`)}`
+      : html`<p class="muted">Nothing is running.</p>`);
+    if (next !== drawn) render(menu, (drawn = next));
+  }
+
+  // the parts are filled in place, so redrawing never disturbs what is being typed
+  function detail(s) {
+    let view = menu.querySelector(".sh-view");
+    if (view?.dataset.shell !== open) {
+      drawn = "";
+      menu.innerHTML = String(html`<div class="sh-view" data-shell="${open}">
+        <div class="sh-head"><button type="button" class="iconbtn" data-back aria-label="All programs"><svg class="i"><use href="#chev-l"/></svg></button><div class="sh-name"><b></b><small></small></div>
+          <button type="button" class="btn sm" data-url hidden>${icon("external")}Open link</button>
+          <button type="button" class="btn sm stop" data-stop hidden>${icon("stop")}Stop</button></div>
+        <pre class="mono selectable" tabindex="0"></pre>
+        <form hidden><input class="input mono" aria-label="Input" placeholder="Type and press Enter" maxlength="1000" spellcheck="false" autocomplete="off"><button class="btn sm go">Send</button></form>
+      </div>`);
+      view = menu.firstElementChild;
+      view.querySelector("form").onsubmit = async (e) => {
+        e.preventDefault();
+        const field = e.target.querySelector("input"), text = field.value;
+        if (await attempt(() => invoke("shell_input", { shell: view.dataset.shell, text }))) {
+          if (field.value === text) field.value = "";
+          draw();
+        }
+      };
     }
-    const next = String(body);
-    if (!menu.classList.contains("open") || next === drawn) return;
-    // follow new output, unless someone has scrolled up to read
-    const was = [...menu.querySelectorAll("pre")].map((p) => (p.scrollHeight - p.scrollTop - p.clientHeight < 8 ? -1 : p.scrollTop));
-    render(menu, (drawn = next));
-    menu.querySelectorAll("pre").forEach((p, i) => { p.scrollTop = was[i] >= 0 ? was[i] : p.scrollHeight; });
+    const pre = view.querySelector("pre"), url = view.querySelector("[data-url]"), form = view.querySelector("form");
+    // a program that has gone from the list keeps what was last seen of it
+    if (s) {
+      view.querySelector(".sh-name b").textContent = s.name;
+      view.querySelector(".sh-name small").textContent = `${s.state} · ${s.detail}`;
+      const text = s.lines.join("\n") || "No output yet.";
+      if (pre.textContent !== text) {
+        // follow new output, unless someone has scrolled up to read
+        const follow = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 8;
+        pre.textContent = text;
+        if (follow) pre.scrollTop = pre.scrollHeight;
+      }
+      url.dataset.url = link(s.lines) || "";
+    } else {
+      view.querySelector(".sh-name small").textContent = "Ended";
+    }
+    url.hidden = !url.dataset.url;
+    view.querySelector("[data-stop]").hidden = !s?.stop;
+    form.hidden = !s?.input;
+  }
+
+  async function draw() {
+    const asked = open;
+    let shells;
+    try {
+      shells = await invoke("shells", { open: asked });
+    } catch (e) {
+      if (shown()) render(menu, (drawn = String(html`<p class="muted">${String(e)}</p>`)));
+      return;
+    }
+    // an older reply must not replace what was opened since
+    if (!shown() || asked !== open) return;
+    if (open) detail(shells.find((s) => s.id === open));
+    else list(shells);
   }
   const close = () => {
     clearInterval(timer);
     menu.classList.remove("open");
     button.setAttribute("aria-expanded", false);
   };
-  button.onclick = () => {
-    if (menu.classList.contains("open")) return close();
+  const show = (shell = open) => {
+    open = shell;
+    drawn = "";
+    clearInterval(timer);
     menu.classList.add("open");
     button.setAttribute("aria-expanded", true);
     draw();
     timer = setInterval(draw, 1500);
   };
+  button.onclick = () => (shown() ? close() : show());
   menu.onclick = (e) => {
-    const b = e.target.closest("[data-url]");
-    if (b) openUrl(b.dataset.url);
+    const t = e.target.closest("button");
+    if (!t) return;
+    if (t.dataset.url) openUrl(t.dataset.url);
+    else if (t.dataset.shell) show(t.dataset.shell);
+    else if (t.hasAttribute("data-back")) { menu.textContent = ""; show(null); }
+    else if (t.hasAttribute("data-stop")) attempt(() => invoke("shell_stop", { shell: open })).then(draw);
   };
-  document.addEventListener("click", (e) => { if (!menu.contains(e.target) && !button.contains(e.target)) close(); });
+  // after the click that asked has finished, or it would close the panel again
+  document.addEventListener("adit:shell", (e) => setTimeout(() => show(e.detail)));
+  // the path is taken before a redraw can remove what was clicked
+  document.addEventListener("click", (e) => { const path = e.composedPath(); if (!path.includes(menu) && !path.includes(button)) close(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
 }
 
@@ -411,7 +473,8 @@ async function closeFlow() {
   let info;
   try { info = await invoke("can_close"); } catch { return invoke("close_window"); }
   const running = state.servers.filter((s) => s.status !== "stopped").map((s) => s.name).join(", ");
-  const working = state.servers.filter((s) => s.task).map((s) => `${s.task.label} (${s.name})`).join(", ");
+  const scripts = (await invoke("shells", { open: null }).catch(() => [])).filter((x) => x.running && x.id.startsWith("script:"));
+  const working = [...state.servers.filter((s) => s.task).map((s) => `${s.task.label} (${s.name})`), ...scripts.map((x) => `${x.name} (${x.detail})`)].join(", ");
   if (info.keepRunning) {
     // nothing would be lost, so there is no reason to leave a background process behind
     if (!info.needsService) return invoke("quit");

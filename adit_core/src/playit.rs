@@ -546,45 +546,10 @@ pub fn keep_line(log: &mut VecDeque<String>, line: String) {
     log.push_back(line);
 }
 
-/// A playit that Adit is running, with what it has printed.
-#[derive(Serialize)]
-pub struct Shell {
-    pub name: String,
-    pub detail: String,
-    pub lines: Vec<String>,
-}
-
-pub fn shells(core: &Core) -> Vec<Shell> {
-    let mut out = Vec::new();
-    {
-        let rt = rt();
-        if rt.running {
-            out.push(Shell {
-                name: "Playit".into(),
-                detail: "Adit's agent".into(),
-                lines: rt.log.iter().cloned().collect(),
-            });
-        }
-    }
-    for server in core.servers() {
-        let lines = core.live(&server.id, |l| {
-            l.companion
-                .as_ref()
-                .is_some_and(|c| !c.is_closed())
-                .then(|| l.companion_log.iter().cloned().collect())
-        });
-        if let Some(lines) = lines {
-            out.push(Shell {
-                detail: server
-                    .playit_exe()
-                    .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-                    .unwrap_or_default(),
-                name: server.name,
-                lines,
-            });
-        }
-    }
-    out
+/// What Adit's own agent has printed, while it is running.
+pub fn agent_output() -> Option<Vec<String>> {
+    let rt = rt();
+    rt.running.then(|| rt.log.iter().cloned().collect())
 }
 
 fn note(line: String) {

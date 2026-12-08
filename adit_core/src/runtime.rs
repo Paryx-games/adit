@@ -1,6 +1,6 @@
 //! Launching, watching and stopping server processes.
 
-use crate::config::{Kind, Server};
+use crate::config::{Kind, Server, Trigger};
 use crate::core::{Busy, Core, Player, Sample, Status, HISTORY_LIMIT};
 use crate::parse::{self, Event};
 use crate::rcon::Rcon;
@@ -373,6 +373,7 @@ async fn launch(core: &Arc<Core>, server: &Server, run: u64, busy: &mut Busy) ->
         });
         core.changed();
         start_playit(core, server);
+        crate::scripts::fire(core, id, Trigger::Start, Vec::new());
         return Ok(());
     }
     if !server.jar.starts_with('@') && !server.dir.join(&server.jar).is_file() {
@@ -419,7 +420,9 @@ async fn launch(core: &Arc<Core>, server: &Server, run: u64, busy: &mut Busy) ->
     cmd.args(&args)
         .envs(crate::bedrock::env(server))
         .current_dir(&server.dir);
-    supervise(core, id, run, cmd, "Could not start Java")
+    supervise(core, id, run, cmd, "Could not start Java")?;
+    crate::scripts::fire(core, id, Trigger::Start, Vec::new());
+    Ok(())
 }
 
 /// Their own playit replaces Adit's, as two of them would knock each other off.
@@ -555,7 +558,7 @@ fn read_playit(
 
 /// The process for a command server: a `.ps1` or `.sh` file goes to its shell, anything else is
 /// run as a command line.
-fn shell_command(command: &str, dir: &std::path::Path) -> tokio::process::Command {
+pub(crate) fn shell_command(command: &str, dir: &std::path::Path) -> tokio::process::Command {
     let bare = command.trim_matches('"');
     let script = dir.join(bare);
     let ends = |ext: &str| bare.to_ascii_lowercase().ends_with(ext) && script.is_file();
@@ -606,7 +609,7 @@ fn line_command(command: &str) -> tokio::process::Command {
 }
 
 /// Ends a process and everything it started, which a script's server is part of.
-fn kill_tree(pid: u32) {
+pub(crate) fn kill_tree(pid: u32) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -739,6 +742,13 @@ fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
         .map(|p| format!("{}. ", p.title))
         .unwrap_or_default();
     let faked = core.live(id, |l| l.faked);
+    if !faked {
+        crate::scripts::server_stopped(core, id);
+        crate::scripts::fire(core, id, Trigger::Stop, Vec::new());
+        if failed {
+            crate::scripts::fire(core, id, Trigger::Crash, Vec::new());
+        }
+    }
     if !failed && !faked {
         crate::sync::push_after_stop(core, id);
         crate::backups::after_stop(core, id);
@@ -964,6 +974,9 @@ fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
             });
             if ready {
                 core.changed();
+                if !core.live(id, |l| l.faked) {
+                    crate::scripts::fire(core, id, Trigger::Online, Vec::new());
+                }
                 // a plugin that cannot load leaves the server running without it
                 diagnosed(core, id, true);
                 if core.server(id).is_ok_and(|s| s.upnp.enabled) {
@@ -992,6 +1005,7 @@ fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
         }
         Event::Join(name) => {
             dev!("server", "{id}: {name} joined");
+            crate::scripts::fire(core, id, Trigger::Join, player_env(&name));
             core.live(id, |l| {
                 let uuid = l.uuids.get(&name).cloned().unwrap_or_default();
                 let from = l.origins.remove(&name).unwrap_or_default();
@@ -1011,6 +1025,7 @@ fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
         }
         Event::Leave(name) => {
             dev!("server", "{id}: {name} left");
+            crate::scripts::fire(core, id, Trigger::Leave, player_env(&name));
             core.live(id, |l| l.players.remove(&name));
             core.players_changed(id);
             core.changed();
@@ -1026,6 +1041,18 @@ fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
             l.uuids.insert(name, uuid);
         }),
     }
+}
+
+/// The name comes from the server's output and may reach a shell, so anything unusual is left out.
+fn player_env(name: &str) -> Vec<(&'static str, String)> {
+    let plain = name.len() <= 40
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c));
+    plain
+        .then(|| ("ADIT_PLAYER", name.to_string()))
+        .into_iter()
+        .collect()
 }
 
 pub async fn rcon_for(core: &Core, id: &str) -> R<Rcon> {
@@ -1264,6 +1291,7 @@ pub async fn wait_stopped(core: &Core, id: &str, limit: Duration) -> R<()> {
 pub async fn restart(core: &Arc<Core>, id: &str) -> R<()> {
     stop(core, id)?;
     wait_stopped(core, id, STOP_GRACE + Duration::from_secs(10)).await?;
+    crate::scripts::fire(core, id, Trigger::Restart, Vec::new());
     start(core, id).await
 }
 
@@ -1275,6 +1303,7 @@ pub async fn shut_down(core: &Arc<Core>) {
         sleep(Duration::from_millis(300)).await;
     }
     stop_all(core).await;
+    crate::scripts::shut_down(core).await;
     net::close_all(core).await;
     crate::playit::stop(core);
     recovery::save_desired(&core.root, &[]);

@@ -385,6 +385,54 @@ pub struct Server {
     pub playit_path: String,
     #[serde(default)]
     pub bedrock: Bedrock,
+    /// Programs run alongside this server, in its folder.
+    #[serde(default)]
+    pub scripts: Vec<Script>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Script {
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    pub command: String,
+    /// When it runs on its own. It can always be run by hand.
+    #[serde(default)]
+    pub when: Vec<Trigger>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "camelCase")]
+pub enum Trigger {
+    Start,
+    Online,
+    Stop,
+    Crash,
+    Restart,
+    Backup,
+    Join,
+    Leave,
+    /// One written by a newer Adit, which never fires here.
+    #[serde(other)]
+    Unknown,
+}
+
+impl Trigger {
+    /// What a script finds in `ADIT_EVENT`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Trigger::Start => "start",
+            Trigger::Online => "online",
+            Trigger::Stop => "stop",
+            Trigger::Crash => "crash",
+            Trigger::Restart => "restart",
+            Trigger::Backup => "backup",
+            Trigger::Join => "join",
+            Trigger::Leave => "leave",
+            Trigger::Unknown => "unknown",
+        }
+    }
 }
 
 impl Server {

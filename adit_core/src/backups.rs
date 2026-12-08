@@ -334,6 +334,13 @@ pub async fn create(core: &Arc<Core>, id: &str, name: &str, scope: &str, kind: &
             core.alert(id, "has a backup that was not copied", e);
         }
     }
+    let archive = dir.join(&backup.file).display().to_string();
+    crate::scripts::fire(
+        core,
+        id,
+        crate::config::Trigger::Backup,
+        vec![("ADIT_BACKUP", archive)],
+    );
     Ok(backup)
 }
 
