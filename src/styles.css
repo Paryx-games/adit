@@ -69,12 +69,16 @@
   /* text fields share the button surface, and hovering lifts dark buttons and dims light ones, as Modrinth does */
   --field: var(--s4);
   --hover: 1.2;
+  /* selection and focus stay neutral, so a theme's accent does not edge every card and field */
+  --edge: color-mix(in oklch, var(--contrast) 34%, transparent);
+  --picked: color-mix(in oklch, var(--s1) 55%, oklch(0% 0 0));
   --sans: "Geist", "Segoe UI", system-ui, sans-serif;
   --display: "Sora", var(--sans);
   --mono: "JetBrains Mono", Consolas, monospace;
 }
 [data-theme="light"] {
   --hover: 0.94;
+  --picked: var(--s3);
 }
 * {
   box-sizing: border-box;
@@ -622,7 +626,7 @@ h3,
   padding: 0 12px;
 }
 .cmd:focus-within {
-  border-color: var(--brand);
+  border-color: var(--edge);
 }
 .cmd .i {
   color: var(--brand-text);

@@ -17,6 +17,7 @@
 ### Changed
 - The console is tidier: one bar of controls of the same height, a terminal that fills the window with the command box along its bottom, a button to jump back to the newest line, and long lines that wrap under their text instead of under the time.
 - Buttons, text boxes, dropdowns and search boxes follow one look, as in Modrinth: the same surface, a fine edge and a soft shadow. Every search box has the same icon and a button to clear it.
+- A selected card, such as the software on New server, is now a dark card with a light edge instead of a wash of the theme's colour, which looked red-brown in Retro. Focused fields, open dropdowns and hovered options also get a light edge, so the Retro theme no longer outlines them in orange.
 
 - Dialogs grow out of the button that opened them and shrink back into it when they close.
 - Buttons brighten smoothly on hover, and menu items appear one after another a little more gently.
