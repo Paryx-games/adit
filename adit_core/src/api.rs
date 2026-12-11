@@ -531,17 +531,17 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
             core.changed();
             out(Ok(written))
         }
-        "files_create" => out(files::create(
-            &core.server(&id()?)?.game_dir(),
-            &a.get::<String>("path")?,
-            &a.get::<String>("name")?,
-            a.get("folder")?,
-        )),
-        "files_rename" => out(files::rename(
-            &core.server(&id()?)?.game_dir(),
-            &a.get::<String>("path")?,
-            &a.get::<String>("name")?,
-        )),
+        "files_create" => {
+            let root = core.server(&id()?)?.game_dir();
+            let (path, name, folder): (String, String, bool) =
+                (a.get("path")?, a.get("name")?, a.get("folder")?);
+            out(blocking(move || files::create(&root, &path, &name, folder)).await)
+        }
+        "files_rename" => {
+            let root = core.server(&id()?)?.game_dir();
+            let (path, name): (String, String) = (a.get("path")?, a.get("name")?);
+            out(blocking(move || files::rename(&root, &path, &name)).await)
+        }
         "files_delete" => {
             let root = core.server(&id()?)?.game_dir();
             let paths: Vec<String> = a.get("paths")?;

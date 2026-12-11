@@ -6,7 +6,7 @@ description: Edit server files and keep copies of them.
 
 ## Files
 
-Browse, edit, add, rename and delete files on the **Files** page. The editor colours the formats Minecraft uses. Deleted files go to the Recycle Bin.
+Browse, edit, add, rename and delete files on the **Files** page. The editor colours the formats Minecraft uses. Deleted files go to the Recycle Bin. Names Windows keeps for devices, such as `NUL` or `COM1`, cannot be used.
 
 ## Make and restore a backup
 

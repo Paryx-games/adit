@@ -46,11 +46,22 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> R<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).ctx("Could not create folder")?;
     }
+    // a name of its own, so two writers of the same file never share a temporary one
     let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".adit-tmp");
+    tmp.push(format!(".{}.adit-tmp", random_secret(8)));
     let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, data).ctx("Could not write file")?;
-    std::fs::rename(&tmp, path).ctx("Could not replace file")
+    let result = (|| -> R<()> {
+        let mut file = std::fs::File::create_new(&tmp).ctx("Could not write file")?;
+        std::io::Write::write_all(&mut file, data).ctx("Could not write file")?;
+        // flushed before the rename, or a power cut can leave the new name pointing at nothing
+        file.sync_all().ctx("Could not write file")?;
+        drop(file);
+        std::fs::rename(&tmp, path).ctx("Could not replace file")
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }
 
 /// Joins a user supplied relative path onto `root`, refusing anything that escapes it.
@@ -83,6 +94,26 @@ pub fn safe_join(root: &Path, rel: &str) -> R<PathBuf> {
     Ok(out)
 }
 
+/// Names such as `NUL` or `com1.txt` open a device on Windows instead of a file.
+fn reserved_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end();
+    let upper = stem.to_ascii_uppercase();
+    match upper.as_str() {
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" => true,
+        _ => {
+            let tail = upper
+                .strip_prefix("COM")
+                .or_else(|| upper.strip_prefix("LPT"));
+            tail.is_some_and(|t| {
+                matches!(
+                    t,
+                    "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                )
+            })
+        }
+    }
+}
+
 pub fn valid_file_name(name: &str) -> R<()> {
     let bad = name.trim().is_empty()
         || name == "."
@@ -91,7 +122,8 @@ pub fn valid_file_name(name: &str) -> R<()> {
         || name.ends_with(' ')
         || name
             .chars()
-            .any(|c| c.is_control() || "<>:\"/\\|?*".contains(c));
+            .any(|c| c.is_control() || "<>:\"/\\|?*".contains(c))
+        || reserved_device(name);
     if bad {
         Err(format!("\"{name}\" is not a valid file name"))
     } else {
@@ -126,5 +158,52 @@ mod tests {
         for bad in ["", "..", "a/b", "a\\b", "x.", "q?", "con:"] {
             assert!(valid_file_name(bad).is_err(), "{bad}");
         }
+        for device in ["NUL", "con", "aux.txt", "Com1", "lpt9.log", "COM²"] {
+            assert!(valid_file_name(device).is_err(), "{device}");
+        }
+        for fine in [
+            "console.txt",
+            "com10",
+            "nullable",
+            "lpt",
+            "auxiliary.yml",
+            "éé",
+            "cé1",
+        ] {
+            assert!(valid_file_name(fine).is_ok(), "{fine}");
+        }
+    }
+
+    #[test]
+    fn atomic_writes_replace_the_file_and_leave_nothing_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("panel.json");
+        write_atomic(&path, b"one").unwrap();
+        write_atomic(&path, b"two").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"two");
+        let names: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().collect();
+        assert_eq!(names.len(), 1);
+    }
+
+    #[test]
+    fn atomic_writes_of_one_file_at_once_do_not_collide() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = std::sync::Arc::new(dir.path().join("server.properties"));
+        let writers: Vec<_> = (0..8)
+            .map(|n| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    for _ in 0..20 {
+                        write_atomic(&path, format!("writer={n}").as_bytes()).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for w in writers {
+            w.join().unwrap();
+        }
+        assert!(std::fs::read_to_string(&*path)
+            .unwrap()
+            .starts_with("writer="));
     }
 }
