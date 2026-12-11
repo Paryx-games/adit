@@ -1,9 +1,17 @@
 # Changelog
 
-## Unreleased
+## v0.5.0
+
+### Changed
+
+- Dialogs grow out of the button that opened them and shrink back into it when they close.
+- Buttons brighten smoothly on hover, and menu items appear one after another a little more gently.
+- Toggle groups, chips, step markers and dropdown buttons have rounded corners instead of full pills, and small all-caps labels are now normal text.
 
 ### Fixed
 
+- Pressing a button shrinks it once, not twice.
+- Screen readers name the links in the collapsed side rail and server sidebar.
 - Pressing **Start** on a server that is already running no longer copies files from its original folder over the running server when updating from the original folder before each start is on.
 - Adit's settings and server list are written to disk before they replace the old copy, so a power cut while saving can no longer leave Adit with an empty server list.
 - A restore that cannot finish now also takes away folders and files the backup brought in, and never deletes files an earlier unfinished restore could not put back.

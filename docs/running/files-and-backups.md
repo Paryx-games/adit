@@ -14,7 +14,7 @@ Press **Create backup** and choose the whole server or only its worlds.
 
 To restore, stop the server and press **Restore**. Adit makes a safety copy of the current files first.
 
-**New in v0.4.1.** If a restore cannot finish, for example because another program has a file open, Adit puts the server's files back as they were. Anything it cannot put back stays in the `.adit-old` folder inside the server folder, and Adit will not restore again until you have moved back what you need and deleted that folder.
+**New in v0.5.0.** If a restore cannot finish, for example because another program has a file open, Adit puts the server's files back as they were. Anything it cannot put back stays in the `.adit-old` folder inside the server folder, and Adit will not restore again until you have moved back what you need and deleted that folder.
 
 ## Automatic backups
 

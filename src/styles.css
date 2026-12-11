@@ -178,8 +178,16 @@ button {
 .rail .push {
   margin-top: auto;
 }
-body:not(.rail-open) .rail .lbl {
-  display: none;
+/* hidden from sight only, so each link keeps its name for screen readers */
+body:not(.rail-open) .rail .lbl,
+body.side-collapsed .side .lbl {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 body:not(.rail-open) .rail .item {
   justify-content: center;
@@ -225,7 +233,6 @@ body:not(.rail-open) .rail .item {
 .side .push {
   margin-top: auto;
 }
-body.side-collapsed .side .lbl,
 body.side-collapsed .side .shead div {
   display: none;
 }
@@ -434,7 +441,7 @@ main {
   gap: 6px;
   height: 26px;
   padding: 0 10px;
-  border-radius: 999px;
+  border-radius: 8px;
   background: var(--s4);
   font-size: 12px;
   font-weight: 600;
@@ -487,15 +494,9 @@ main {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  transition:
-    filter 0.15s,
-    transform 0.1s;
 }
 .btn:hover:not(:disabled) {
   filter: brightness(1.15);
-}
-.btn:active:not(:disabled) {
-  transform: scale(0.97);
 }
 .btn:disabled {
   opacity: 0.4;
@@ -668,7 +669,7 @@ h3,
   gap: 8px;
   height: 30px;
   padding: 0 12px;
-  border-radius: 999px;
+  border-radius: 10px;
   background: var(--s4);
   font-size: 12px;
   font-weight: 600;
@@ -827,7 +828,7 @@ h3,
   gap: 8px;
   height: 30px;
   padding: 0 10px 0 12px;
-  border-radius: 999px;
+  border-radius: 10px;
   background: var(--s4);
   color: var(--contrast);
   font-size: 12px;

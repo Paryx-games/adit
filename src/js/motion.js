@@ -91,15 +91,30 @@ export function roll(node, text) {
 
 /* ---------- dialogs and popovers: from the trigger and back to it ---------- */
 
-export function openDialog(backdrop, box) {
-  play(backdrop, [{ opacity: 0 }, { opacity: 1 }], { duration: T.out, easing: OUT });
-  play(box, [{ opacity: 0 }, { opacity: 1 }], { duration: T.out, easing: OUT });
-  return trigger().rect;
+/** Points the box's growth at the middle of what opened it, or at its own middle without one. */
+function towards(box, from) {
+  if (!from || !box?.isConnected) return;
+  const r = box.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const clamp = (v, max) => Math.min(Math.max(v, 0), max);
+  const x = clamp(from.left + from.width / 2 - r.left, r.width);
+  const y = clamp(from.top + from.height / 2 - r.top, r.height);
+  box.style.transformOrigin = `${x}px ${y}px`;
 }
 
-export function closeDialog(backdrop, box) {
+export function openDialog(backdrop, box) {
+  const from = trigger().rect;
+  towards(box, from);
+  play(backdrop, [{ opacity: 0 }, { opacity: 1 }], { duration: T.in, easing: OUT });
+  play(box, [{ opacity: 0, scale: 0.95 }, { opacity: 1, scale: 1 }], { duration: T.in, easing: OUT });
+  return from;
+}
+
+export function closeDialog(backdrop, box, from) {
   backdrop.classList.add("closing");
   backdrop.inert = true;
+  towards(box, from);
+  play(box, [{ opacity: 1, scale: 1 }, { opacity: 0, scale: 0.95 }], { duration: T.out, easing: EXIT, fill: "forwards" });
   const a = play(backdrop, [{ opacity: 1 }, { opacity: 0 }], { duration: T.out, easing: EXIT, fill: "forwards" });
   after(a, T.out, () => backdrop.remove());
 }
