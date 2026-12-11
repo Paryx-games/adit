@@ -4,6 +4,7 @@ import { html, icon, render, state, server, invoke, listen, store, toast, modal,
 import { THEMES, applyTheme, setTheme, onTheme } from "./theme.js";
 import { tooltips } from "./tooltips.js";
 import { watchControls } from "./ui.js";
+import { commands, pick, commandRows } from "./commands.js";
 import { motion, swapPage, reveal, dismiss, play, enterBlocks, OUT, still } from "./motion.js";
 import { home } from "./pages/home.js";
 import { newPage } from "./pages/new.js";
@@ -337,23 +338,30 @@ function shellPanel() {
 function search() {
   const input = $("serverSearch"), menu = $("searchMenu");
   let hits = [], sel = 0;
-  const close = () => menu.classList.remove("open");
-  const go = (s) => { close(); input.value = ""; input.blur(); location.hash = `#/server/${s.id}`; };
+  const close = () => { menu.classList.remove("open"); input.setAttribute("aria-expanded", false); };
+  const run = {
+    open: (id, tab = "") => { location.hash = `#/server/${id}${tab ? `/${tab}` : ""}`; },
+    power: (id, what) => power(id, what),
+    backup: (id) => attempt(() => invoke("backup_create", { id, name: "Manual backup", scope: "full" }), "Backup created"),
+    copy: (id) => server(id) && copy(shareAddress(server(id))),
+    go: (hash) => { location.hash = hash; },
+  };
+  const go = (c) => { close(); input.value = ""; input.blur(); c.run(); };
   function draw() {
-    const n = input.value.trim().toLowerCase();
-    hits = state.servers.filter((s) => `${s.name} ${s.kindLabel} ${s.mcVersion}`.toLowerCase().includes(n)).slice(0, 8);
+    const here = route?.name === "server" ? route.id : "";
+    hits = pick(commands(state.servers, here, run), input.value, here);
     sel = Math.min(sel, Math.max(0, hits.length - 1));
-    render(menu, hits.length
-      ? html`${hits.map((s, i) => html`<button type="button" data-mk="${s.id}" data-i="${i}" class="${i === sel ? "sel" : ""}"><canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas>${s.name}</button>`)}`
-      : html`<div class="hd">No servers found</div>`);
+    render(menu, commandRows(hits, sel));
+    menu.querySelector(".sel")?.scrollIntoView({ block: "nearest" });
     menu.classList.add("open");
+    input.setAttribute("aria-expanded", true);
   }
   input.addEventListener("focus", draw);
   input.addEventListener("input", () => { sel = 0; draw(); });
   input.addEventListener("blur", close);
   input.addEventListener("keydown", (e) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + hits.length) % (hits.length || 1); draw(); }
-    else if (e.key === "Enter" && hits[sel]) go(hits[sel]);
+    else if (e.key === "Enter" && hits[sel]) { e.preventDefault(); go(hits[sel]); }
     else if (e.key === "Escape") input.blur();
   });
   menu.addEventListener("pointerdown", (e) => {
@@ -362,7 +370,7 @@ function search() {
     if (b) go(hits[+b.dataset.i]);
   });
   document.addEventListener("keydown", (e) => {
-    if (e.ctrlKey && e.key.toLowerCase() === "k") { e.preventDefault(); input.focus(); }
+    if (e.ctrlKey && e.key.toLowerCase() === "k") { e.preventDefault(); input.focus(); input.select(); }
   });
 }
 

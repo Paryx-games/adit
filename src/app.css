@@ -28,9 +28,12 @@ body:not(.rail-open) .dot { left: calc(50% + 6px); }
 .search input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--contrast); font-size: 13px; }
 .search:focus-within { border-color: var(--brand); }
 .search kbd { font: 11px var(--mono); background: var(--s4); border-radius: 6px; padding: 0 6px; }
-#searchMenu { right: 180px; width: 260px; }
-#searchMenu canvas { width: 24px; height: 24px; border-radius: 6px; image-rendering: pixelated; }
-#searchMenu button.sel { background: var(--s4); }
+#searchMenu { right: 180px; width: 340px; max-height: min(70vh, 520px); overflow: auto; }
+.cmd-menu canvas { width: 24px; height: 24px; border-radius: 6px; image-rendering: pixelated; }
+.cmd-menu button.sel { background: var(--s4); }
+.cmd-menu .cmd-i { width: 24px; height: 16px; flex: none; color: var(--muted); }
+.cmd-menu .cmd-l { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmd-menu .cmd-l small { margin-left: 8px; font-weight: 500; color: var(--muted); }
 /* the two icon buttons read as one group, closer than the rest of the bar */
 #shellBtn + #themeBtn { margin-left: -8px; }
 #themeMenu { right: 130px; }

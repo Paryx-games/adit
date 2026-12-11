@@ -336,9 +336,9 @@
       <div class="crumb" id="crumb" data-tauri-drag-region></div>
       <div class="right">
         <label class="search">
-          <svg class="i"><use href="#search" /></svg><input id="serverSearch" placeholder="Search servers" autocomplete="off" spellcheck="false" /><kbd>Ctrl K</kbd>
+          <svg class="i"><use href="#search" /></svg><input id="serverSearch" placeholder="Search or run an action" aria-label="Search servers and actions" role="combobox" aria-controls="searchMenu" aria-expanded="false" autocomplete="off" spellcheck="false" /><kbd>Ctrl K</kbd>
         </label>
-        <div class="menu" id="searchMenu"></div>
+        <div class="menu cmd-menu" id="searchMenu" role="listbox" aria-label="Servers and actions"></div>
         <button class="iconbtn" id="shellBtn" aria-label="Running programs" aria-haspopup="true" aria-expanded="false" data-tip="Running programs">
           <svg class="i"><use href="#term" /></svg>
         </button>

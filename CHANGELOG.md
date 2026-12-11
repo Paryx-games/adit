@@ -2,6 +2,10 @@
 
 ## v0.5.0
 
+### Added
+
+- Ctrl K finds actions as well as servers: start, stop or restart a server, back it up, open any of its pages, copy its address, or make a new server, all from the keyboard.
+
 ### Changed
 
 - Dialogs grow out of the button that opened them and shrink back into it when they close.
