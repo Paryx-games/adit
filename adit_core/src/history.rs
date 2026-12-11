@@ -87,12 +87,15 @@ fn spread(slots: &mut [u64], from: i64, to: i64) {
     }
 }
 
+/// Who is online on one server, by lower case name: their name and when they came in.
+type Online = HashMap<String, (String, i64)>;
+
 /// Everyone's history, kept in memory and written to disk after each change.
 pub struct Book {
     dir: PathBuf,
     all: Mutex<HashMap<String, History>>,
     /// When each player now online came in, by server.
-    open: Mutex<HashMap<String, HashMap<String, (String, i64)>>>,
+    open: Mutex<HashMap<String, Online>>,
     /// The newest copy written of each file, so an older write that finishes late is skipped.
     written: std::sync::Arc<Mutex<HashMap<String, u64>>>,
     version: std::sync::atomic::AtomicU64,
@@ -331,7 +334,7 @@ mod tests {
         let alex = ("Alex".to_string(), "u-alex".to_string());
         let steve = ("Steve".to_string(), String::new());
         assert_eq!(
-            book.sync("srv", &[alex.clone()]),
+            book.sync("srv", std::slice::from_ref(&alex)),
             (vec!["Alex".into()], vec![])
         );
         assert_eq!(
@@ -339,7 +342,7 @@ mod tests {
             (vec!["Steve".into()], vec![])
         );
         assert_eq!(
-            book.sync("srv", &[steve.clone()]),
+            book.sync("srv", std::slice::from_ref(&steve)),
             (vec![], vec!["Alex".into()])
         );
         let view = book.view("srv");
