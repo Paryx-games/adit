@@ -12,6 +12,11 @@
 
 - Pressing a button shrinks it once, not twice.
 - Screen readers name the links in the collapsed side rail and server sidebar.
+
+## v0.4.1
+
+### Fixed
+
 - Pressing **Start** on a server that is already running no longer copies files from its original folder over the running server when updating from the original folder before each start is on.
 - Adit's settings and server list are written to disk before they replace the old copy, so a power cut while saving can no longer leave Adit with an empty server list.
 - A restore that cannot finish now also takes away folders and files the backup brought in, and never deletes files an earlier unfinished restore could not put back.
