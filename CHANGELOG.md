@@ -6,6 +6,7 @@
 
 - Pressing **Start** on a server that is already running no longer copies files from its original folder over the running server when updating from the original folder before each start is on.
 - Adit's settings and server list are written to disk before they replace the old copy, so a power cut while saving can no longer leave Adit with an empty server list.
+- A restore that cannot finish now also takes away folders and files the backup brought in, and never deletes files an earlier unfinished restore could not put back.
 - Changes to `server.properties` made at the same moment, such as a saved setting and the message of the day changing, no longer overwrite each other.
 - File names Windows keeps for devices, such as `NUL` or `COM1`, are refused instead of creating nothing.
 

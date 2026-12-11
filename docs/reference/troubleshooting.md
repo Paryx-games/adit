@@ -17,6 +17,7 @@ When Adit recognises why a server failed, a banner says so and often offers a bu
 | Something it needs is missing | **Install and start** |
 | A mod stopped the server | Turn the mod off and start |
 | The world could not be loaded | Restore a backup |
+| An earlier restore did not finish | Move back what you need from the `.adit-old` folder in the server folder, delete that folder, then restore again |
 | timeout does not work in this script | Replace `timeout` with `ping -n 6 127.0.0.1 >nul` |
 
 ## Friends cannot join

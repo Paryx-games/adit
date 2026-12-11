@@ -168,8 +168,16 @@ pub fn pack(
 pub fn unpack(archive: &Path, server_dir: &Path) -> R<()> {
     let staging = server_dir.join(".adit-restore");
     let old = server_dir.join(".adit-old");
+    // left by a restore that could not put everything back, so it may hold the only copy of files
+    if old.exists() {
+        return Err(
+            "An earlier restore did not finish, and the files it replaced are in the \
+             .adit-old folder inside the server folder. Move back anything you need, then delete \
+             that folder and try again."
+                .into(),
+        );
+    }
     let _ = std::fs::remove_dir_all(&staging);
-    let _ = std::fs::remove_dir_all(&old);
     let file = std::fs::File::open(archive).ctx("Could not open the backup")?;
     let extracted = zip::ZipArchive::new(file).and_then(|mut z| z.extract(&staging));
     if let Err(e) = extracted {
@@ -194,22 +202,34 @@ pub fn unpack(archive: &Path, server_dir: &Path) -> R<()> {
         }
         Ok(())
     })();
+    let mut undone = true;
     if result.is_err() {
         // put the previous files back so a failed restore changes nothing
         for name in swapped {
             let kept = old.join(&name);
-            if kept.exists() {
-                let target = server_dir.join(&name);
-                let _ = std::fs::rename(&target, staging.join(&name));
-                let _ = std::fs::rename(kept, target);
+            let target = server_dir.join(&name);
+            // what the backup brought in goes, including names the folder did not have before
+            if target.exists() && std::fs::rename(&target, staging.join(&name)).is_err() {
+                undone = false;
+                continue;
+            }
+            if kept.exists() && std::fs::rename(&kept, &target).is_err() {
+                undone = false;
             }
         }
     }
     let _ = std::fs::remove_dir_all(&staging);
-    if result.is_ok() {
+    // kept when anything could not be put back, as it then holds the only copy
+    if result.is_ok() || undone {
         let _ = std::fs::remove_dir_all(&old);
     }
-    result
+    match result {
+        Err(e) if !undone => Err(format!(
+            "{e}. Some files could not be put back and are in the .adit-old folder inside the \
+             server folder."
+        )),
+        other => other,
+    }
 }
 
 /// Flushes the world and pauses saving so the files hold still while they are copied.
@@ -815,6 +835,50 @@ mod tests {
         assert_eq!(read("server.properties"), "motd=one");
         assert_eq!(read("logs/latest.log"), "newer");
         assert!(!server.join("world/new-chunk").exists());
+        assert!(!server.join(".adit-old").exists());
+        assert!(!server.join(".adit-restore").exists());
+    }
+
+    #[test]
+    fn a_restore_left_unfinished_is_never_cleared_away() {
+        let d = tempfile::tempdir().unwrap();
+        let server = d.path().join("s");
+        write(&server, "server.properties", "motd=one");
+        let zip = d.path().join("b.zip");
+        pack(&server, &zip, "full", |_, _| {}).unwrap();
+        write(&server, ".adit-old/world/level.dat", "only copy");
+        assert!(unpack(&zip, &server).is_err());
+        assert_eq!(
+            std::fs::read_to_string(server.join(".adit-old/world/level.dat")).unwrap(),
+            "only copy"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_failed_restore_takes_away_what_it_brought_in() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let server = d.path().join("s");
+        write(&server, "a-new.txt", "from the backup");
+        write(&server, "z-busy.txt", "old");
+        let zip = d.path().join("b.zip");
+        pack(&server, &zip, "full", |_, _| {}).unwrap();
+        std::fs::remove_file(server.join("a-new.txt")).unwrap();
+
+        // held open without sharing, so it cannot be moved aside
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(server.join("z-busy.txt"))
+            .unwrap();
+        assert!(unpack(&zip, &server).is_err());
+        drop(held);
+        assert!(!server.join("a-new.txt").exists());
+        assert_eq!(
+            std::fs::read_to_string(server.join("z-busy.txt")).unwrap(),
+            "old"
+        );
         assert!(!server.join(".adit-old").exists());
         assert!(!server.join(".adit-restore").exists());
     }
