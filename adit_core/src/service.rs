@@ -93,6 +93,7 @@ pub async fn run(root: PathBuf) -> R<()> {
     tokio::spawn(housekeeping(core.clone()));
     tokio::spawn(awake::run(core.clone()));
     tokio::spawn(crate::discord::run(core.clone()));
+    tokio::spawn(crate::sleep::run(core.clone()));
     runtime::startup(&core).await;
 
     let token = Arc::new(info.token.clone());

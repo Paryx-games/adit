@@ -10,7 +10,7 @@ Pick a section on the left (**New in v0.4.0**), then press **Save changes** afte
 * **Game settings** - the world, players, rules and performance, and **All properties** for the rest of `server.properties`
 * **Message of the day** - a formatting toolbar and preview, with optional rotation between messages
 * **Java and memory** - how much memory, which Java and extra JVM arguments, including Aikar's flags
-* **Automation** - restarting after a crash, and schedules
+* **Automation** - restarting after a crash, sleeping when nobody is online, and schedules
 * **Files and version** - the server folder, changing the Minecraft version and duplicating the server. Adit backs up before a version change. Going back to an older version can corrupt a world.
 * **Remove** - force kill a frozen server, or remove it
 

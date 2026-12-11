@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, server, invoke, attempt, copy, dropFeed, peek, STATUS, powerButtons, powerActions, bytes, when, toast } from "../core.js";
+import { html, icon, el, render, actions, server, invoke, attempt, copy, dropFeed, peek, STATUS, statusOf, STATUS_TIPS, powerButtons, powerActions, bytes, when, toast } from "../core.js";
 import { consoleView } from "../console.js";
 
 /** The picker of logs to read: the live console first, then the server's files and Adit's copies. */
@@ -101,7 +101,7 @@ export function consolePage(root, id) {
   let powerMarkup = "";
   function update() {
     const s = server(id);
-    const p = String(html`<span class="chip status" data-s="${s.status}">${STATUS[s.status]}</span>${powerButtons(s, true)}`);
+    const p = String(html`<span class="chip status" data-s="${statusOf(s)}" ${STATUS_TIPS[statusOf(s)] ? html`data-tip="${STATUS_TIPS[statusOf(s)]}"` : ""}>${STATUS[statusOf(s)]}</span>${powerButtons(s, true)}`);
     if (p !== powerMarkup) render(q(".cv-power"), (powerMarkup = p));
     term.refresh();
   }

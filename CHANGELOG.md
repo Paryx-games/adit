@@ -11,6 +11,8 @@
 - A **History** tab on the Players page shows each player's first and last visit, total play time and number of visits, plus the busiest hours of the week. It works for Script and Custom servers too, which now have a Players page showing who is online.
 - **Game rules** in Options, under Game settings: keep inventory, mob griefing, day and night, weather, fall damage, phantoms, raids and more as switches with a short explanation each, applied at once on the running server. It works with the rule names Minecraft 1.21.11 introduced as well as the older ones.
 - **Discord notifications** in Settings, under Integrations. Add one or more webhooks, send a test, and choose which events go to which: a server coming online or stopping, a crash or a failed start, players joining or leaving, and failed backups. Webhook links stay on this PC and are never shown again.
+- **Sleep when empty** in Options, under Automation. After a set time with nobody online, Adit stops the server to free its memory and CPU, and keeps answering on its port: the server list shows "Sleeping, join to wake it", and the first person to join wakes it. Servers show **Sleeping**, with **Wake now** and **Stay stopped**.
+- Servers paused by Minecraft's own `pause-when-empty-seconds` (1.21.2 and later) show as **Paused** instead of Online.
 
 ### Changed
 

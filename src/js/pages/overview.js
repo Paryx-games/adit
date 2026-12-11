@@ -1,4 +1,4 @@
-import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, copy, duration, uptime, gb, when, bytes, STATUS, powerButtons, powerActions, software, pickPlayit, softwareUpdateBanner } from "../core.js";
+import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, copy, duration, uptime, gb, when, bytes, STATUS, statusOf, STATUS_TIPS, powerButtons, powerActions, software, pickPlayit, softwareUpdateBanner } from "../core.js";
 import { roll } from "../motion.js";
 import { consoleView } from "../console.js";
 import { chartView } from "../chart.js";
@@ -40,7 +40,7 @@ export function overview(root, id) {
     const s = server(id);
     render(q(".hero"), html`<canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas>
       <div class="info"><h1>${s.name}</h1><div class="chips">
-        <span class="chip status" data-swap data-s="${s.status}">${STATUS[s.status]}</span>
+        <span class="chip status" data-swap data-s="${statusOf(s)}" ${STATUS_TIPS[statusOf(s)] ? html`data-tip="${STATUS_TIPS[statusOf(s)]}"` : ""}>${STATUS[statusOf(s)]}</span>
         ${external ? html`<span class="chip">${software(s, s.kindLabel)}</span>` : html`<span class="chip">${software(s, `${s.kindLabel} ${s.mcVersion}`)}</span>
         <span class="chip">Java ${s.javaMajor}</span>`}
         ${s.origin ? html`<span class="chip" data-tip="Imported from this PC" data-sub="${s.origin.path}">${icon("folder")}Imported</span>` : ""}

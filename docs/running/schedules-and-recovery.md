@@ -1,10 +1,10 @@
 ---
-description: Restart on a timetable, and after a crash.
+description: Restart on a timetable, after a crash, and sleep when nobody is on.
 ---
 
 # Schedules and crash recovery
 
-Both are in the server's **Options**, under **Automation** (**New in v0.4.0**).
+All three are in the server's **Options**, under **Automation** (**New in v0.4.0**).
 
 ## Schedules
 
@@ -17,3 +17,17 @@ Times use your PC's time zone. A time that passes while the service is not runni
 Off by default. Turn on **Restart after a crash** to start the server again when it stops without being asked to. Stopping it yourself never restarts it.
 
 You can set the wait, the limit (3 restarts in 10 minutes by default), a longer wait after each crash and whether a clean exit counts too.
+
+## Sleep when empty
+
+**New in v0.5.0.** Turn on **Sleep when nobody is online** to stop the server after a set number of minutes with nobody on, 15 by default. This frees its memory and CPU for the rest of your PC.
+
+While it sleeps, the server shows as **Sleeping**. Adit keeps listening on its port, so it still appears in the Minecraft server list with "Sleeping, join to wake it". When someone joins, they are told to join again in a minute, and Adit starts the server. Press **Wake now** to start it yourself, or **Stay stopped** to stop listening and leave it off.
+
+The background service has to be running for a server to wake, so leave it running when you close the window (Settings). A server that is asleep when the service stops stays stopped.
+
+Sleep is available for servers Adit manages, not Script or Custom ones.
+
+### Sleeping and Minecraft's own pause
+
+Minecraft 1.21.2 and later pause a server on their own a minute after everyone leaves. A paused server shows as **Paused**. It stops ticking, but keeps its memory, and people can join at once. Sleeping goes further and gives the memory back, at the cost of the wait while it starts. You can use both.

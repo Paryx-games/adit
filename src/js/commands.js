@@ -1,6 +1,6 @@
 // What Ctrl K finds: servers to open and things to do, matched as you type.
 
-import { html, icon, SERVER_TABS, STATUS } from "./core.js";
+import { html, icon, SERVER_TABS, STATUS, statusOf } from "./core.js";
 
 /** Tabs a server without Adit managing it still has. */
 const UNMANAGED_TABS = ["overview", "console", "players", "files", "scripts", "backups", "access", "options"];
@@ -9,7 +9,7 @@ const UNMANAGED_TABS = ["overview", "console", "players", "files", "scripts", "b
 export function commands(servers, here, run) {
   const list = [];
   for (const s of servers) {
-    list.push({ kind: "server", id: `open-${s.id}`, label: s.name, hint: `${s.kindLabel} ${s.mcVersion}`, server: s, words: STATUS[s.status], run: () => run.open(s.id) });
+    list.push({ kind: "server", id: `open-${s.id}`, label: s.name, hint: `${s.kindLabel} ${s.mcVersion}`, server: s, words: STATUS[statusOf(s)], run: () => run.open(s.id) });
   }
   for (const s of servers) {
     const add = (key, ic, label, go, words = "") => list.push({ kind: "action", id: `${key}-${s.id}`, icon: ic, label, hint: s.name, words, mine: s.id === here, run: go });

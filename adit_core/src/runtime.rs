@@ -204,6 +204,8 @@ pub async fn start_user(core: &Arc<Core>, id: &str) -> R<()> {
 
 pub async fn start(core: &Arc<Core>, id: &str) -> R<()> {
     let server = core.server(id)?;
+    // a sleeping server's stand-in holds the port
+    crate::sleep::end(core, id).await;
     if !server.installed {
         return Err("This server has not finished installing".into());
     }
@@ -227,6 +229,10 @@ pub async fn start(core: &Arc<Core>, id: &str) -> R<()> {
         l.run_seq = l.seq;
         l.faked = fault.is_some();
         l.stop_requested = false;
+        l.to_sleep = false;
+        l.empty_since = None;
+        l.pause_after = None;
+        l.paused = false;
         l.players.clear();
         l.uuids.clear();
         l.history.clear();
@@ -786,6 +792,9 @@ fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
         let during_startup = l.status == Status::Starting;
         let asked = l.stop_requested;
         let failed = !asked && (during_startup || code != Some(0));
+        let sleepy = std::mem::take(&mut l.to_sleep) && asked && !failed;
+        l.empty_since = None;
+        l.paused = false;
         l.status = Status::Stopped;
         l.pid = None;
         l.stdin = None;
@@ -810,9 +819,9 @@ fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
             next = recovery::next_attempt(&plan, &mut l.crashes, now_ms());
             gave_up = next.is_none();
         }
-        Some((failed, next, gave_up, l.error.clone()))
+        Some((failed, next, gave_up, l.error.clone(), sleepy))
     });
-    let Some((failed, next, gave_up, error)) = outcome else {
+    let Some((failed, next, gave_up, error, sleepy)) = outcome else {
         return;
     };
     match (failed, error) {
@@ -833,7 +842,12 @@ fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
         }
     }
     if !failed && !faked {
-        crate::discord::notify(core, id, crate::discord::Event::Stopped, "stopped", vec![]);
+        let what = if sleepy {
+            "is asleep until someone joins"
+        } else {
+            "stopped"
+        };
+        crate::discord::notify(core, id, crate::discord::Event::Stopped, what, vec![]);
         crate::sync::push_after_stop(core, id);
         crate::backups::after_stop(core, id);
     }
@@ -842,7 +856,10 @@ fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
     if !faked {
         logs_after_stop(core, id);
     }
-    {
+    if sleepy {
+        // the port stays open to the internet, so friends can wake it
+        crate::sleep::begin(core, id);
+    } else {
         let (core, id) = (core.clone(), id.to_string());
         tokio::spawn(async move { net::close_for(&core, &id).await });
     }
@@ -1057,6 +1074,9 @@ fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
                 }
                 l.status = Status::Running;
                 l.started_at.get_or_insert_with(now_ms);
+                if l.players.is_empty() {
+                    l.empty_since.get_or_insert_with(now_ms);
+                }
                 true
             });
             if ready {
@@ -1324,6 +1344,11 @@ pub fn send(core: &Core, id: &str, command: &str) -> R<()> {
 }
 
 pub fn stop(core: &Arc<Core>, id: &str) -> R<()> {
+    if crate::sleep::is_sleeping(core, id) {
+        let (core, id) = (core.clone(), id.to_string());
+        tokio::spawn(async move { crate::sleep::cancel(&core, &id).await });
+        return Ok(());
+    }
     // stopping a server that is waiting to be restarted cancels the restart
     if core.live(id, |l| l.status == Status::Stopped) && core.is_wanted(id) {
         core.want_running(id, false);

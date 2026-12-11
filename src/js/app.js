@@ -1,6 +1,6 @@
 // Window shell, routing and event wiring.
 
-import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, paint, fixLabel, applyFix, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer, offerUpdate, software, openUrl, contentName, restartDialog, outdatedStrip, coded, banners, bannerActions, actions } from "./core.js";
+import { html, icon, render, state, server, invoke, listen, store, toast, modal, attempt, appWindow, pushLine, pushSample, dropFeed, resetHistory, announce, STATUS, statusOf, paint, fixLabel, applyFix, SERVER_TABS, popup, power, copy, ask, shareAddress, duplicateServer, removeServer, offerUpdate, software, openUrl, contentName, restartDialog, outdatedStrip, coded, banners, bannerActions, actions } from "./core.js";
 import { THEMES, applyTheme, setTheme, onTheme } from "./theme.js";
 import { tooltips } from "./tooltips.js";
 import { watchControls } from "./ui.js";
@@ -136,7 +136,7 @@ function set(id, markup) {
 }
 
 function shell() {
-  set("railServers", html`${state.servers.map((s) => html`<a class="item ${route?.id === s.id ? "on" : ""} ${s.public?.stale ? "alert" : ""}" data-mk="${s.id}" href="#/server/${s.id}" data-server="${s.id}" data-tip="${s.name}" data-sub="${STATUS[s.status]}" data-kind="${s.kind}" data-kindlabel="${s.kindLabel}" ${s.command ? html`data-command` : ""} data-pos="right"><canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas><span class="lbl">${s.name}</span><span class="dot" data-s="${s.status}" role="img" aria-label="${STATUS[s.status]}"></span></a>`)}`);
+  set("railServers", html`${state.servers.map((s) => html`<a class="item ${route?.id === s.id ? "on" : ""} ${s.public?.stale ? "alert" : ""}" data-mk="${s.id}" href="#/server/${s.id}" data-server="${s.id}" data-tip="${s.name}" data-sub="${STATUS[statusOf(s)]}" data-kind="${s.kind}" data-kindlabel="${s.kindLabel}" ${s.command ? html`data-command` : ""} data-pos="right"><canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas><span class="lbl">${s.name}</span><span class="dot" data-s="${statusOf(s)}" role="img" aria-label="${STATUS[statusOf(s)]}"></span></a>`)}`);
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === route?.name));
   const s = route?.name === "server" ? server(route.id) : null;
   document.body.classList.toggle("no-side", !s);

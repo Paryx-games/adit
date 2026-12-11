@@ -440,6 +440,28 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
         "discord_test" => crate::discord::test(core, a.get("hookId").ok(), a.get("webhook").ok())
             .await
             .and_then(|()| done()),
+        "sleep_set" => {
+            let id = id()?;
+            let enabled: bool = a.get("enabled")?;
+            let mins: u32 = a.get("afterMins")?;
+            if !(1..=1440).contains(&mins) {
+                return Err("Choose between 1 and 1440 minutes".into());
+            }
+            if enabled && core.server(&id)?.unmanaged() {
+                return Err("Sleep is only available for servers Adit manages".into());
+            }
+            core.edit_server(&id, |s| {
+                s.sleep = crate::config::SleepPlan {
+                    enabled,
+                    after_mins: mins,
+                };
+            })?;
+            if !enabled && crate::sleep::is_sleeping(core, &id) {
+                crate::sleep::cancel(core, &id).await;
+            }
+            core.changed();
+            out(core.server(&id).map(|s| s.sleep))
+        }
         "gamerules_get" => out(crate::gamerules::read(core, &id()?).await),
         "gamerule_set" => out(crate::gamerules::set(
             core,
@@ -716,7 +738,12 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
             let planned = servers
                 .iter()
                 .any(|s| s.backups.automatic() || s.schedules.iter().any(|x| x.enabled));
-            let running = core.running().len();
+            // a sleeping server only wakes while the service is there to listen
+            let running = core.running().len()
+                + servers
+                    .iter()
+                    .filter(|s| crate::sleep::is_sleeping(core, &s.id))
+                    .count();
             out(Ok(json!({
                 "active": core.active(),
                 "keepRunning": core.settings().keep_running,

@@ -139,7 +139,16 @@ export function uptime(since) {
   const first = units.findIndex(([n]) => n > 0);
   return units.slice(first < 0 ? 3 : first).map(([n, unit], i) => `${i ? String(n).padStart(2, "0") : n}${unit}`).join(" ");
 }
-export const STATUS = { stopped: "Offline", starting: "Starting", running: "Online", stopping: "Stopping" };
+export const STATUS = { stopped: "Offline", starting: "Starting", running: "Online", stopping: "Stopping", sleeping: "Sleeping", paused: "Paused" };
+
+/** The state to show: asleep and paused are kinds of stopped and running that read differently. */
+export const statusOf = (s) => (s.sleeping ? "sleeping" : s.paused ? "paused" : s.status);
+
+/** What the status chip says on hover, for the two states people may not expect. */
+export const STATUS_TIPS = {
+  sleeping: "Stopped to save memory. It starts when someone joins.",
+  paused: "Minecraft paused it because nobody is online. It carries on the moment someone joins.",
+};
 
 export const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -850,7 +859,9 @@ export function powerButtons(s, small = false) {
   const sm = small ? "sm" : "";
   const busy = !!s.task || !s.installed;
   if (s.status === "stopped")
-    return html`<button class="btn go ${sm}" data-mk="start-${s.id}" data-act="start" data-id="${s.id}" ${busy ? "disabled" : ""} data-tip="Start server">${icon("play")}Start</button>`;
+    return s.sleeping
+      ? html`<button class="btn go ${sm}" data-mk="start-${s.id}" data-act="start" data-id="${s.id}" ${busy ? "disabled" : ""} data-tip="Starts it now instead of when someone joins">${icon("play")}Wake</button>`
+      : html`<button class="btn go ${sm}" data-mk="start-${s.id}" data-act="start" data-id="${s.id}" ${busy ? "disabled" : ""} data-tip="Start server">${icon("play")}Start</button>`;
   if (s.status === "running")
     return html`<button class="btn ${sm}" data-mk="restart-${s.id}" data-act="restart" data-id="${s.id}" data-tip="Stops it, then starts it again">${icon("redo")}Restart</button>
       <button class="btn stop ${sm}" data-mk="stop-${s.id}" data-act="stop" data-id="${s.id}" data-tip="${s.command ? "Shuts the server down" : "Saves the world and shuts down"}">${icon("stop")}Stop</button>`;
@@ -887,11 +898,20 @@ export function banners(s) {
   } else if (s.error)
     out.push(html`<div class="banner error" data-mk="banner-error" role="alert">${icon("alert")}<div class="grow selectable">${s.error}</div>
       ${s.installed ? html`<button class="btn sm" data-act="dismiss" data-id="${s.id}">Dismiss</button>` : ""}</div>`);
+  if (s.sleeping)
+    out.push(sleepBanner(s.id));
   if (!s.installed && !s.task)
     out.push(html`<div class="banner" data-mk="banner-install">${icon("alert")}<div class="grow"><b>Not installed yet</b>The download did not finish.</div>
       <button class="btn sm go" data-act="retry" data-id="${s.id}">Try again</button></div>`);
   return out;
 }
+/** Shown while a server sleeps. Shared with the developer page. */
+export function sleepBanner(id) {
+  return html`<div class="banner" data-mk="banner-sleep">${icon("moon")}<div class="grow"><b>Sleeping</b>Nobody was online, so Adit stopped it to save memory. It starts when someone joins, which takes about a minute.</div>
+    <button class="btn sm" data-act="start" data-id="${id}">${icon("play")}Wake now</button>
+    <button class="btn sm" data-act="sleepOff" data-id="${id}" data-tip="Stops listening for players. The server stays stopped.">Stay stopped</button></div>`;
+}
+
 /** What the button for a problem's fix says, or nothing when it has none. */
 export function fixLabel(fix) {
   switch (fix?.kind) {
@@ -937,4 +957,6 @@ export const bannerActions = {
   fix: (t) => applyFix(t.dataset.id),
   dismiss: (t) => attempt(() => invoke("dismiss_error", { id: t.dataset.id })),
   retry: (t) => attempt(() => invoke("retry_install", { id: t.dataset.id })),
+  start: (t) => power(t.dataset.id, "start"),
+  sleepOff: (t) => attempt(() => invoke("stop_server", { id: t.dataset.id }), "It stays stopped until you start it"),
 };

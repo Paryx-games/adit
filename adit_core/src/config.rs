@@ -164,6 +164,23 @@ impl Default for BackupPlan {
     }
 }
 
+/// Stopping a server nobody is on, and starting it again when someone joins.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SleepPlan {
+    pub enabled: bool,
+    pub after_mins: u32,
+}
+
+impl Default for SleepPlan {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            after_mins: 15,
+        }
+    }
+}
+
 /// What happens when a server stops without being asked to.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
@@ -348,6 +365,8 @@ pub struct Server {
     pub auto_restart: bool,
     #[serde(default)]
     pub recovery: Recovery,
+    #[serde(default)]
+    pub sleep: SleepPlan,
     #[serde(default)]
     pub upnp: Upnp,
     #[serde(default)]

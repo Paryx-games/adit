@@ -1,8 +1,18 @@
 import { motdEditor } from "../motd.js";
 import { gameRulesCard } from "../gamerules.js";
+import { sleepCard } from "../sleep.js";
 import { gamemodeOptions, difficultyOptions, readsRuleProperties } from "../worldgen.js";
 import { mark, cardHead, fieldLabel, settingRow, switchRow, sectionNav } from "../settings-ui.js";
 import { html, icon, el, render, actions, server, state, invoke, attempt, optimistic, confirm, ask, modal, dialog, toast, gb, iconPicker, pickPicture, refreshIcon, powerActions, duplicateServer, removeServer, software } from "../core.js";
+
+/** Minecraft 1.21.2 and later pause on their own when empty. */
+function pausesOnItsOwn(version) {
+  const release = /^1\.(\d+)(?:\.(\d+))?/.exec(version || "");
+  if (release) return +release[1] > 21 || (+release[1] === 21 && +(release[2] || 0) >= 2);
+  const snapshot = /^(\d\d)w(\d\d)/.exec(version || "");
+  if (snapshot) return +(snapshot[1] + snapshot[2]) >= 2433;
+  return /^(2\d)\./.test(version || "");
+}
 
 // settings shown with friendly controls, as [property, label, type, help, icon]; the rest are in the full list below
 const GAME = [
@@ -136,6 +146,8 @@ export function optionsPage(root, id) {
           ${switchRow("moon", "Wait longer after each crash", "Doubles the wait every time, up to 15 minutes.", html`data-rec="backoff"`, s.recovery.backoff)}
           ${switchRow("stop", "Also restart after a clean exit", "For a server that shuts itself down without being asked, for example from a plugin.", html`data-rec="onCleanExit"`, s.recovery.onCleanExit)}
         </div></section>
+
+        ${s.unmanaged ? "" : html`<div class="ob-sleep" style="display:contents">${sleepCard(s.sleep, pausesOnItsOwn(s.mcVersion))}</div>`}
 
         <section class="card">${cardHead("clock", "Schedules", html`<button class="btn sm" data-act="addSchedule">${icon("plus")}Add</button>`)}
           <ul class="rows ob-sched"></ul>
@@ -403,8 +415,29 @@ export function optionsPage(root, id) {
     q('[data-act="version"]').disabled = s.status !== "stopped" || !!s.task;
   }
 
+  // sleeping applies at once, as switching it off has to end a sleep that is under way
+  async function setSleep(t) {
+    const before = { ...server(id).sleep };
+    const next = { ...before, [t.dataset.sleep]: t.type === "checkbox" ? t.checked : Math.min(1440, Math.max(1, Math.round(+t.value || 15))) };
+    let got;
+    await optimistic({
+      apply: () => { const m = q('[data-sleep="afterMins"]'); if (m) m.disabled = !next.enabled; },
+      request: async () => { got = await invoke("sleep_set", { id, enabled: next.enabled, afterMins: next.afterMins }); },
+      verify: () => got?.enabled === next.enabled && got?.afterMins === next.afterMins,
+      undo: () => {
+        const box = q(".ob-sleep");
+        if (box) render(box, sleepCard(got || before, pausesOnItsOwn(server(id).mcVersion)));
+      },
+      success: t.dataset.sleep === "enabled" ? (next.enabled ? `Sleeps after ${next.afterMins} minutes with nobody online` : "Sleep is off") : "",
+    });
+  }
+
   function record(e) {
     const t = e.target;
+    if (t.dataset.sleep) {
+      if (e.type === "change") setSleep(t);
+      return;
+    }
     if (t.dataset.rule) {
       if (e.type === "change") setRule(t);
       return;

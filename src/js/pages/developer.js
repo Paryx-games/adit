@@ -14,6 +14,7 @@ import { browseBackup, SAMPLE_BACKUP } from "../backup-browser.js";
 import { historyView, sampleHistory } from "../history.js";
 import { gameRulesCard, SAMPLE_RULES } from "../gamerules.js";
 import { discordCard, webhookForm, SAMPLE_DISCORD } from "../discord.js";
+import { sleepCard } from "../sleep.js";
 
 const LOGS = [
   { name: "latest.log", from: "server", size: 48213, modified: Date.now() - 600_000 },
@@ -59,6 +60,7 @@ const BANNERS = [
   sample({ task: { label: "Preparing to start", progress: null } }),
   sample({ error: "The server stopped unexpectedly (exit code 1). Check the console." }),
   sample({ installed: false }),
+  sample({ sleeping: true }),
   ...FIXES.map(([title, detail, fix]) => sample({ problem: { title, detail, fix } })),
 ];
 
@@ -160,6 +162,8 @@ export function developerPage(root) {
         ${settingRow("copy", "Test action", "A row with a button.", html`<button type="button" class="btn sm">${icon("copy")}Duplicate</button>`)}
       </div></section>
     </div></section>
+    <section class="card"><h2>Sleep when empty <small>On, for a version that also pauses on its own, then off.</small></h2><div class="body" style="display:grid;gap:14px">${sleepCard({ enabled: true, afterMins: 15 }, true)}${sleepCard({ enabled: false, afterMins: 15 }, false)}
+      <div class="chips"><span class="chip status" data-s="sleeping">Sleeping</span><span class="chip status" data-s="paused">Paused</span><span class="chip status" data-s="running">Online</span></div></div></section>
     <section class="card"><h2>Discord notifications <small>Made-up webhooks, one with a delivery problem. Nothing is sent.</small></h2><div class="body">${discordCard(SAMPLE_DISCORD)}</div></section>
     <section class="card"><h2>Game rules <small>Made-up values, then a stopped server.</small></h2><div class="body" style="display:grid;gap:14px">${gameRulesCard(SAMPLE_RULES)}${gameRulesCard(null, "Start the server to change its game rules.")}</div></section>
     <section class="card"><h2>Player history <small>Made-up players.</small></h2><div class="body" style="display:grid;gap:14px">${historyView(sampleHistory())}${historyView({ since: 0, minutes: Array(168).fill(0), players: [] })}</div></section>

@@ -101,6 +101,16 @@ pub struct Live {
     pub run_seq: u64,
     /// Console replies someone is waiting for, by the start of the message.
     pub waiting: Vec<(String, oneshot::Sender<String>)>,
+    /// Since when a running server has had nobody online.
+    pub empty_since: Option<i64>,
+    /// Seconds before Minecraft pauses this run when empty, once read: None inside when it never does.
+    pub pause_after: Option<Option<i64>>,
+    /// Minecraft has paused the server because nobody is on.
+    pub paused: bool,
+    /// The stop under way is to put the server to sleep.
+    pub to_sleep: bool,
+    /// Listening on the port to wake the server, while it sleeps.
+    pub sleeper: Option<crate::sleep::Sleeper>,
 }
 
 #[derive(Clone, Serialize)]
@@ -129,6 +139,10 @@ pub struct View {
     pub playit_exe: Option<String>,
     /// The playit started with this server is still open.
     pub playit_running: bool,
+    /// Stopped to save memory, and woken when someone joins.
+    pub sleeping: bool,
+    /// Running, but paused by Minecraft because nobody is on.
+    pub paused: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -340,6 +354,8 @@ impl Core {
             last: l.history.back().copied(),
             playit_exe,
             playit_running: l.companion.as_ref().is_some_and(|c| !c.is_closed()),
+            sleeping: l.sleeper.is_some(),
+            paused: l.paused && l.status == Status::Running,
         })
     }
 
@@ -389,8 +405,17 @@ impl Core {
     }
 
     pub fn players_changed(&self, id: &str) {
-        let (players, faked): (Vec<Player>, bool) =
-            self.live(id, |l| (l.players.values().cloned().collect(), l.faked));
+        let (players, faked): (Vec<Player>, bool) = self.live(id, |l| {
+            if l.players.is_empty() {
+                if l.status == Status::Running {
+                    l.empty_since.get_or_insert_with(now_ms);
+                }
+            } else {
+                l.empty_since = None;
+                l.paused = false;
+            }
+            (l.players.values().cloned().collect(), l.faked)
+        });
         if !faked {
             let online: Vec<(String, String)> = players
                 .iter()

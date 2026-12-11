@@ -51,6 +51,7 @@ mod runtime;
 mod schedule;
 mod scripts;
 mod skins;
+mod sleep;
 mod srv;
 mod sync;
 mod worlds;
