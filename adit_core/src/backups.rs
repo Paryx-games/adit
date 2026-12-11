@@ -508,7 +508,9 @@ pub async fn restore(core: &Arc<Core>, id: &str, bid: &str) -> R<()> {
     let (dir, backup) = find(core, id, bid)?;
     // a copy of a few files would empty every folder it touches if it replaced them whole
     if backup.scope == "files" {
-        return restore_files(core, id, bid, vec![String::new()]).await.map(drop);
+        return restore_files(core, id, bid, vec![String::new()])
+            .await
+            .map(drop);
     }
     let archive = dir.join(&backup.file);
     // pruning the safety copies must never remove the archive being restored
@@ -564,7 +566,9 @@ pub struct Entry {
 fn inner_path(path: &str) -> R<String> {
     let path = path.replace('\\', "/");
     let path = path.trim_matches('/');
-    if path.split('/').any(|p| p == ".." || p == "." || p.contains(':'))
+    if path
+        .split('/')
+        .any(|p| p == ".." || p == "." || p.contains(':'))
         || path.contains("//")
     {
         return Err("That is not a path inside the backup".into());
@@ -669,7 +673,11 @@ pub fn entries(archive: &Path, path: &str, names: &HashMap<String, String>) -> R
         return Err("That folder is not in the backup".into());
     }
     let mut list: Vec<Entry> = found.into_values().collect();
-    list.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    list.sort_by(|a, b| {
+        b.dir
+            .cmp(&a.dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
     Ok(list)
 }
 
@@ -681,17 +689,18 @@ pub fn extract(archive: &Path, target: &Path, picks: &[String]) -> R<usize> {
     let wanted = |name: &str| {
         let name = name.trim_end_matches('/');
         picks.iter().any(|p| {
-            p.is_empty() || name == p || name.strip_prefix(p.as_str()).is_some_and(|r| r.starts_with('/'))
+            p.is_empty()
+                || name == p
+                || name
+                    .strip_prefix(p.as_str())
+                    .is_some_and(|r| r.starts_with('/'))
         })
     };
     let chosen: Vec<usize> = (0..zip.len())
         .filter(|&i| {
-            zip.by_index_raw(i)
-                .is_ok_and(|e| {
-                    !e.is_dir()
-                        && e.enclosed_name().is_some()
-                        && e.name().is_ok_and(|n| wanted(&n))
-                })
+            zip.by_index_raw(i).is_ok_and(|e| {
+                !e.is_dir() && e.enclosed_name().is_some() && e.name().is_ok_and(|n| wanted(&n))
+            })
         })
         .collect();
     if chosen.is_empty() {
@@ -786,10 +795,15 @@ pub async fn restore_files(core: &Arc<Core>, id: &str, bid: &str, picks: Vec<Str
         if !current.is_empty() {
             busy.step("Saving a copy of the current files");
             let bid = new_id();
-            let file = format!("{}_{bid}.zip", chrono::Local::now().format("%Y-%m-%d_%H-%M-%S"));
+            let file = format!(
+                "{}_{bid}.zip",
+                chrono::Local::now().format("%Y-%m-%d_%H-%M-%S")
+            );
             let (root, out) = (target.clone(), dir.join(&file));
             let (size, back) = tokio::task::spawn_blocking(move || {
-                let r = pack_roots(&root, current, &out, |d, t| busy.progress("Saving a copy of the current files", d, t));
+                let r = pack_roots(&root, current, &out, |d, t| {
+                    busy.progress("Saving a copy of the current files", d, t)
+                });
                 (r, busy)
             })
             .await
@@ -1231,8 +1245,16 @@ mod tests {
         let server = tmp.path().join("server");
         let uuid = "11111111-2222-3333-4444-555555555555";
         write(&server, "server.properties", "level-name=world\n");
-        write(&server, "usercache.json", &format!(r#"[{{"name":"Alex","uuid":"{uuid}"}}]"#));
-        write(&server, &format!("world/playerdata/{uuid}.dat"), "old inventory");
+        write(
+            &server,
+            "usercache.json",
+            &format!(r#"[{{"name":"Alex","uuid":"{uuid}"}}]"#),
+        );
+        write(
+            &server,
+            &format!("world/playerdata/{uuid}.dat"),
+            "old inventory",
+        );
         write(&server, "world/region/r.-1.2.mca", "old region");
         write(&server, "world/level.dat", "old level");
         let archive = tmp.path().join("b.zip");
@@ -1245,26 +1267,42 @@ mod tests {
         assert_eq!(world.files, 3);
         assert!(top.iter().position(|e| e.dir) < top.iter().position(|e| !e.dir));
         let players = entries(&archive, "world/playerdata", &names).unwrap();
-        assert_eq!(players[0].about.as_deref(), Some("Alex's inventory and position"));
+        assert_eq!(
+            players[0].about.as_deref(),
+            Some("Alex's inventory and position")
+        );
         let regions = entries(&archive, "world/region/", &names).unwrap();
-        assert_eq!(regions[0].about.as_deref(), Some("Blocks x -512 to -1, z 1024 to 1535"));
+        assert_eq!(
+            regions[0].about.as_deref(),
+            Some("Blocks x -512 to -1, z 1024 to 1535")
+        );
         assert!(entries(&archive, "../outside", &names).is_err());
         assert!(entries(&archive, "missing", &names).is_err());
 
         // things go wrong, then one file and one folder come back while the rest is left alone
-        write(&server, &format!("world/playerdata/{uuid}.dat"), "lost everything");
+        write(
+            &server,
+            &format!("world/playerdata/{uuid}.dat"),
+            "lost everything",
+        );
         write(&server, "world/region/r.-1.2.mca", "griefed");
         write(&server, "world/region/r.5.5.mca", "new land");
         write(&server, "world/level.dat", "new level");
         let done = extract(
             &archive,
             &server,
-            &[format!("world/playerdata/{uuid}.dat"), "world/region".into()],
+            &[
+                format!("world/playerdata/{uuid}.dat"),
+                "world/region".into(),
+            ],
         )
         .unwrap();
         assert_eq!(done, 2);
         let read = |rel: &str| std::fs::read_to_string(server.join(rel)).unwrap();
-        assert_eq!(read(&format!("world/playerdata/{uuid}.dat")), "old inventory");
+        assert_eq!(
+            read(&format!("world/playerdata/{uuid}.dat")),
+            "old inventory"
+        );
         assert_eq!(read("world/region/r.-1.2.mca"), "old region");
         assert_eq!(read("world/region/r.5.5.mca"), "new land");
         assert_eq!(read("world/level.dat"), "new level");
@@ -1272,7 +1310,13 @@ mod tests {
 
         // a copy of only some files is put back over the folder, never replacing it whole
         let part = tmp.path().join("part.zip");
-        pack_roots(&server, vec![server.join("world/level.dat")], &part, |_, _| {}).unwrap();
+        pack_roots(
+            &server,
+            vec![server.join("world/level.dat")],
+            &part,
+            |_, _| {},
+        )
+        .unwrap();
         write(&server, "world/level.dat", "newer still");
         assert_eq!(extract(&part, &server, &[String::new()]).unwrap(), 1);
         assert_eq!(read("world/level.dat"), "new level");

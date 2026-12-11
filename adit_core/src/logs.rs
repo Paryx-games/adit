@@ -4,9 +4,9 @@ use crate::config::Settings;
 use crate::core::Line;
 use crate::util::{Ctx, R};
 use serde::Serialize;
-use std::io::Read;
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
+use std::io::Read;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -250,7 +250,11 @@ fn files_in(dir: &Path, from: &'static str) -> Vec<LogFile> {
 pub fn list_files(server_dir: &Path, adit_dir: &Path) -> Vec<LogFile> {
     let mut all = files_in(&server_dir.join("logs"), "server");
     all.extend(files_in(adit_dir, "adit"));
-    all.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.name.cmp(&b.name)));
+    all.sort_by(|a, b| {
+        b.modified
+            .cmp(&a.modified)
+            .then_with(|| a.name.cmp(&b.name))
+    });
     all
 }
 
@@ -297,7 +301,9 @@ fn adit_line(line: &str) -> OldLine {
             text: line.to_string(),
         };
     };
-    let (level, text) = rest.split_once("] ").unwrap_or((rest.trim_end_matches(']'), ""));
+    let (level, text) = rest
+        .split_once("] ")
+        .unwrap_or((rest.trim_end_matches(']'), ""));
     let level = match level {
         "err" => "err",
         "warn" => "warn",
@@ -428,12 +434,17 @@ mod tests {
             File::create(logs.join("2024-01-01-1.log.gz")).unwrap(),
             flate2::Compression::default(),
         );
-        gz.write_all(b"[09:00:00] [Server thread/ERROR]: Broke\n").unwrap();
+        gz.write_all(b"[09:00:00] [Server thread/ERROR]: Broke\n")
+            .unwrap();
         gz.finish().unwrap();
         fs::write(logs.join("notes.png"), "not a log").unwrap();
         let adit = dir.path().join("adit");
         fs::create_dir_all(&adit).unwrap();
-        fs::write(adit.join("console.log"), "2024-01-02 03:04:05 [warn] Low memory\n").unwrap();
+        fs::write(
+            adit.join("console.log"),
+            "2024-01-02 03:04:05 [warn] Low memory\n",
+        )
+        .unwrap();
 
         let found = list_files(dir.path(), &adit);
         let names: Vec<&str> = found.iter().map(|f| f.name.as_str()).collect();
@@ -447,9 +458,20 @@ mod tests {
         assert_eq!(old[0].level, "err");
         assert!(old[0].text.contains("Broke"));
         let copy = read_file(&adit, "console.log", "adit").unwrap();
-        assert_eq!(copy[0], OldLine { level: "warn", text: "[03:04:05] Low memory".into() });
+        assert_eq!(
+            copy[0],
+            OldLine {
+                level: "warn",
+                text: "[03:04:05] Low memory".into()
+            }
+        );
 
-        for bad in ["../escape.log", "..\\escape.log", "notes.png", ".hidden.log"] {
+        for bad in [
+            "../escape.log",
+            "..\\escape.log",
+            "notes.png",
+            ".hidden.log",
+        ] {
             assert!(read_file(&logs, bad, "server").is_err(), "{bad}");
         }
     }
