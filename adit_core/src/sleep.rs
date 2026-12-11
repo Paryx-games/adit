@@ -51,7 +51,7 @@ pub fn pauses(version: &str) -> bool {
 }
 
 /// Seconds of nobody online before Minecraft pauses the server, or None when it never does.
-fn pause_after(server_dir: &std::path::Path, version: &str) -> Option<i64> {
+pub fn pause_after(server_dir: &std::path::Path, version: &str) -> Option<i64> {
     if !pauses(version) {
         return None;
     }
@@ -127,7 +127,12 @@ fn put_to_sleep(core: &Arc<Core>, id: &str, mins: u32) {
     if !ready {
         return;
     }
-    core.log(id, "you", format!("Nobody has been online for {mins} minutes, so the server is going to sleep. It wakes when someone joins."));
+    let span = if mins == 1 {
+        "a minute".to_string()
+    } else {
+        format!("{mins} minutes")
+    };
+    core.log(id, "you", format!("Nobody has been online for {span}, so the server is going to sleep. It wakes when someone joins."));
     if let Err(e) = runtime::stop(core, id) {
         core.live(id, |l| l.to_sleep = false);
         core.log(
@@ -451,6 +456,20 @@ mod tests {
         assert!(!pauses("1.21.1"));
         assert!(!pauses("1.20.4"));
         assert!(!pauses(""));
+    }
+
+    #[test]
+    fn the_pause_follows_server_properties() {
+        let d = tempfile::tempdir().unwrap();
+        let props = |text: &str| std::fs::write(d.path().join("server.properties"), text).unwrap();
+        assert_eq!(pause_after(d.path(), "1.21.4"), Some(60));
+        props("pause-when-empty-seconds=-1\n");
+        assert_eq!(pause_after(d.path(), "1.21.4"), None);
+        props("pause-when-empty-seconds=300\n");
+        assert_eq!(pause_after(d.path(), "1.21.4"), Some(300));
+        assert_eq!(pause_after(d.path(), "1.20.4"), None);
+        props("pause-when-empty-seconds=soon\n");
+        assert_eq!(pause_after(d.path(), "1.21.4"), None);
     }
 
     #[test]

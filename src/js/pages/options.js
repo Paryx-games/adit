@@ -6,15 +6,6 @@ import { gamemodeOptions, difficultyOptions, readsRuleProperties } from "../worl
 import { mark, cardHead, fieldLabel, settingRow, switchRow, sectionNav } from "../settings-ui.js";
 import { html, icon, el, render, actions, server, state, invoke, attempt, optimistic, confirm, ask, modal, dialog, toast, gb, iconPicker, pickPicture, refreshIcon, powerActions, duplicateServer, removeServer, software } from "../core.js";
 
-/** Minecraft 1.21.2 and later pause on their own when empty. */
-function pausesOnItsOwn(version) {
-  const release = /^1\.(\d+)(?:\.(\d+))?/.exec(version || "");
-  if (release) return +release[1] > 21 || (+release[1] === 21 && +(release[2] || 0) >= 2);
-  const snapshot = /^(\d\d)w(\d\d)/.exec(version || "");
-  if (snapshot) return +(snapshot[1] + snapshot[2]) >= 2433;
-  return /^(2\d)\./.test(version || "");
-}
-
 // settings shown with friendly controls, as [property, label, type, help, icon]; the rest are in the full list below
 const GAME = [
   ["World", [
@@ -148,7 +139,7 @@ export function optionsPage(root, id) {
           ${switchRow("stop", "Also restart after a clean exit", "For a server that shuts itself down without being asked, for example from a plugin.", html`data-rec="onCleanExit"`, s.recovery.onCleanExit)}
         </div></section>
 
-        ${s.unmanaged ? "" : html`<div class="ob-sleep" style="display:contents">${sleepCard(s.sleep, pausesOnItsOwn(s.mcVersion))}</div>`}
+        ${s.unmanaged ? "" : html`<div class="ob-sleep" style="display:contents">${sleepCard(s.sleep, s.pauseAfter)}</div>`}
 
         <section class="card">${cardHead("clock", "Schedules", html`<button class="btn sm" data-act="addSchedule">${icon("plus")}Add</button>`)}
           <ul class="rows ob-sched"></ul>
@@ -427,7 +418,7 @@ export function optionsPage(root, id) {
       verify: () => got?.enabled === next.enabled && got?.afterMins === next.afterMins,
       undo: () => {
         const box = q(".ob-sleep");
-        if (box) render(box, sleepCard(got || before, pausesOnItsOwn(server(id).mcVersion)));
+        if (box) render(box, sleepCard(got || before, server(id).pauseAfter));
       },
       success: t.dataset.sleep === "enabled" ? (next.enabled ? `Sleeps after ${next.afterMins} minutes with nobody online` : "Sleep is off") : "",
     });

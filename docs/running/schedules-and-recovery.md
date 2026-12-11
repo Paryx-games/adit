@@ -30,4 +30,4 @@ Sleep is available for servers Adit manages, not Script or Custom ones.
 
 ### Sleeping and Minecraft's own pause
 
-Minecraft 1.21.2 and later pause a server on their own a minute after everyone leaves. A paused server shows as **Paused**. It stops ticking, but keeps its memory, and people can join at once. Sleeping goes further and gives the memory back, at the cost of the wait while it starts. You can use both.
+Minecraft 1.21.2 and later pause a server on their own a minute after everyone leaves, unless its `pause-when-empty-seconds` property says otherwise. The **Sleep when empty** card tells you when the server does this. A paused server shows as **Paused**. It stops ticking, but keeps its memory, and people can join at once. Sleeping goes further and gives the memory back, at the cost of the wait while it starts. You can use both.

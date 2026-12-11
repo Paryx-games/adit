@@ -143,6 +143,8 @@ pub struct View {
     pub sleeping: bool,
     /// Running, but paused by Minecraft because nobody is on.
     pub paused: bool,
+    /// Seconds with nobody on before Minecraft pauses the server, when its version and settings do.
+    pub pause_after: Option<i64>,
 }
 
 #[derive(Clone, Serialize)]
@@ -329,6 +331,7 @@ impl Core {
         let port = props::port(&game);
         let max_players = props::max_players(&game);
         let eula = props::eula_accepted(&game);
+        let pause_after = crate::sleep::pause_after(&game, &server.mc_version);
         let playit_exe = server.playit_exe().map(|p| p.display().to_string());
         let kind_label = if server.external() {
             "Script"
@@ -356,6 +359,7 @@ impl Core {
             playit_running: l.companion.as_ref().is_some_and(|c| !c.is_closed()),
             sleeping: l.sleeper.is_some(),
             paused: l.paused && l.status == Status::Running,
+            pause_after,
         })
     }
 
