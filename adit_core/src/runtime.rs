@@ -341,6 +341,23 @@ async fn pretend(
     Ok(())
 }
 
+/// Posts a crash to Discord, with what Adit recognised and what happens next.
+fn crashed(core: &Core, id: &str, faked: bool, reason: &str, next: &str) {
+    if faked {
+        return;
+    }
+    let mut lines = Vec::new();
+    let reason = reason.trim().trim_end_matches('.');
+    if !reason.is_empty() {
+        lines.push(format!(
+            "**What happened:** {}",
+            crate::discord::safe_text(reason, 200)
+        ));
+    }
+    lines.push(next.to_string());
+    crate::discord::notify(core, id, crate::discord::Event::Crashed, "crashed", lines);
+}
+
 /// Records why a run went wrong, if its output says.
 fn diagnosed(core: &Core, id: &str, running: bool) -> Option<crate::diagnose::Problem> {
     let found = crate::diagnose::check(core, id, running)?;
@@ -352,6 +369,14 @@ fn diagnosed(core: &Core, id: &str, running: bool) -> Option<crate::diagnose::Pr
 /// A start nobody is watching, so a failure has to find them.
 async fn start_unattended(core: &Arc<Core>, id: &str) {
     if let Err(e) = start(core, id).await {
+        let line = format!("**Why:** {}", crate::discord::safe_text(&e, 200));
+        crate::discord::notify(
+            core,
+            id,
+            crate::discord::Event::Crashed,
+            "did not start",
+            vec![line],
+        );
         core.alert(id, "did not start", e);
     }
 }
@@ -808,6 +833,7 @@ fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
         }
     }
     if !failed && !faked {
+        crate::discord::notify(core, id, crate::discord::Event::Stopped, "stopped", vec![]);
         crate::sync::push_after_stop(core, id);
         crate::backups::after_stop(core, id);
     }
@@ -826,6 +852,7 @@ fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
             // one alert for the first crash, and another only if restarting does not help
             if failed && attempt == 1 {
                 core.alert(id, "crashed", format!("{reason}Adit is starting it again."));
+                crashed(core, id, faked, &reason, "Adit is starting it again.");
             }
             core.log(
                 id,
@@ -852,8 +879,10 @@ fn exited(core: &Arc<Core>, id: &str, run: u64, code: Option<i32>) {
                     "is stopped",
                     format!("{reason}Adit gave up restarting it."),
                 );
+                crashed(core, id, faked, &reason, "Adit gave up restarting it.");
             } else if failed {
                 core.alert(id, "crashed", format!("{reason}It is not running."));
+                crashed(core, id, faked, &reason, "It is not running.");
             }
             if gave_up {
                 core.log(
@@ -1034,6 +1063,22 @@ fn handle(core: &Arc<Core>, id: &str, run: u64, event: Event) {
                 core.changed();
                 if !core.live(id, |l| l.faked) {
                     crate::scripts::fire(core, id, Trigger::Online, Vec::new());
+                    let version = core.server(id).map(|s| s.mc_version).unwrap_or_default();
+                    let lines = if version.is_empty() {
+                        vec![]
+                    } else {
+                        vec![format!(
+                            "**Version:** {}",
+                            crate::discord::safe_text(&version, 40)
+                        )]
+                    };
+                    crate::discord::notify(
+                        core,
+                        id,
+                        crate::discord::Event::Online,
+                        "is online",
+                        lines,
+                    );
                 }
                 // a plugin that cannot load leaves the server running without it
                 diagnosed(core, id, true);

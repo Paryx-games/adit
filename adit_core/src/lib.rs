@@ -23,6 +23,7 @@ mod core;
 mod curseforge;
 mod detect;
 mod diagnose;
+mod discord;
 mod discover;
 mod download;
 mod faults;

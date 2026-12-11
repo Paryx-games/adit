@@ -40,7 +40,7 @@ pub fn show(value: &Value, max: usize) -> String {
             Value::Object(map) => {
                 for (k, v) in map.iter_mut() {
                     let k = k.to_ascii_lowercase();
-                    if ["secret", "key", "token", "password", "data"]
+                    if ["secret", "key", "token", "password", "data", "webhook"]
                         .iter()
                         .any(|w| k.contains(w))
                     {
@@ -67,11 +67,12 @@ mod tests {
     #[test]
     fn secrets_and_file_bodies_are_hidden() {
         let shown = show(
-            &json!({ "id": "a", "agentKey": "s3cret", "nested": [{ "password": "x", "data": "AAAA" }] }),
+            &json!({ "id": "a", "agentKey": "s3cret", "webhook": "https://hook", "nested": [{ "password": "x", "data": "AAAA" }] }),
             200,
         );
         assert!(shown.contains("\"id\":\"a\""));
         assert!(!shown.contains("s3cret") && !shown.contains("AAAA") && !shown.contains("\"x\""));
+        assert!(!shown.contains("https://hook"));
     }
 
     #[test]

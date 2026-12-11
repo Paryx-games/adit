@@ -326,7 +326,11 @@ export function ask(title, label, value = "", ok = "OK") {
  */
 export function popup(anchor, items, { start = false, cls = "" } = {}) {
   document.querySelectorAll(".pop").forEach((m) => dismiss(m));
-  const menu = el(html`<div class="menu pop open ${cls}" role="menu">${items.map((it, i) => it.sep ? html`<hr>` : html`<button role="menuitem" data-i="${i}" style="${it.danger ? "color:var(--red)" : ""}">${it.label}</button>`)}</div>`);
+  // an item with `checked` is a tick box that keeps the menu open, so several can be changed
+  const tick = (on) => icon(on ? "check" : "square", "pop-tick");
+  const menu = el(html`<div class="menu pop open ${cls}" role="menu">${items.map((it, i) => it.sep ? html`<hr>` : it.checked != null
+    ? html`<button role="menuitemcheckbox" aria-checked="${!!it.checked}" data-i="${i}">${tick(it.checked)}${it.label}</button>`
+    : html`<button role="menuitem" data-i="${i}" style="${it.danger ? "color:var(--red)" : ""}">${it.label}</button>`)}</div>`);
   document.body.appendChild(menu);
   const r = anchor.getBoundingClientRect();
   const above = r.bottom + 4 + menu.offsetHeight > innerHeight;
@@ -346,8 +350,16 @@ export function popup(anchor, items, { start = false, cls = "" } = {}) {
   menu.onclick = (e) => {
     const b = e.target.closest("button");
     if (!b) return;
+    const it = items[+b.dataset.i];
+    if (it.checked != null) {
+      it.checked = !it.checked;
+      b.setAttribute("aria-checked", String(it.checked));
+      b.querySelector(".pop-tick").replaceWith(el(String(tick(it.checked))));
+      it.run(it.checked);
+      return;
+    }
     close();
-    items[+b.dataset.i].run();
+    it.run();
   };
   setTimeout(() => {
     document.addEventListener("pointerdown", close, true);

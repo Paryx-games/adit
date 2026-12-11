@@ -428,6 +428,18 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
             done()
         }
         "player_data" => out(players::data(core, &id()?)),
+        "discord_get" => out(Ok(crate::discord::view(core))),
+        "discord_save" => out(crate::discord::save(core, a.get("choices")?)),
+        "discord_put" => out(crate::discord::put(
+            core,
+            a.get("hookId").ok(),
+            &a.get::<String>("name")?,
+            a.get("webhook").ok(),
+        )),
+        "discord_remove" => out(crate::discord::remove(core, &a.get::<String>("hookId")?)),
+        "discord_test" => crate::discord::test(core, a.get("hookId").ok(), a.get("webhook").ok())
+            .await
+            .and_then(|()| done()),
         "gamerules_get" => out(crate::gamerules::read(core, &id()?).await),
         "gamerule_set" => out(crate::gamerules::set(
             core,

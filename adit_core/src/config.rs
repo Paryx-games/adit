@@ -604,6 +604,9 @@ pub struct Store {
     /// Kept apart from `Settings` so it is never sent to the interface.
     #[serde(default)]
     pub curseforge_key: String,
+    /// Holds the webhook links, which are secret, so it stays out of `Settings` too.
+    #[serde(default)]
+    pub discord: crate::discord::Config,
 }
 
 impl Store {

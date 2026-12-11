@@ -159,6 +159,7 @@ pub struct Core {
     pub fault: Mutex<Option<&'static str>>,
     pub runs: crate::scripts::Runs,
     pub history: crate::history::Book,
+    pub discord: crate::discord::Queue,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -176,6 +177,7 @@ impl Core {
             fault: Mutex::new(None),
             runs: Default::default(),
             history,
+            discord: Default::default(),
             logs,
             root,
             events: Events::new(),
@@ -244,6 +246,10 @@ impl Core {
 
     pub fn settings(&self) -> Settings {
         lock(&self.store).settings.clone()
+    }
+
+    pub fn discord_config(&self) -> crate::discord::Config {
+        lock(&self.store).discord.clone()
     }
 
     pub fn curseforge_key(&self) -> Option<String> {
@@ -390,7 +396,26 @@ impl Core {
                 .iter()
                 .map(|p| (p.name.clone(), p.uuid.clone()))
                 .collect();
-            self.history.sync(id, &online);
+            let (joined, left) = self.history.sync(id, &online);
+            let count = format!("**Online now:** {}", online.len());
+            for name in joined {
+                crate::discord::notify(
+                    self,
+                    id,
+                    crate::discord::Event::Joined,
+                    &name,
+                    vec![count.clone()],
+                );
+            }
+            for name in left {
+                crate::discord::notify(
+                    self,
+                    id,
+                    crate::discord::Event::Left,
+                    &name,
+                    vec![count.clone()],
+                );
+            }
         }
         self.events.emit(
             "players",

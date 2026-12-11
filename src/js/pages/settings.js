@@ -1,6 +1,7 @@
-import { html, icon, el, render, actions, state, invoke, attempt, confirm, dialog, gb, openUrl, duration, announce, SERVER_TABS, releaseNotes, installUpdate, offerUpdate, actionsForLinks } from "../core.js";
+import { html, icon, el, render, actions, state, invoke, attempt, confirm, dialog, modal, popup, toast, optimistic, gb, openUrl, duration, announce, SERVER_TABS, releaseNotes, installUpdate, offerUpdate, actionsForLinks } from "../core.js";
 import { THEMES, themePref, setTheme } from "../theme.js";
 import { reveal, enterBlocks } from "../motion.js";
+import { discordCard, webhookForm, routeLabel } from "../discord.js";
 
 const SECTIONS = [["appearance", "Appearance", "palette"], ["servers", "Servers", "grid"], ["service", "Background service", "gear"], ["updates", "Updates and about", "download"], ["integrations", "Integrations", "box"], ["developer", "Developer", "term"]];
 let lastSection = "appearance";
@@ -27,7 +28,7 @@ export function settingsPage(root) {
           <section class="card"><h2>Updates</h2><div class="body st-upd"></div></section>
           <section class="card"><h2>About</h2><div class="body"><div class="setting"><div><b>Adit ${state.system.version}</b><small class="selectable">${state.system.dataDir}</small></div><button class="btn sm" data-act="data">${icon("folder")}Open data folder</button></div></div></section>
         </div>
-        <div class="set-sec" data-sec="integrations" hidden><section class="card"><h2>CurseForge</h2><div class="body form st-cf"></div></section></div>
+        <div class="set-sec" data-sec="integrations" hidden><section class="card"><h2>Discord</h2><div class="body st-dc"></div></section><section class="card"><h2>CurseForge</h2><div class="body form st-cf"></div></section></div>
       </div>
     </div>
   </div>`);
@@ -135,6 +136,63 @@ export function settingsPage(root) {
     saving = false;
     if (alive) curseforge();
   }
+  // Discord: the links never come back from the service, only names and choices
+  let dc = null, dcError = "";
+  const dcBusy = new Set();
+  function discord() {
+    const box = q(".st-dc");
+    if (!box) return;
+    if (!dc) return render(box, html`<p class="muted">${dcError || "Loading..."}</p>`);
+    render(box, discordCard(dc, dcBusy));
+  }
+  const choices = (v) => ({ enabled: v.enabled, events: v.events, webhooks: v.webhooks.map(({ id, name, enabled, events }) => ({ id, name, enabled, events })) });
+  async function saveDiscord(next) {
+    const before = dc;
+    let got;
+    await optimistic({
+      apply: () => { dc = next; discord(); },
+      request: async () => { got = await invoke("discord_save", { choices: choices(next) }); },
+      verify: () => JSON.stringify(choices(got)) === JSON.stringify(choices(next)),
+      undo: () => { dc = got || before; discord(); },
+      failure: "Discord settings were not saved",
+    });
+    if (got && alive) { dc = got; discord(); }
+  }
+  async function editWebhook(w) {
+    let sent = false;
+    const result = await modal({
+      title: w ? `Change ${w.name}` : "Add webhook",
+      body: webhookForm(w),
+      buttons: [{ label: "Cancel", value: null }, { label: w ? "Save" : "Save webhook", cls: "go", value: (d) => ({ name: d.querySelector('[name="dcName"]').value.trim(), webhook: d.querySelector('[name="dcUrl"]').value.trim() }) }],
+      setup(node) {
+        const said = node.querySelector(".dc-said"), btn = node.querySelector("[data-dc-try]");
+        btn.onclick = async () => {
+          const webhook = node.querySelector('[name="dcUrl"]').value.trim();
+          if (!webhook && !w) { said.textContent = "Paste the webhook link first."; return; }
+          btn.disabled = true;
+          said.textContent = "Sending...";
+          try {
+            await invoke("discord_test", { hookId: w?.id ?? null, webhook: webhook || null });
+            said.textContent = "Sent. Check the channel.";
+            sent = true;
+          } catch (e) {
+            said.textContent = String(e);
+          }
+          btn.disabled = false;
+        };
+        node.querySelector('[name="dcName"]').focus();
+      },
+    });
+    if (!result) return;
+    if (!result.name) return toast("Give the webhook a name", true);
+    const got = await attempt(() => invoke("discord_put", { hookId: w?.id ?? null, name: result.name, webhook: result.webhook || null }), w ? "Webhook saved" : sent ? "Webhook added" : "Webhook added. Send a test to check it");
+    if (got && alive) { dc = got; discord(); }
+  }
+  async function loadDiscord() {
+    try { dc = await invoke("discord_get"); } catch (e) { dcError = String(e); }
+    if (alive) discord();
+  }
+
   async function load(refresh) {
     javas = null;
     java();
@@ -145,6 +203,15 @@ export function settingsPage(root) {
 
   page.addEventListener("input", (e) => { if (e.target.name === "mem") q(".st-mem").textContent = `${gb(+e.target.value)} GB`; });
   page.addEventListener("change", (e) => {
+    const d = e.target.dataset;
+    if (dc && (d.dc || d.dcHook || d.dcEv)) {
+      const next = structuredClone(dc), on = e.target.checked;
+      if (d.dc) next.enabled = on;
+      else if (d.dcHook) next.webhooks.find((w) => w.id === d.dcHook).enabled = on;
+      else next.events[d.dcEv] = on;
+      saveDiscord(next);
+      return;
+    }
     if (e.target.name === "copyBackups") copyBackups(e.target.checked);
     else if (e.target.name && e.target.name !== "cfkey") save();
   });
@@ -175,6 +242,46 @@ export function settingsPage(root) {
     cfSave: () => { const key = q('[name="cfkey"]').value.trim(); if (key) setKey(key, "CurseForge key saved"); },
     cfRemove: () => setKey("", "CurseForge key removed"),
     cfConsole: () => openUrl("https://console.curseforge.com/"),
+    dcAdd: () => editWebhook(null),
+    dcTest: async (t) => {
+      const id = t.dataset.id;
+      dcBusy.add(id);
+      discord();
+      const ok = await attempt(() => invoke("discord_test", { hookId: id, webhook: null }), "Test sent. Check the channel");
+      dcBusy.delete(id);
+      // a failure is also kept against the webhook, so the list shows it
+      if (alive) ok ? discord() : loadDiscord();
+    },
+    dcMore: (t) => {
+      const w = dc?.webhooks.find((x) => x.id === t.dataset.id);
+      if (!w) return;
+      popup(t, [
+        { label: "Rename or replace link", run: () => editWebhook(w) },
+        { label: "Remove", danger: true, run: async () => {
+          if (!(await confirm("Remove webhook", `Adit stops posting to "${w.name}". The webhook itself stays in Discord.`, "Remove", true))) return;
+          const got = await attempt(() => invoke("discord_remove", { hookId: w.id }), "Webhook removed");
+          if (got && alive) { dc = got; discord(); }
+        } },
+      ]);
+    },
+    dcRoute: (t) => {
+      const key = t.dataset.k;
+      // one tick per webhook, kept open so several can be changed
+      popup(t, dc.webhooks.map((w) => ({
+        label: w.name,
+        checked: w.events.includes(key),
+        run: (on) => {
+          const next = structuredClone(dc);
+          const hook = next.webhooks.find((x) => x.id === w.id);
+          hook.events = on ? [...new Set([...hook.events, key])] : hook.events.filter((k) => k !== key);
+          if (on) next.events[key] = true;
+          saveDiscord(next).then(() => {
+            const b = page.querySelector(`[data-act="dcRoute"][data-k="${key}"]`);
+            if (b) b.firstChild.textContent = routeLabel(dc, key);
+          });
+        },
+      })), { cls: "dc-route" });
+    },
     get: async (t) => {
       installing = +t.dataset.v;
       java();
@@ -206,6 +313,7 @@ export function settingsPage(root) {
   logs();
   updates();
   curseforge();
+  loadDiscord();
   invoke("curseforge_has_key").then((v) => { keyed = v; if (alive) curseforge(); }).catch(() => {});
   load(false);
   return { theme: themes, destroy() { alive = false; } };

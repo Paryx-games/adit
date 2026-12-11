@@ -753,3 +753,18 @@ input[type="checkbox"]:not(.switch input):focus-visible { outline: 2px solid var
 
 /* game rules */
 .gr .gr-num { width: 96px; }
+
+/* Discord notifications */
+.dc-body { display: grid; gap: 8px; margin-top: 8px; }
+.dc-h { margin: 10px 0 0; font-size: 14px; }
+.dc-hooks { margin: 0; }
+.dc-hooks li { gap: 12px; }
+.dc-hooks small { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.dc-hooks .dc-problem { color: var(--orange); }
+.dc-problem .i { width: 14px; height: 14px; flex: none; }
+.dc-ev { gap: 10px; flex-wrap: nowrap; }
+.dc-ev .btn { min-width: 128px; justify-content: space-between; }
+.dc-form .row { align-items: center; gap: 10px; }
+.pop-tick { width: 15px; height: 15px; color: var(--muted); flex: none; }
+.pop [aria-checked="true"] .pop-tick { color: var(--brand); }
+.pop button[role="menuitemcheckbox"] { display: flex; align-items: center; gap: 8px; }
