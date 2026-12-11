@@ -48,11 +48,12 @@ pub fn apply(core: &Core, id: &str) {
     let Some(wanted) = current(&server.motd_rotation, now_ms()) else {
         return;
     };
-    if props::read(&server.dir).get("motd").map(String::as_str) == Some(wanted) {
+    let dir = server.game_dir();
+    if props::read(&dir).get("motd").map(String::as_str) == Some(wanted) {
         return;
     }
     let change = BTreeMap::from([("motd".to_string(), wanted.to_string())]);
-    if let Err(e) = props::update(&server.dir, &change) {
+    if let Err(e) = props::update(&dir, &change) {
         core.log(
             id,
             "warn",

@@ -134,12 +134,12 @@ pub async fn enable(core: &Arc<Core>, id: &str) -> R<()> {
         0 => free_port(core)?,
         port => port,
     };
-    let secure = props::read(&server.dir)
+    let secure = props::read(&server.game_dir())
         .get(SECURE)
         .cloned()
         .unwrap_or_else(|| "true".into());
     props::update(
-        &server.dir,
+        &server.game_dir(),
         &BTreeMap::from([(SECURE.to_string(), "false".to_string())]),
     )?;
     core.edit_server(id, |s| {
@@ -173,7 +173,7 @@ pub fn disable(core: &Arc<Core>, id: &str) -> R<()> {
     }
     if !server.bedrock.secure_profile.is_empty() {
         props::update(
-            &server.dir,
+            &server.game_dir(),
             &BTreeMap::from([(SECURE.to_string(), server.bedrock.secure_profile.clone())]),
         )?;
     }
