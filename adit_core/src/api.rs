@@ -585,6 +585,18 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
         .await
         .map(|_| ())),
         "backup_restore" => out(backups::restore(core, &id()?, &a.get::<String>("backup")?).await),
+        "backup_browse" => {
+            let (core, id) = (core.clone(), id()?);
+            let (bid, path): (String, String) = (a.get("backup")?, a.get("path")?);
+            out(blocking(move || backups::browse(&core, &id, &bid, &path)).await)
+        }
+        "backup_restore_files" => out(backups::restore_files(
+            core,
+            &id()?,
+            &a.get::<String>("backup")?,
+            a.get("paths")?,
+        )
+        .await),
         "backup_delete" => {
             let id = id()?;
             core.server(&id)?;

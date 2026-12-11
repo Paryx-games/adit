@@ -10,6 +10,7 @@ import { cardHead, fieldLabel, settingRow, switchRow, sectionNav } from "../sett
 import { gamemodeOptions, difficultyOptions, typeOptions } from "../worldgen.js";
 import { SAMPLE_COMMANDS, pick, commandRows } from "../commands.js";
 import { logOptions, problemCount } from "./console.js";
+import { browseBackup, SAMPLE_BACKUP } from "../backup-browser.js";
 
 const LOGS = [
   { name: "latest.log", from: "server", size: 48213, modified: Date.now() - 600_000 },
@@ -78,6 +79,8 @@ const DIALOGS = [
   ["turnOff", "Turn off a needed mod", () => confirm("Turn off", "Test Mod may not load without Test Library.", "Turn off anyway")],
   ["script", "Add a script", () => scriptDialog({ id: "", name: "", command: "", when: [], window: false }, "")],
   ["deleteScript", "Delete a script", () => confirm("Delete script", 'Delete "Test script"? Any file it runs is left alone.', "Delete", true)],
+  ["browse", "Pick files from a backup", () => browseBackup(SAMPLE_BACKUP.backup, { load: async (p) => SAMPLE_BACKUP.folders[p] || [], stopped: true }).then((paths) => paths && toast(`Would restore: ${paths.join(", ")}`))],
+  ["browseRunning", "Pick files, server running", () => browseBackup(SAMPLE_BACKUP.backup, { load: async (p) => SAMPLE_BACKUP.folders[p] || [], stopped: false })],
   ["playit", "Playit settings", () => playitDialog({ runPlayit: true, playitWindow: false, playitExe: "C:\\Test\\playit.exe" }, () => toast("No program is chosen in a test"))],
 ];
 

@@ -1,4 +1,7 @@
 import { html, icon, el, render, actions, server, invoke, attempt, confirm, modal, bytes, when, toast } from "../core.js";
+import { browseBackup } from "../backup-browser.js";
+
+const SCOPE = { world: "Worlds only", full: "Whole server", files: "Some files" };
 
 const KIND = { manual: "Manual", auto: "Automatic", safety: "Safety copy" };
 const UNITS = [["minutes", 1], ["hours", 60], ["days", 1440]];
@@ -44,8 +47,9 @@ export function backupsPage(root, id) {
       ? html`<li class="muted">${error || "Loading..."}</li>`
       : list.length
         ? html`${list.map((b) => html`<li data-mk="${b.id}"><span class="bi">${icon("archive")}</span>
-            <div class="grow"><b>${b.name}<span class="tag">${KIND[b.kind] || b.kind}</span></b><small>${when(b.created)} · ${bytes(b.size)} · ${b.scope === "world" ? "Worlds only" : "Whole server"}</small></div>
-            <button class="btn sm" data-act="restore" data-bid="${b.id}" ${dis || (s.status !== "stopped" ? "disabled" : "")} ${s.status !== "stopped" ? html`data-tip="Stop the server to restore"` : ""}>Restore</button>
+            <div class="grow"><b>${b.name}<span class="tag">${KIND[b.kind] || b.kind}</span></b><small>${when(b.created)} · ${bytes(b.size)} · ${SCOPE[b.scope] || SCOPE.full}</small></div>
+            <button class="btn sm" data-act="browse" data-bid="${b.id}" ${dis} data-tip="Look inside and bring back only some files or folders">${icon("file")}Pick files</button>
+            <button class="btn sm" data-act="restore" data-bid="${b.id}" ${dis || (s.status !== "stopped" ? "disabled" : "")} ${s.status !== "stopped" ? html`data-tip="Stop the server to restore"` : ""}>${icon("restore")}Restore</button>
             <button class="btn sm icon" data-act="show" data-bid="${b.id}" aria-label="Show file" data-tip="Show file">${icon("folder")}</button>
             <button class="btn sm icon" data-act="remove" data-bid="${b.id}" ${dis} aria-label="Delete backup" data-tip="Delete">${icon("trash")}</button></li>`)}`
         : html`<li class="muted">No backups yet.</li>`);
@@ -108,9 +112,22 @@ export function backupsPage(root, id) {
     },
     restore: async (t) => {
       const b = list.find((x) => x.id === t.dataset.bid);
-      const what = b.scope === "world" ? "worlds" : "server files";
-      if (!(await confirm("Restore backup", `Replace the current ${what} with "${b.name}" from ${when(b.created)}? A safety copy of the current files is made first.`, "Restore"))) return;
+      const text = b.scope === "files"
+        ? `Put the files in "${b.name}" from ${when(b.created)} back over the current ones? A safety copy of what they replace is made first.`
+        : `Replace the current ${b.scope === "world" ? "worlds" : "server files"} with "${b.name}" from ${when(b.created)}? A safety copy of the current files is made first.`;
+      if (!(await confirm("Restore backup", text, "Restore"))) return;
       await attempt(() => invoke("backup_restore", { id, backup: b.id }), "Backup restored");
+      load();
+    },
+    browse: async (t) => {
+      const b = list.find((x) => x.id === t.dataset.bid);
+      const paths = await browseBackup(b, {
+        load: (path) => invoke("backup_browse", { id, backup: b.id, path }),
+        stopped: server(id)?.status === "stopped",
+      });
+      if (!paths) return;
+      const n = await attempt(() => invoke("backup_restore_files", { id, backup: b.id, paths }));
+      if (n) toast(`Restored ${n} file${n === 1 ? "" : "s"}`);
       load();
     },
     remove: async (t) => {

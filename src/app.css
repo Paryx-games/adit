@@ -722,3 +722,18 @@ input[type="checkbox"]:not(.switch input):focus-visible { outline: 2px solid var
 .set-pages { display: grid; gap: 16px; min-width: 0; }
 @media (max-width: 760px) { .set-nav .set-link { white-space: nowrap; } }
 @media (max-width: 720px) { .setting.opt { flex-wrap: wrap; } .setting.opt > .grow { flex-basis: calc(100% - 40px); } }
+
+/* looking inside a backup */
+.bb { display: grid; gap: 10px; width: min(620px, 80vw); }
+.bb-when { margin: 0; }
+.bb-path { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; color: var(--muted); }
+.bb-path button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 8px; font-weight: 600; color: var(--contrast); }
+.bb-path button:hover { background: var(--s4); }
+.bb-path .i { width: 14px; height: 14px; }
+.bb-list { max-height: min(52vh, 420px); overflow: auto; margin: 0; }
+.bb-list li { gap: 10px; }
+.bb-list small { display: block; color: var(--muted); }
+.bb-open { text-align: left; color: inherit; }
+.bb-open:hover b { text-decoration: underline; }
+.bb-note { margin: 0; color: var(--muted); font-size: 13px; }
+.bb-warn { display: inline-flex; align-items: center; gap: 8px; color: var(--orange); }

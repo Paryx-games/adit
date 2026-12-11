@@ -7,6 +7,7 @@
 - Ctrl K finds actions as well as servers: start, stop or restart a server, back it up, open any of its pages, copy its address, or make a new server, all from the keyboard.
 - The console highlights what you search for, counts its warnings and errors, and jumps between them with the arrow buttons or F8 and Shift+F8. Ctrl F goes to the search box.
 - Earlier logs, including the server's packed `.log.gz` files and Adit's own copy of the console, open in the console page from the log picker, with the same search and filters.
+- **Pick files** on a backup lets you look inside it and bring back only some files or folders, such as one player's inventory or one area of the world, instead of the whole server. Player files show whose they are and region files show which blocks they hold. A safety copy of what they replace is made first.
 
 ### Changed
 

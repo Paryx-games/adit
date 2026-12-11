@@ -5,6 +5,7 @@ use crate::core::{Busy, Core, Status};
 use crate::util::{new_id, now_ms, write_atomic, Ctx, R};
 use crate::{props, runtime};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -85,7 +86,7 @@ pub fn pack(
     server_dir: &Path,
     out: &Path,
     scope: &str,
-    mut progress: impl FnMut(u64, Option<u64>),
+    progress: impl FnMut(u64, Option<u64>),
 ) -> R<u64> {
     let roots: Vec<PathBuf> = if scope == "world" {
         let worlds = world_dirs(server_dir);
@@ -101,6 +102,16 @@ pub fn pack(
             .map(|e| e.path())
             .collect()
     };
+    pack_roots(server_dir, roots, out, progress)
+}
+
+/// Zips the given files and folders, each stored by its path inside `server_dir`.
+fn pack_roots(
+    server_dir: &Path,
+    roots: Vec<PathBuf>,
+    out: &Path,
+    mut progress: impl FnMut(u64, Option<u64>),
+) -> R<u64> {
     let mut files = Vec::new();
     let mut total = 0;
     for root in roots {
@@ -495,6 +506,10 @@ pub async fn restore(core: &Arc<Core>, id: &str, bid: &str) -> R<()> {
         return Err("Stop the server before restoring".into());
     }
     let (dir, backup) = find(core, id, bid)?;
+    // a copy of a few files would empty every folder it touches if it replaced them whole
+    if backup.scope == "files" {
+        return restore_files(core, id, bid, vec![String::new()]).await.map(drop);
+    }
     let archive = dir.join(&backup.file);
     // pruning the safety copies must never remove the archive being restored
     let held = dir.join(format!("{}.restoring", backup.id));
@@ -523,6 +538,294 @@ pub async fn restore(core: &Arc<Core>, id: &str, bid: &str) -> R<()> {
             .ctx("Restore failed")??;
         core.log(id, "you", format!("Restored \"{}\"", backup.name));
         Ok(())
+    }
+    .await;
+    let _ = std::fs::remove_file(&held);
+    result
+}
+
+/// One file or folder inside a backup.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub name: String,
+    pub path: String,
+    pub dir: bool,
+    /// Bytes, for a folder those of every file in it.
+    pub size: u64,
+    /// The number of files in a folder.
+    pub files: u64,
+    /// What it is, where Adit can tell: whose player file, or which blocks a region file holds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+}
+
+/// A path inside a backup, as the interface sends it. Empty means the whole backup.
+fn inner_path(path: &str) -> R<String> {
+    let path = path.replace('\\', "/");
+    let path = path.trim_matches('/');
+    if path.split('/').any(|p| p == ".." || p == "." || p.contains(':'))
+        || path.contains("//")
+    {
+        return Err("That is not a path inside the backup".into());
+    }
+    Ok(path.to_string())
+}
+
+/// Player names by UUID, from the server's own cache of who has joined.
+fn known_names(server_dir: &Path) -> HashMap<String, String> {
+    let Ok(bytes) = std::fs::read(server_dir.join("usercache.json")) else {
+        return HashMap::new();
+    };
+    serde_json::from_slice::<Vec<serde_json::Value>>(&bytes)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|e| {
+            Some((
+                e["uuid"].as_str()?.to_ascii_lowercase(),
+                e["name"].as_str()?.to_string(),
+            ))
+        })
+        .collect()
+}
+
+/// Says what a file is, for the few kinds people go looking for.
+fn about(path: &str, names: &HashMap<String, String>) -> Option<String> {
+    let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
+    let parent = folder.rsplit('/').next().unwrap_or("");
+    if matches!(parent, "playerdata" | "stats" | "advancements") {
+        let uuid = file.split('.').next()?.to_ascii_lowercase();
+        let name = names.get(&uuid)?;
+        return Some(match parent {
+            "playerdata" => format!("{name}'s inventory and position"),
+            "stats" => format!("{name}'s statistics"),
+            _ => format!("{name}'s advancements"),
+        });
+    }
+    if matches!(parent, "region" | "entities" | "poi") {
+        let mut parts = file.strip_prefix("r.")?.strip_suffix(".mca")?.split('.');
+        let x: i64 = parts.next()?.parse().ok()?;
+        let z: i64 = parts.next()?.parse().ok()?;
+        return Some(format!(
+            "Blocks x {} to {}, z {} to {}",
+            x * 512,
+            x * 512 + 511,
+            z * 512,
+            z * 512 + 511
+        ));
+    }
+    None
+}
+
+/// What is directly inside `path` in an archive, folders first.
+pub fn entries(archive: &Path, path: &str, names: &HashMap<String, String>) -> R<Vec<Entry>> {
+    let path = inner_path(path)?;
+    let prefix = if path.is_empty() {
+        String::new()
+    } else {
+        format!("{path}/")
+    };
+    let file = std::fs::File::open(archive).ctx("Could not open the backup")?;
+    let mut zip = zip::ZipArchive::new(file).ctx("The backup could not be read")?;
+    let mut found: BTreeMap<String, Entry> = BTreeMap::new();
+    for i in 0..zip.len() {
+        let entry = zip.by_index_raw(i).ctx("The backup could not be read")?;
+        if entry.enclosed_name().is_none() {
+            continue;
+        }
+        let Ok(raw) = entry.name() else {
+            continue;
+        };
+        let name = raw.trim_end_matches('/');
+        let Some(rest) = name.strip_prefix(prefix.as_str()) else {
+            continue;
+        };
+        if rest.is_empty() {
+            continue;
+        }
+        let (first, deeper) = match rest.split_once('/') {
+            Some((first, _)) => (first, true),
+            None => (rest, entry.is_dir()),
+        };
+        let item = found.entry(first.to_string()).or_insert_with(|| {
+            let full = format!("{prefix}{first}");
+            Entry {
+                name: first.to_string(),
+                about: if deeper { None } else { about(&full, names) },
+                path: full,
+                dir: deeper,
+                size: 0,
+                files: 0,
+            }
+        });
+        if !entry.is_dir() {
+            item.size += entry.size();
+            if item.dir {
+                item.files += 1;
+            }
+        }
+    }
+    if found.is_empty() && !path.is_empty() {
+        return Err("That folder is not in the backup".into());
+    }
+    let mut list: Vec<Entry> = found.into_values().collect();
+    list.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    Ok(list)
+}
+
+/// Writes the chosen files and folders from an archive over the ones in `target`. Files that are
+/// there now but not in the backup stay. Returns how many files were written.
+pub fn extract(archive: &Path, target: &Path, picks: &[String]) -> R<usize> {
+    let file = std::fs::File::open(archive).ctx("Could not open the backup")?;
+    let mut zip = zip::ZipArchive::new(file).ctx("The backup could not be read")?;
+    let wanted = |name: &str| {
+        let name = name.trim_end_matches('/');
+        picks.iter().any(|p| {
+            p.is_empty() || name == p || name.strip_prefix(p.as_str()).is_some_and(|r| r.starts_with('/'))
+        })
+    };
+    let chosen: Vec<usize> = (0..zip.len())
+        .filter(|&i| {
+            zip.by_index_raw(i)
+                .is_ok_and(|e| {
+                    !e.is_dir()
+                        && e.enclosed_name().is_some()
+                        && e.name().is_ok_and(|n| wanted(&n))
+                })
+        })
+        .collect();
+    if chosen.is_empty() {
+        return Err("None of that is in the backup".into());
+    }
+    let mut done = 0;
+    for i in chosen {
+        let mut entry = zip.by_index(i).ctx("The backup could not be read")?;
+        let Some(rel) = entry.enclosed_name() else {
+            continue;
+        };
+        let dest = target.join(&rel);
+        let shown = rel.display().to_string();
+        let result = (|| -> R<()> {
+            if dest.is_dir() {
+                return Err(format!("{shown} is a folder now"));
+            }
+            std::fs::create_dir_all(dest.parent().ok_or("Bad path")?)
+                .ctx(&format!("Could not make the folder for {shown}"))?;
+            let part = dest.with_file_name(format!(
+                "{}.adit-tmp",
+                dest.file_name().unwrap_or_default().to_string_lossy()
+            ));
+            let written = std::fs::File::create(&part).and_then(|mut out| {
+                std::io::copy(&mut entry, &mut out)?;
+                out.sync_all()
+            });
+            if let Err(e) = written.and_then(|()| std::fs::rename(&part, &dest)) {
+                let _ = std::fs::remove_file(&part);
+                return Err(format!("Could not restore {shown}: {e}"));
+            }
+            Ok(())
+        })();
+        if let Err(e) = result {
+            return Err(if done > 0 {
+                format!("{e}. {done} file(s) were restored before this. The safety copy has what they replaced.")
+            } else {
+                e
+            });
+        }
+        done += 1;
+    }
+    Ok(done)
+}
+
+/// Where a backup's files go back to: where they came from, if that folder is still there.
+fn restore_target(server: &Server, backup: &Backup) -> PathBuf {
+    backup
+        .folder
+        .clone()
+        .filter(|d| d.is_dir())
+        .unwrap_or_else(|| server.game_dir())
+}
+
+pub fn browse(core: &Core, id: &str, bid: &str, path: &str) -> R<Vec<Entry>> {
+    let server = core.server(id)?;
+    let (dir, backup) = find(core, id, bid)?;
+    let names = known_names(&restore_target(&server, &backup));
+    entries(&dir.join(&backup.file), path, &names)
+}
+
+/// Puts chosen files and folders back from a backup, after a safety copy of the ones they replace.
+pub async fn restore_files(core: &Arc<Core>, id: &str, bid: &str, picks: Vec<String>) -> R<usize> {
+    let server = core.server(id)?;
+    if picks.is_empty() || picks.len() > 1000 {
+        return Err("Choose what to restore".into());
+    }
+    let picks = picks.iter().map(|p| inner_path(p)).collect::<R<Vec<_>>>()?;
+    if core.live(id, |l| l.status != Status::Stopped) {
+        return Err("Stop the server before restoring files".into());
+    }
+    let (dir, backup) = find(core, id, bid)?;
+    let target = restore_target(&server, &backup);
+    let mut busy = Busy::begin(core, id, "Restoring files")?;
+    // the safety copy below may prune old safety copies, which must not take this one
+    let held = dir.join(format!("{}.restoring", backup.id));
+    let _ = std::fs::remove_file(&held);
+    std::fs::hard_link(dir.join(&backup.file), &held)
+        .or_else(|_| std::fs::copy(dir.join(&backup.file), &held).map(|_| ()))
+        .ctx("Could not read the backup")?;
+    let result = async {
+        let current: Vec<PathBuf> = if picks.iter().any(String::is_empty) {
+            let archive = held.clone();
+            let tops = tokio::task::spawn_blocking(move || entries(&archive, "", &HashMap::new()))
+                .await
+                .ctx("Restore failed")??;
+            tops.into_iter().map(|e| target.join(e.path)).collect()
+        } else {
+            picks.iter().map(|p| target.join(p)).collect()
+        };
+        let current: Vec<PathBuf> = current.into_iter().filter(|p| p.exists()).collect();
+        if !current.is_empty() {
+            busy.step("Saving a copy of the current files");
+            let bid = new_id();
+            let file = format!("{}_{bid}.zip", chrono::Local::now().format("%Y-%m-%d_%H-%M-%S"));
+            let (root, out) = (target.clone(), dir.join(&file));
+            let (size, back) = tokio::task::spawn_blocking(move || {
+                let r = pack_roots(&root, current, &out, |d, t| busy.progress("Saving a copy of the current files", d, t));
+                (r, busy)
+            })
+            .await
+            .ctx("Restore failed")?;
+            busy = back;
+            let mut all = list_in(&dir)?;
+            all.insert(
+                0,
+                Backup {
+                    id: bid,
+                    file,
+                    name: "Before restoring files".into(),
+                    created: now_ms(),
+                    size: size?,
+                    scope: "files".into(),
+                    kind: "safety".into(),
+                    folder: (target != server.dir).then(|| target.clone()),
+                },
+            );
+            prune(&dir, &mut all, "safety", 3);
+            save(&dir, &all)?;
+        }
+        if core.live(id, |l| l.status != Status::Stopped) {
+            return Err("Stop the server before restoring files".to_string());
+        }
+        busy.step("Restoring files");
+        let (from, to, which) = (held.clone(), target.clone(), picks.clone());
+        let done = tokio::task::spawn_blocking(move || extract(&from, &to, &which))
+            .await
+            .ctx("Restore failed")??;
+        core.log(
+            id,
+            "you",
+            format!("Restored {done} file(s) from \"{}\"", backup.name),
+        );
+        Ok(done)
     }
     .await;
     let _ = std::fs::remove_file(&held);
@@ -920,5 +1223,68 @@ mod tests {
             [4, 3, 2]
         );
         assert!(!d.path().join("1.zip").exists());
+    }
+
+    #[test]
+    fn a_backup_can_be_browsed_and_parts_of_it_put_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let server = tmp.path().join("server");
+        let uuid = "11111111-2222-3333-4444-555555555555";
+        write(&server, "server.properties", "level-name=world\n");
+        write(&server, "usercache.json", &format!(r#"[{{"name":"Alex","uuid":"{uuid}"}}]"#));
+        write(&server, &format!("world/playerdata/{uuid}.dat"), "old inventory");
+        write(&server, "world/region/r.-1.2.mca", "old region");
+        write(&server, "world/level.dat", "old level");
+        let archive = tmp.path().join("b.zip");
+        pack(&server, &archive, "full", |_, _| {}).unwrap();
+
+        let names = known_names(&server);
+        let top = entries(&archive, "", &names).unwrap();
+        let world = top.iter().find(|e| e.name == "world").unwrap();
+        assert!(world.dir);
+        assert_eq!(world.files, 3);
+        assert!(top.iter().position(|e| e.dir) < top.iter().position(|e| !e.dir));
+        let players = entries(&archive, "world/playerdata", &names).unwrap();
+        assert_eq!(players[0].about.as_deref(), Some("Alex's inventory and position"));
+        let regions = entries(&archive, "world/region/", &names).unwrap();
+        assert_eq!(regions[0].about.as_deref(), Some("Blocks x -512 to -1, z 1024 to 1535"));
+        assert!(entries(&archive, "../outside", &names).is_err());
+        assert!(entries(&archive, "missing", &names).is_err());
+
+        // things go wrong, then one file and one folder come back while the rest is left alone
+        write(&server, &format!("world/playerdata/{uuid}.dat"), "lost everything");
+        write(&server, "world/region/r.-1.2.mca", "griefed");
+        write(&server, "world/region/r.5.5.mca", "new land");
+        write(&server, "world/level.dat", "new level");
+        let done = extract(
+            &archive,
+            &server,
+            &[format!("world/playerdata/{uuid}.dat"), "world/region".into()],
+        )
+        .unwrap();
+        assert_eq!(done, 2);
+        let read = |rel: &str| std::fs::read_to_string(server.join(rel)).unwrap();
+        assert_eq!(read(&format!("world/playerdata/{uuid}.dat")), "old inventory");
+        assert_eq!(read("world/region/r.-1.2.mca"), "old region");
+        assert_eq!(read("world/region/r.5.5.mca"), "new land");
+        assert_eq!(read("world/level.dat"), "new level");
+        assert!(extract(&archive, &server, &["nothing/here".into()]).is_err());
+
+        // a copy of only some files is put back over the folder, never replacing it whole
+        let part = tmp.path().join("part.zip");
+        pack_roots(&server, vec![server.join("world/level.dat")], &part, |_, _| {}).unwrap();
+        write(&server, "world/level.dat", "newer still");
+        assert_eq!(extract(&part, &server, &[String::new()]).unwrap(), 1);
+        assert_eq!(read("world/level.dat"), "new level");
+        assert_eq!(read("world/region/r.5.5.mca"), "new land");
+    }
+
+    #[test]
+    fn paths_inside_a_backup_cannot_climb_out() {
+        assert_eq!(inner_path("\\world\\region\\").unwrap(), "world/region");
+        assert_eq!(inner_path("").unwrap(), "");
+        for bad in ["../x", "world/../../x", "C:/x", "a//b", "./x"] {
+            assert!(inner_path(bad).is_err(), "{bad}");
+        }
     }
 }

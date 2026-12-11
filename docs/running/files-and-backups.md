@@ -16,6 +16,14 @@ To restore, stop the server and press **Restore**. Adit makes a safety copy of t
 
 **New in v0.5.0.** If a restore cannot finish, for example because another program has a file open, Adit puts the server's files back as they were. Anything it cannot put back stays in the `.adit-old` folder inside the server folder, and Adit will not restore again until you have moved back what you need and deleted that folder.
 
+## Bring back only some files
+
+**New in v0.5.0.** To undo one mistake without rolling back the whole server, press **Pick files** on a backup. Open its folders, tick the files or folders you want back, and press **Restore**. The server has to be stopped.
+
+Adit names the files people usually look for. A player's file in `playerdata` shows whose inventory and position it holds, and a region file in `region` shows which blocks it covers, so you can bring back one player's things or one griefed area.
+
+The ticked files replace the ones in the server. Files that are in the server now but not in the backup are kept. Adit first saves the files it is about to replace as a safety copy called **Before restoring files**, which you can restore to undo it.
+
 ## Automatic backups
 
 On the **Backups** page, turn on **Automatic backups** and choose:
