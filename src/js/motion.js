@@ -24,8 +24,8 @@ function after(animation, ms, done) {
   setTimeout(once, ms + 80);
 }
 
-export function enter(el, { delay = 0, x = 0, y = 8, duration = T.in } = {}) {
-  return play(el, [{ opacity: 0, translate: `${x}px ${y}px` }, { opacity: 1, translate: "0px 0px" }], { duration, delay, easing: OUT, fill: "backwards" });
+export function enter(el, { delay = 0, x = 0, y = 8, duration = T.in, from = 0 } = {}) {
+  return play(el, [{ opacity: from, translate: `${x}px ${y}px` }, { opacity: 1, translate: "0px 0px" }], { duration, delay, easing: OUT, fill: "backwards" });
 }
 
 const stagger = (index, base = 0) => base + Math.min(index, 12) * T.stagger;
@@ -285,10 +285,13 @@ function blocks(el) {
   });
 }
 
-/** Children of a freshly shown block settle in one after another, 30ms apart. */
+/**
+ * Children of a freshly shown block settle in one after another, 30ms apart. They start part-way
+ * visible, so a page is never blank while it waits for frames, such as in a window that is not in front.
+ */
 export function enterBlocks(root, selector = ".card, .row, li, .setting") {
   if (still() || !root) return;
-  [...root.querySelectorAll(selector)].slice(0, 14).forEach((el, i) => enter(el, { delay: stagger(i), y: 6 }));
+  [...root.querySelectorAll(selector)].slice(0, 14).forEach((el, i) => enter(el, { delay: stagger(i), y: 6, from: 0.4 }));
 }
 
 export const enterPage = enterBlocks;

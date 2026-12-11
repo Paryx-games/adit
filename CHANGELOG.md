@@ -6,6 +6,7 @@
 
 - Dialogs grow out of the button that opened them and shrink back into it when they close.
 - Buttons brighten smoothly on hover, and menu items appear one after another a little more gently.
+- A new page shows its content straight away while its sections settle in, instead of starting blank.
 - Toggle groups, chips, step markers and dropdown buttons have rounded corners instead of full pills, and small all-caps labels are now normal text.
 
 ### Fixed
