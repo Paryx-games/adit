@@ -125,9 +125,17 @@ pub fn allowed(url: &str) -> bool {
         .is_some_and(|host| HOSTS.contains(&host))
 }
 
+/// More than any real pack brings in its own files, so a pack built to fill the disk stops here.
+const MAX_OVERRIDES: u64 = 8 << 30;
+
 /// Copies the pack's own files into the server, with the server only ones last so they win.
 fn extract(pack: &Path, dir: &Path) -> R<()> {
+    extract_within(pack, dir, MAX_OVERRIDES)
+}
+
+fn extract_within(pack: &Path, dir: &Path, limit: u64) -> R<()> {
     let mut zip = open(pack)?;
+    let mut left = limit;
     for folder in ["overrides/", "server-overrides/"] {
         for i in 0..zip.len() {
             let mut entry = zip.by_index(i).ctx("Could not read the modpack")?;
@@ -143,7 +151,15 @@ fn extract(pack: &Path, dir: &Path) -> R<()> {
                 std::fs::create_dir_all(parent).ctx("Could not create a folder")?;
             }
             let mut out = std::fs::File::create(&target).ctx("Could not write a file")?;
-            std::io::copy(&mut entry, &mut out).ctx("Could not write a file")?;
+            // sizes in the archive can lie, so what actually comes out is counted
+            let written = std::io::copy(&mut (&mut entry).take(left + 1), &mut out)
+                .ctx("Could not write a file")?;
+            if written > left {
+                drop(out);
+                let _ = std::fs::remove_file(&target);
+                return Err("The modpack unpacks to more than Adit allows".into());
+            }
+            left -= written;
         }
     }
     Ok(())
@@ -328,6 +344,20 @@ mod tests {
             "server"
         );
         assert!(!out.join("options.txt").exists());
+    }
+
+    #[test]
+    fn a_pack_that_unpacks_too_large_is_stopped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("p.mrpack");
+        let big = "x".repeat(4096);
+        pack(&file, &[(INDEX, LIST), ("overrides/big.txt", big.as_str())]);
+        let out = tmp.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        assert!(extract_within(&file, &out, 1024).is_err());
+        assert!(!out.join("big.txt").exists());
+        extract_within(&file, &out, 4096).unwrap();
+        assert_eq!(std::fs::read(out.join("big.txt")).unwrap().len(), 4096);
     }
 
     #[test]

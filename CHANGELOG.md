@@ -11,6 +11,10 @@
 - File names Windows keeps for devices, such as `NUL` or `COM1`, are refused instead of creating nothing.
 - The rotating message of the day is written to the folder a script server really runs in.
 
+### Security
+
+- A modpack that would unpack more than 8 GB of its own files is stopped, so a damaged or hostile pack cannot fill the disk.
+
 ## v0.4.0
 
 ### Added
