@@ -7,20 +7,41 @@ const COMMANDS = ["ban", "ban-ip", "banlist", "clear", "deop", "difficulty", "ef
 const stamp = (t) => new Date(t).toLocaleTimeString("en-GB");
 const SERVER_TIME = /^\[(?:\d{2}:\d{2}:\d{2}[^\]]*)\]:? ?/;
 
-function lineNode(l) {
+/** Puts each place the search text appears in a mark, without ever reading the line as markup. */
+function marked(node, text, needle) {
+  if (!needle) { node.textContent = text; return; }
+  const lower = text.toLowerCase();
+  let from = 0, at;
+  while ((at = lower.indexOf(needle, from)) >= 0) {
+    if (at > from) node.append(text.slice(from, at));
+    const m = document.createElement("mark");
+    m.textContent = text.slice(at, at + needle.length);
+    node.append(m);
+    from = at + needle.length;
+  }
+  if (from < text.length) node.append(text.slice(from));
+}
+
+function lineNode(l, needle) {
   const d = document.createElement("div");
-  const time = document.createElement("span");
-  time.className = "t";
-  time.textContent = `[${stamp(l.t)}] `;
+  if (l.level === "warn" || l.level === "err") d.dataset.problem = l.level;
   const msg = document.createElement("span");
   msg.className = l.level;
-  // the panel shows its own timestamp, so the server's one would be a duplicate
-  msg.textContent = l.text.replace(SERVER_TIME, "");
-  d.append(time, msg);
+  // a line from an earlier log keeps the server's own time, the live console shows its own
+  if (l.t != null) {
+    const time = document.createElement("span");
+    time.className = "t";
+    time.textContent = `[${stamp(l.t)}] `;
+    d.append(time);
+    marked(msg, l.text.replace(SERVER_TIME, ""), needle);
+  } else {
+    marked(msg, l.text, needle);
+  }
+  d.append(msg);
   return d;
 }
 
-export function consoleView(id, { full = false, filter = () => true, limit = 3000 } = {}) {
+export function consoleView(id, { full = false, filter = () => true, limit = 3000, needle = () => "" } = {}) {
   const root = el(html`<div>
     <div class="term ${full ? "full" : ""}" role="log" aria-live="off" aria-label="Server console" tabindex="0"></div>
     <form class="cmd" autocomplete="off">${icon("term")}<input aria-label="Server command" spellcheck="false"><div class="suggest" hidden></div></form>
@@ -30,6 +51,8 @@ export function consoleView(id, { full = false, filter = () => true, limit = 300
   const input = root.querySelector("input");
   const suggest = root.querySelector(".suggest");
   let follow = true, lines = [], picks = [], sel = 0, alive = true;
+  // an earlier log being read instead of the live console
+  let old = null;
   const historyKey = `q-history-${id}`;
   let history = [];
   try { history = JSON.parse(store.get(historyKey)) || []; } catch {}
@@ -39,17 +62,34 @@ export function consoleView(id, { full = false, filter = () => true, limit = 300
   const bottom = () => { if (follow) term.scrollTop = term.scrollHeight; };
 
   function redraw() {
-    const shown = lines.filter(filter).slice(-limit);
-    term.replaceChildren(...shown.map(lineNode));
-    if (!shown.length) term.innerHTML = `<div class="empty">${lines.length ? "No lines match." : "No output yet. Start the server to see its log."}</div>`;
+    const all = old || lines;
+    const shown = all.filter(filter).slice(old ? -20000 : -limit);
+    const n = needle();
+    term.replaceChildren(...shown.map((l) => lineNode(l, n)));
+    if (!shown.length) term.innerHTML = `<div class="empty">${all.length ? "No lines match." : old ? "This log is empty." : "No output yet. Start the server to see its log."}</div>`;
     bottom();
   }
   function add(l) {
-    if (!filter(l)) return;
+    if (old || !filter(l)) return;
     term.querySelector(".empty")?.remove();
-    term.appendChild(lineNode(l));
+    term.appendChild(lineNode(l, needle()));
     while (term.childElementCount > limit) term.firstElementChild.remove();
     bottom();
+  }
+
+  /** Scrolls to the next warning or error below the top of the view, or the one above it. */
+  function jump(dir) {
+    const found = [...term.querySelectorAll("[data-problem]")];
+    if (!found.length) return false;
+    const top = term.scrollTop + 4;
+    const next = dir > 0
+      ? found.find((d) => d.offsetTop > top) || found[0]
+      : found.findLast((d) => d.offsetTop < top - 8) || found.at(-1);
+    follow = false;
+    term.scrollTop = next.offsetTop - 8;
+    term.querySelector(".hit")?.classList.remove("hit");
+    next.classList.add("hit");
+    return true;
   }
 
   function refresh() {
@@ -142,7 +182,21 @@ export function consoleView(id, { full = false, filter = () => true, limit = 300
     refresh,
     redraw,
     clear() { lines = []; redraw(); },
-    text: () => lines.filter(filter).map((l) => l.text).join("\n"),
+    text: () => (old || lines).filter(filter).map((l) => l.text).join("\n"),
+    jump,
+    /** How many warnings and errors pass the filter. */
+    problems() {
+      const shown = (old || lines).filter(filter);
+      return { warn: shown.filter((l) => l.level === "warn").length, err: shown.filter((l) => l.level === "err").length };
+    },
+    /** Reads an earlier log in place of the live console, or goes back to it with null. */
+    show(earlier) {
+      old = earlier;
+      form.hidden = !!earlier;
+      // a log is read from its end, where a crash or a stop is
+      follow = true;
+      redraw();
+    },
     destroy() { alive = false; },
   };
 }

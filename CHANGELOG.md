@@ -5,6 +5,8 @@
 ### Added
 
 - Ctrl K finds actions as well as servers: start, stop or restart a server, back it up, open any of its pages, copy its address, or make a new server, all from the keyboard.
+- The console highlights what you search for, counts its warnings and errors, and jumps between them with the arrow buttons or F8 and Shift+F8. Ctrl F goes to the search box.
+- Earlier logs, including the server's packed `.log.gz` files and Adit's own copy of the console, open in the console page from the log picker, with the same search and filters.
 
 ### Changed
 

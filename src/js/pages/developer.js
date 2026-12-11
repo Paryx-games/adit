@@ -9,6 +9,13 @@ import { stepRail, reviewSummary, ruleMenu } from "../wizard.js";
 import { cardHead, fieldLabel, settingRow, switchRow, sectionNav } from "../settings-ui.js";
 import { gamemodeOptions, difficultyOptions, typeOptions } from "../worldgen.js";
 import { SAMPLE_COMMANDS, pick, commandRows } from "../commands.js";
+import { logOptions, problemCount } from "./console.js";
+
+const LOGS = [
+  { name: "latest.log", from: "server", size: 48213, modified: Date.now() - 600_000 },
+  { name: "2024-05-01-1.log.gz", from: "server", size: 9120, modified: Date.now() - 86_400_000 },
+  { name: "console.log", from: "adit", size: 120334, modified: Date.now() - 60_000 },
+];
 
 // asked once each time Adit is open
 let agreed = false;
@@ -136,6 +143,8 @@ export function developerPage(root) {
       <div style="justify-self:stretch">${reviewSummary({ icon: "grass", title: "test-server", detail: "Paper 1.21.4", rows: [[0, "Preset", "Survival"], [1, "Software", "Paper 1.21.4"], [4, "Server", "4 GB memory, 20 players"]] })}</div>
       <div class="field" style="justify-self:stretch"><span>Dropdowns with icons</span><div class="row"><select class="input" aria-label="Test gamemode" style="width:200px">${gamemodeOptions("survival")}</select><select class="input" aria-label="Test difficulty" style="width:200px">${difficultyOptions("normal")}</select><select class="input" aria-label="Test world type" style="width:260px">${typeOptions("1.21.4", "normal")}</select></div></div>
       <div class="rl" style="justify-self:stretch">${ruleMenu()}</div>
+      <div class="field" style="justify-self:stretch"><span>Console tools</span><div class="row" style="flex-wrap:wrap"><select class="input sm" aria-label="Test log" style="min-width:300px">${logOptions(LOGS, "server:latest.log")}</select><div class="cv-jump"><button class="iconbtn" type="button" aria-label="Previous">${icon("chev-u")}</button><button class="iconbtn" type="button" aria-label="Next">${icon("chev-d")}</button><small class="cv-count muted">${problemCount({ warn: 5, err: 2 })}</small></div><small class="muted">${problemCount({ warn: 1, err: 0 })} · ${problemCount({ warn: 0, err: 0 })}</small></div>
+        <div class="term" style="height:auto;margin:0"><div data-problem="warn" class="hit"><span class="warn">[12:00:01] [Server thread/WARN]: Can't keep up! Is the server <mark>overloaded</mark>?</span></div><div><span>[12:00:02] [Server thread/INFO]: Steve joined the game</span></div></div></div>
       <div class="field"><span>Ctrl K, nothing typed and after typing "back"</span><div class="row" style="align-items:start;flex-wrap:wrap">${["", "back"].map((q) => html`<div class="menu cmd-menu open" style="position:static;width:340px">${commandRows(pick(SAMPLE_COMMANDS(), q, "dev-a"), 0)}</div>`)}</div></div>
       <div class="set-nav" style="position:static">${sectionNav([["general", "General", "home"], ["game", "Game settings", "gamepad-2"], ["java", "Java and memory", "cpu"]], "game")}</div>
       <section class="card" style="justify-self:stretch">${cardHead("gamepad-2", "Options card", html`<small>Made-up settings</small>`)}<div class="body">

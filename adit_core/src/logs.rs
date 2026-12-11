@@ -2,6 +2,9 @@
 
 use crate::config::Settings;
 use crate::core::Line;
+use crate::util::{Ctx, R};
+use serde::Serialize;
+use std::io::Read;
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
@@ -195,6 +198,119 @@ pub fn prune_server_logs(server_dir: &Path, max_bytes: u64) -> (usize, u64) {
     (removed, freed)
 }
 
+/// The most of an older log that is read, after unpacking, and the most lines sent back.
+const READ_LIMIT: u64 = 32 << 20;
+const LINE_LIMIT: usize = 20_000;
+
+/// An earlier log, from the server's own `logs` folder or from Adit's copy of the console.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LogFile {
+    pub name: String,
+    /// "server" or "adit".
+    pub from: &'static str,
+    pub size: u64,
+    pub modified: i64,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct OldLine {
+    pub level: &'static str,
+    pub text: String,
+}
+
+fn is_log(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".log") || lower.ends_with(".log.gz") || lower.ends_with(".txt")
+}
+
+fn files_in(dir: &Path, from: &'static str) -> Vec<LogFile> {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .filter_map(|e| {
+            let meta = e.metadata().ok().filter(|m| m.is_file())?;
+            let name = e.file_name().to_str()?.to_string();
+            is_log(&name).then(|| LogFile {
+                name,
+                from,
+                size: meta.len(),
+                modified: meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_millis() as i64),
+            })
+        })
+        .collect()
+}
+
+/// Every log that can be opened, newest first.
+pub fn list_files(server_dir: &Path, adit_dir: &Path) -> Vec<LogFile> {
+    let mut all = files_in(&server_dir.join("logs"), "server");
+    all.extend(files_in(adit_dir, "adit"));
+    all.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.name.cmp(&b.name)));
+    all
+}
+
+/// Reads one log, unpacking it if it is compressed. Only a plain file name in its own folder is read.
+pub fn read_file(dir: &Path, name: &str, from: &str) -> R<Vec<OldLine>> {
+    if name.contains(['/', '\\']) || name.starts_with('.') || !is_log(name) {
+        return Err("That is not a log file".into());
+    }
+    let file = File::open(dir.join(name)).ctx("Could not open the log")?;
+    let mut bytes = Vec::new();
+    if name.to_ascii_lowercase().ends_with(".gz") {
+        flate2::read::GzDecoder::new(file)
+            .take(READ_LIMIT)
+            .read_to_end(&mut bytes)
+            .ctx("The log could not be unpacked")?;
+    } else {
+        file.take(READ_LIMIT)
+            .read_to_end(&mut bytes)
+            .ctx("Could not read the log")?;
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let skip = lines.len().saturating_sub(LINE_LIMIT);
+    Ok(lines[skip..]
+        .iter()
+        .map(|line| {
+            let line = crate::parse::clean(line);
+            match from {
+                "adit" => adit_line(&line),
+                _ => OldLine {
+                    level: crate::parse::level(&line, false),
+                    text: line,
+                },
+            }
+        })
+        .collect())
+}
+
+/// Adit writes "2024-01-02 03:04:05 [warn] text"; the level is its own, the text the server's.
+fn adit_line(line: &str) -> OldLine {
+    let Some((when, rest)) = line.split_once(" [").filter(|(when, _)| when.len() == 19) else {
+        return OldLine {
+            level: crate::parse::level(line, false),
+            text: line.to_string(),
+        };
+    };
+    let (level, text) = rest.split_once("] ").unwrap_or((rest.trim_end_matches(']'), ""));
+    let level = match level {
+        "err" => "err",
+        "warn" => "warn",
+        "you" => "you",
+        _ => "",
+    };
+    // the time is kept, so a line can be found again by when it happened
+    OldLine {
+        level,
+        text: format!("[{}] {text}", &when[11..]),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -295,5 +411,46 @@ mod tests {
         fs::write(dir.path().join("logs/latest.log"), vec![b'a'; 5000]).unwrap();
         assert_eq!(prune_server_logs(dir.path(), 100), (0, 0));
         assert!(dir.path().join("logs/latest.log").exists());
+    }
+
+    #[test]
+    fn earlier_logs_are_listed_and_read_including_compressed_ones() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("logs");
+        fs::create_dir_all(&logs).unwrap();
+        fs::write(
+            logs.join("latest.log"),
+            "[10:00:00] [Server thread/INFO]: Starting\n[10:00:01] [Server thread/WARN]: Careful\n",
+        )
+        .unwrap();
+        let mut gz = flate2::write::GzEncoder::new(
+            File::create(logs.join("2024-01-01-1.log.gz")).unwrap(),
+            flate2::Compression::default(),
+        );
+        gz.write_all(b"[09:00:00] [Server thread/ERROR]: Broke\n").unwrap();
+        gz.finish().unwrap();
+        fs::write(logs.join("notes.png"), "not a log").unwrap();
+        let adit = dir.path().join("adit");
+        fs::create_dir_all(&adit).unwrap();
+        fs::write(adit.join("console.log"), "2024-01-02 03:04:05 [warn] Low memory\n").unwrap();
+
+        let found = list_files(dir.path(), &adit);
+        let names: Vec<&str> = found.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(found.len(), 3, "{names:?}");
+        assert!(!names.contains(&"notes.png"));
+
+        let latest = read_file(&logs, "latest.log", "server").unwrap();
+        assert_eq!(latest.len(), 2);
+        assert_eq!(latest[1].level, "warn");
+        let old = read_file(&logs, "2024-01-01-1.log.gz", "server").unwrap();
+        assert_eq!(old[0].level, "err");
+        assert!(old[0].text.contains("Broke"));
+        let copy = read_file(&adit, "console.log", "adit").unwrap();
+        assert_eq!(copy[0], OldLine { level: "warn", text: "[03:04:05] Low memory".into() });
+
+        for bad in ["../escape.log", "..\\escape.log", "notes.png", ".hidden.log"] {
+            assert!(read_file(&logs, bad, "server").is_err(), "{bad}");
+        }
     }
 }

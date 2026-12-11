@@ -552,6 +552,24 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
             let (path, sources): (String, Vec<String>) = (a.get("path")?, a.get("sources")?);
             out(blocking(move || files::import(&root, &path, &sources)).await)
         }
+        "logs_list" => {
+            let id = id()?;
+            let (game, own) = (core.server(&id)?.game_dir(), core.logs.dir_for(&id));
+            out(blocking(move || Ok(crate::logs::list_files(&game, &own))).await)
+        }
+        "logs_read" => {
+            let id = id()?;
+            let (from, name): (String, String) = (a.get("from")?, a.get("name")?);
+            let dir = match from.as_str() {
+                "server" => core.server(&id)?.game_dir().join("logs"),
+                "adit" => {
+                    core.server(&id)?;
+                    core.logs.dir_for(&id)
+                }
+                _ => return Err("Unknown log".into()),
+            };
+            out(blocking(move || crate::logs::read_file(&dir, &name, &from)).await)
+        }
         "backups_list" => {
             let id = id()?;
             core.server(&id)?;

@@ -14,7 +14,11 @@ TPS needs Minecraft 1.20.3 or newer, or Paper or Purpur. Where it cannot be read
 
 ## Console
 
-The **Console** page has the full log. Show everything, warnings or errors, filter lines, copy the text or open the log files. Type commands at the bottom, with command history and Tab completion.
+The **Console** page has the full log. Show everything, warnings or errors, search the lines, copy the text or open the log files. Type commands at the bottom, with command history and Tab completion.
+
+**New in v0.5.0.** What you search for is highlighted. Beside the search box, Adit counts the warnings and errors shown and the arrow buttons jump to the previous or next one. **F8** and **Shift+F8** do the same, and **Ctrl F** goes to the search box.
+
+**New in v0.5.0.** To read an earlier log, pick it from the list under the search box. It holds the server's own log files, including the packed `.log.gz` ones, and Adit's own copy of the console. Search, filters and jumping work on it too. Press **Back to live** to return to the running console.
 
 ## Search and actions
 

@@ -140,7 +140,19 @@ button.copyable:hover, button.copyable:focus-visible { font-weight: 700; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 
 .term .empty, .nothing { color: var(--muted); text-align: center; padding: 28px 16px; }
-.term.full { height: calc(100vh - 262px); min-height: 280px; }
+.term.full { height: calc(100vh - 306px); min-height: 280px; }
+.term mark { background: color-mix(in oklch, var(--orange) 38%, transparent); color: var(--contrast); border-radius: 3px; }
+.term [data-problem] { scroll-margin-top: 8px; }
+.term .hit { background: color-mix(in oklch, var(--s4) 70%, transparent); border-radius: 6px; animation: cv-hit 900ms ease-out; }
+@keyframes cv-hit { from { background: color-mix(in oklch, var(--brand) 24%, transparent); } }
+.cv-tools, .cv-logs { flex-wrap: wrap; }
+.cv-find { display: flex; align-items: center; gap: 8px; min-width: 180px; color: var(--muted); }
+.cv-find input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--contrast); font: inherit; }
+.cv-find:focus-within { border-color: var(--brand); }
+.cv-jump { display: flex; align-items: center; gap: 2px; }
+.cv-jump .iconbtn:disabled { opacity: 0.4; pointer-events: none; }
+.cv-count { margin-left: 6px; white-space: nowrap; }
+.cv-logs .ui-select, .cv-pick { min-width: 260px; max-width: 520px; }
 .cmd { position: relative; }
 .suggest { position: absolute; bottom: calc(100% + 6px); left: 0; min-width: 220px; max-height: 220px; overflow: auto; background: var(--s3); border: 1px solid var(--s5); border-radius: 12px; box-shadow: var(--shadow); padding: 4px; z-index: 10; }
 .suggest button { display: block; width: 100%; text-align: left; padding: 5px 10px; border-radius: 8px; font: 12.5px var(--mono); color: var(--contrast); }
