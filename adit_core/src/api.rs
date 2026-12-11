@@ -428,6 +428,14 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
             done()
         }
         "player_data" => out(players::data(core, &id()?)),
+        "gamerules_get" => out(crate::gamerules::read(core, &id()?).await),
+        "gamerule_set" => out(crate::gamerules::set(
+            core,
+            &id()?,
+            &a.get::<String>("key")?,
+            &a.get::<String>("value")?,
+        )
+        .await),
         "player_history" => {
             let id = id()?;
             core.server(&id)?;

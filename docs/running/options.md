@@ -18,6 +18,12 @@ PvP and command blocks are offered only for Minecraft versions before 1.21.9.
 
 Scripts and custom servers have fewer options.
 
+## Game rules
+
+**New in v0.5.0.** Under **Game settings**, the **Game rules** card turns rules such as keep inventory, mob griefing, the day and night cycle, the weather, fall damage, phantoms and raids on or off, and sets how fast crops grow and how many players must sleep to skip the night. Each one says what it does.
+
+Game rules belong to the world, so the server has to be running to show or change them. A change applies at once, without **Save changes** or a restart. Rules your Minecraft version does not have are not shown. Game rules are not available for Script and Custom servers.
+
 ## Removing a server
 
 A server Adit created has its files moved to the Recycle Bin. For an imported server, the original folder is never touched. For a script or custom server, no files are deleted.

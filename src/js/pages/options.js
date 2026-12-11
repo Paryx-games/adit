@@ -1,7 +1,8 @@
 import { motdEditor } from "../motd.js";
+import { gameRulesCard } from "../gamerules.js";
 import { gamemodeOptions, difficultyOptions, readsRuleProperties } from "../worldgen.js";
 import { mark, cardHead, fieldLabel, settingRow, switchRow, sectionNav } from "../settings-ui.js";
-import { html, icon, el, render, actions, server, state, invoke, attempt, confirm, ask, modal, dialog, toast, gb, iconPicker, pickPicture, refreshIcon, powerActions, duplicateServer, removeServer, software } from "../core.js";
+import { html, icon, el, render, actions, server, state, invoke, attempt, optimistic, confirm, ask, modal, dialog, toast, gb, iconPicker, pickPicture, refreshIcon, powerActions, duplicateServer, removeServer, software } from "../core.js";
 
 // settings shown with friendly controls, as [property, label, type, help, icon]; the rest are in the full list below
 const GAME = [
@@ -108,6 +109,7 @@ export function optionsPage(root, id) {
         <section class="card">${cardHead("gamepad-2", "Game settings", html`<small>server.properties</small>`)}<div class="body rl">
           ${groups.map(([name, fields]) => html`<div class="rl-group"><h3>${name}</h3>${fields.map(field)}</div>`)}
         </div></section>
+        <div class="ob-rules" style="display:contents"></div>
         <section class="card">${cardHead("file-cog", "All properties", html`<button class="btn sm" data-act="toggleAll">${icon("chev-d")}Show</button>`)}<div class="body ob-all" hidden></div></section>`)}
 
       ${s.unmanaged ? "" : sec("motd", html`
@@ -172,6 +174,53 @@ export function optionsPage(root, id) {
     loadVersions();
     schedules();
     motdCard();
+    drawRules();
+  }
+
+  // game rules live in the world, so they are read from the running server rather than saved here
+  let rules = null, rulesNote = "", rulesAsked = 0;
+  function drawRules() {
+    const box = q(".ob-rules");
+    if (box) render(box, gameRulesCard(rules, rulesNote));
+  }
+  async function loadRules() {
+    const s = server(id), mine = ++rulesAsked;
+    if (s.unmanaged) return;
+    if (s.status !== "running") {
+      rules = null;
+      rulesNote = "Start the server to change its game rules.";
+      return drawRules();
+    }
+    rules = null;
+    rulesNote = "";
+    drawRules();
+    try {
+      const list = await invoke("gamerules_get", { id });
+      if (mine !== rulesAsked || !alive) return;
+      rules = Object.fromEntries(list.map((r) => [r.key, r.value]));
+    } catch (e) {
+      if (mine !== rulesAsked || !alive) return;
+      rulesNote = String(e);
+    }
+    drawRules();
+  }
+  async function setRule(t) {
+    const key = t.dataset.rule, before = rules?.[key];
+    const value = t.type === "checkbox" ? String(t.checked) : String(Math.max(0, Math.round(+t.value || 0)));
+    if (before == null || value === before) return;
+    let got;
+    t.disabled = true;
+    await optimistic({
+      apply: () => { rules[key] = value; },
+      request: async () => { got = await invoke("gamerule_set", { id, key, value }); },
+      verify: () => got === value,
+      undo: () => {
+        if (rules) rules[key] = got ?? before;
+        t.type === "checkbox" ? (t.checked = rules?.[key] === "true") : (t.value = rules?.[key] ?? before);
+      },
+      failure: "The server did not take that value",
+    });
+    t.disabled = false;
   }
 
   /* ---------- message of the day ---------- */
@@ -356,6 +405,10 @@ export function optionsPage(root, id) {
 
   function record(e) {
     const t = e.target;
+    if (t.dataset.rule) {
+      if (e.type === "change") setRule(t);
+      return;
+    }
     const value = t.type === "checkbox" ? String(t.checked) : t.value;
     if (t.dataset.prop || t.dataset.raw) {
       const key = t.dataset.prop || t.dataset.raw;
@@ -515,7 +568,7 @@ export function optionsPage(root, id) {
     bar();
   }
   refresh();
-  load();
+  load().then(loadRules);
   return {
     state() {
       const s = server(id);
@@ -523,6 +576,7 @@ export function optionsPage(root, id) {
       schedules();
       // redrawing would throw away edits in progress
       if (!dirty() && (s.status !== status || !!s.task !== task) && javas) body();
+      if (s.status !== status) loadRules();
       status = s.status;
       task = !!s.task;
     },

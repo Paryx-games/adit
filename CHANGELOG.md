@@ -9,6 +9,7 @@
 - Earlier logs, including the server's packed `.log.gz` files and Adit's own copy of the console, open in the console page from the log picker, with the same search and filters.
 - **Pick files** on a backup lets you look inside it and bring back only some files or folders, such as one player's inventory or one area of the world, instead of the whole server. Player files show whose they are and region files show which blocks they hold. A safety copy of what they replace is made first.
 - A **History** tab on the Players page shows each player's first and last visit, total play time and number of visits, plus the busiest hours of the week. It works for Script and Custom servers too, which now have a Players page showing who is online.
+- **Game rules** in Options, under Game settings: keep inventory, mob griefing, day and night, weather, fall damage, phantoms, raids and more as switches with a short explanation each, applied at once on the running server. It works with the rule names Minecraft 1.21.11 introduced as well as the older ones.
 
 ### Changed
 
