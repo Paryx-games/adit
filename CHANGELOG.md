@@ -15,6 +15,8 @@
 - Servers paused by Minecraft's own `pause-when-empty-seconds` (1.21.2 and later) show as **Paused** instead of Online.
 
 ### Changed
+- The console is tidier: one bar of controls of the same height, a terminal that fills the window with the command box along its bottom, a button to jump back to the newest line, and long lines that wrap under their text instead of under the time.
+- Buttons, text boxes, dropdowns and search boxes follow one look, as in Modrinth: the same surface, a fine edge and a soft shadow. Every search box has the same icon and a button to clear it.
 
 - Dialogs grow out of the button that opened them and shrink back into it when they close.
 - Buttons brighten smoothly on hover, and menu items appear one after another a little more gently.
@@ -22,6 +24,8 @@
 - Toggle groups, chips, step markers and dropdown buttons have rounded corners instead of full pills, and small all-caps labels are now normal text.
 
 ### Fixed
+- A long player list no longer asks Mojang for every skin at once and gets turned away. Heads load a few at a time, and wait a minute if Mojang asks to slow down.
+- The search box at the top no longer cuts off its own hint.
 
 - Pressing a button shrinks it once, not twice.
 - Screen readers name the links in the collapsed side rail and server sidebar.

@@ -1,4 +1,5 @@
 // Minecraft item names and pictures, and the picker for handing them out.
+import { searchField } from "./ui.js";
 
 import { html, render, invoke, modal } from "./core.js";
 
@@ -46,7 +47,7 @@ export function pickItem(server, { title, label = "Give", count = 1, max = 6400 
   let chosen = "", list = [];
   return modal({
     title,
-    body: html`<input class="input pk-search" placeholder="Search items, or type an id" aria-label="Search items" spellcheck="false">
+    body: html`${searchField({ cls: "pk-search", placeholder: "Search items, or type an id", label: "Search items" })}
       <div class="pk-grid"><p class="nothing">Loading items. The first time downloads the game files, about 30 MB.</p></div>
       <p class="muted pk-chosen">Nothing selected</p>
       <label class="field"><span>Amount</span><input class="input pk-count" type="number" min="1" max="${max}" value="${count}"></label>`,

@@ -15,6 +15,7 @@ export const DISCORD_EVENTS = [
 
 /** Who an event goes to, in words. */
 export function routeLabel(view, key) {
+  if (!view.webhooks.some((w) => w.enabled)) return "No webhooks";
   const on = view.webhooks.filter((w) => w.enabled && w.events.includes(key)).length;
   if (!view.events[key] || !on) return "Not sent";
   return on === view.webhooks.filter((w) => w.enabled).length ? "All webhooks" : `${on} webhook${on === 1 ? "" : "s"}`;

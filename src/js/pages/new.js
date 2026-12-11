@@ -1,4 +1,5 @@
 import { html, icon, el, render, actions, state, invoke, attempt, dialog, toast, gb, iconPicker, pickPicture, logo, glyph, paint, EULA_URL, actionsForLinks } from "../core.js";
+import { searchField } from "../ui.js";
 import { enter, enterBlocks, dismiss } from "../motion.js";
 import { stepRail, reviewSummary, RULES, ruleMenu, setRules, syncRules, chosenRules } from "../wizard.js";
 import { typeOptions, generation, gamemodeOptions, difficultyOptions, readsRuleProperties } from "../worldgen.js";
@@ -101,7 +102,7 @@ export function newPage(root, route = {}) {
     </div>
     <div class="nw-modpack" style="display:none">
       <section class="card"><h2>Modpack <small>From Modrinth, or a .mrpack file.</small></h2>
-        <div class="body"><div class="row"><input class="input grow pk-q" type="search" placeholder="Search modpacks" aria-label="Search modpacks" spellcheck="false" style="width:auto"><button class="btn" data-act="pickPack">${icon("file")}Choose file</button></div></div>
+        <div class="body"><div class="row">${searchField({ cls: "pk-q", placeholder: "Search modpacks", grow: true })}<button class="btn" data-act="pickPack">${icon("file")}Choose file</button></div></div>
         <ul class="rows pk-list"></ul></section>
       <form class="pk-form" style="display:contents" autocomplete="off"></form>
     </div>

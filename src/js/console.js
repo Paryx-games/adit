@@ -42,14 +42,16 @@ function lineNode(l, needle) {
 }
 
 export function consoleView(id, { full = false, filter = () => true, limit = 3000, needle = () => "" } = {}) {
-  const root = el(html`<div>
-    <div class="term ${full ? "full" : ""}" role="log" aria-live="off" aria-label="Server console" tabindex="0"></div>
+  const root = el(html`<div class="termbox ${full ? "full" : ""}">
+    <div class="term-wrap"><div class="term ${full ? "full" : ""}" role="log" aria-live="off" aria-label="Server console" tabindex="0"></div>
+      <button type="button" class="btn sm icon term-latest" aria-label="Jump to the newest line" data-tip="Jump to the newest line" hidden>${icon("chev-d")}</button></div>
     <form class="cmd" autocomplete="off">${icon("term")}<input aria-label="Server command" spellcheck="false"><div class="suggest" hidden></div></form>
   </div>`);
   const term = root.querySelector(".term");
   const form = root.querySelector("form");
   const input = root.querySelector("input");
   const suggest = root.querySelector(".suggest");
+  const latest = root.querySelector(".term-latest");
   let follow = true, lines = [], picks = [], sel = 0, alive = true;
   // an earlier log being read instead of the live console
   let old = null;
@@ -58,8 +60,15 @@ export function consoleView(id, { full = false, filter = () => true, limit = 300
   try { history = JSON.parse(store.get(historyKey)) || []; } catch {}
   let at = history.length;
 
-  term.addEventListener("scroll", () => { follow = term.scrollHeight - term.scrollTop - term.clientHeight < 30; });
+  term.addEventListener("scroll", () => {
+    follow = term.scrollHeight - term.scrollTop - term.clientHeight < 30;
+    if (latest.hidden !== follow) latest.hidden = follow;
+  });
   const bottom = () => { if (follow) term.scrollTop = term.scrollHeight; };
+  // a terminal that is resized, such as when the page fits it to the window, stays on the newest line
+  const sized = new ResizeObserver(() => bottom());
+  sized.observe(term);
+  latest.onclick = () => { follow = true; latest.hidden = true; term.scrollTop = term.scrollHeight; };
 
   function redraw() {
     const all = old || lines;
@@ -197,6 +206,6 @@ export function consoleView(id, { full = false, filter = () => true, limit = 300
       follow = true;
       redraw();
     },
-    destroy() { alive = false; },
+    destroy() { alive = false; sized.disconnect(); },
   };
 }

@@ -1,4 +1,5 @@
 import { html, icon, el, render, actions, server, invoke, attempt, confirm, ask, popup, dialog, bytes, when, toast, copy, contentName, wanted } from "../core.js";
+import { searchField } from "../ui.js";
 import { enterBlocks, pulse } from "../motion.js";
 import { loadMonaco, languageOf } from "../monaco.js";
 
@@ -27,7 +28,7 @@ export function filesPage(root, id) {
     <div class="fv-browse" style="display:contents">
       <div class="fv-hint" style="display:contents"></div>
       <div class="row"><div class="path grow"></div>
-        <input class="input sm fv-filter" type="search" placeholder="Filter" aria-label="Filter files" style="width:160px">
+        ${searchField({ cls: "fv-filter", placeholder: "Filter", label: "Filter files", sm: true, style: "width:180px" })}
         <button class="btn sm stop" data-act="deleteSelected" hidden>${icon("trash")}Delete selected</button>
         <button class="btn sm" data-act="newFile">${icon("file")}New file</button>
         <button class="btn sm" data-act="newFolder">${icon("folder")}New folder</button>

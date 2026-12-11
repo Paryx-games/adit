@@ -66,9 +66,15 @@
 }
 :root {
   --r: 16px;
+  /* text fields share the button surface, and hovering lifts dark buttons and dims light ones, as Modrinth does */
+  --field: var(--s4);
+  --hover: 1.2;
   --sans: "Geist", "Segoe UI", system-ui, sans-serif;
   --display: "Sora", var(--sans);
   --mono: "JetBrains Mono", Consolas, monospace;
+}
+[data-theme="light"] {
+  --hover: 0.94;
 }
 * {
   box-sizing: border-box;
@@ -296,20 +302,7 @@ body.side-collapsed .shead {
   gap: 10px;
 }
 .search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: var(--s3);
-  border: 1px solid var(--s4);
-  border-radius: 12px;
-  padding: 0 12px;
-  height: 32px;
-  width: 240px;
-  color: var(--muted);
-}
-.search .i {
-  width: 16px;
-  height: 16px;
+  width: 300px;
 }
 .menu {
   z-index: 40;
@@ -495,11 +488,7 @@ main {
   align-items: center;
   gap: 8px;
 }
-.btn:hover:not(:disabled) {
-  filter: brightness(1.15);
-}
 .btn:disabled {
-  opacity: 0.4;
   cursor: not-allowed;
 }
 .btn.go {

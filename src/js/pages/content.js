@@ -1,4 +1,5 @@
 import { html, icon, el, render, actions, server, invoke, attempt, confirm, modal, dialog, openUrl, bytes, toast, contentName, missingBanner } from "../core.js";
+import { searchField } from "../ui.js";
 import { exportMods } from "../clientpack.js";
 import { enterBlocks, pulse } from "../motion.js";
 import { importFolder } from "../folder.js";
@@ -43,7 +44,7 @@ export function contentPage(root, id) {
         <button data-act="source" data-k="modrinth" aria-pressed="true">Modrinth</button>
         <button data-act="source" data-k="curseforge" aria-pressed="false">CurseForge</button></div></div>
       <section class="card ct-nokey" style="display:none"><div class="body setting"><div><b>CurseForge needs your own API key</b><small>Create one in the CurseForge developer console, then paste it in Adit's settings.</small></div><a class="btn sm go" href="#/settings">Open settings</a></div></section>
-      <div class="row ct-search"><input class="input grow ct-q" type="search" placeholder="Search Modrinth" aria-label="Search Modrinth" spellcheck="false">
+      <div class="row ct-search">${searchField({ cls: "ct-q", placeholder: "Search Modrinth", grow: true })}
         <select class="input ct-sort" style="width:170px" aria-label="Sort by"><option value="relevance">Relevance</option><option value="downloads">Downloads</option><option value="follows">Followers</option><option value="newest">Newest</option><option value="updated">Recently updated</option></select></div>
       <section class="card ct-results"><ul class="rows ct-hits"></ul></section>
       <div class="row" style="justify-content:center"><button class="btn sm" data-act="more" hidden>Load more</button></div>

@@ -1,4 +1,5 @@
 import { motdEditor } from "../motd.js";
+import { searchField } from "../ui.js";
 import { gameRulesCard } from "../gamerules.js";
 import { sleepCard } from "../sleep.js";
 import { gamemodeOptions, difficultyOptions, readsRuleProperties } from "../worldgen.js";
@@ -380,7 +381,7 @@ export function optionsPage(root, id) {
 
   function allProps() {
     const keys = Object.keys(props).sort();
-    render(q(".ob-all"), html`<input class="input sm ob-find" type="search" placeholder="Filter properties" aria-label="Filter properties">
+    render(q(".ob-all"), html`${searchField({ cls: "ob-find", placeholder: "Filter properties", sm: true })}
       <table class="tbl" style="margin-top:8px"><tbody>${keys.map((k) => html`<tr data-row="${k}"><td class="selectable" style="width:45%">${k}</td><td><input class="input sm mono" data-raw="${k}" value="${changedProps[k] ?? props[k]}" type="${k.includes("password") || k.includes("secret") ? "password" : "text"}" aria-label="${k}"></td></tr>`)}</tbody></table>
       ${!keys.length ? html`<p class="muted">The file is filled in on the first start.</p>` : ""}
       <form class="row ob-newprop" style="margin-top:10px"><input class="input sm" name="k" placeholder="new-property" style="width:220px" aria-label="New property name"><input class="input sm grow" name="v" placeholder="value" aria-label="New property value" style="width:auto"><button class="btn sm">Add</button></form>`);

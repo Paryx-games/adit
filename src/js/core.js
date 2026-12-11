@@ -607,17 +607,36 @@ function drawFace(c, img) {
   x.drawImage(img, 40, 8, 8, 8, 0, 0, 8, 8);
 }
 
+// a long player list would otherwise ask Mojang for every skin at once, and be turned away
+const skinQueue = [];
+let skinsLoading = 0, skinsPausedUntil = 0;
+
 function loadSkin(name) {
   skins.set(name, null);
-  invoke("player_skin", { name }).then((url) => {
-    if (!url) return;
-    const img = new Image();
-    img.onload = () => {
-      skins.set(name, img);
-      document.querySelectorAll("canvas[data-head]").forEach((c) => c.dataset.head === name && drawFace(c, img));
-    };
-    img.src = url;
-  }).catch(() => setTimeout(() => skins.delete(name), 60000));
+  skinQueue.push(name);
+  pumpSkins();
+}
+
+function pumpSkins() {
+  while (skinsLoading < 4 && skinQueue.length && Date.now() >= skinsPausedUntil) {
+    const name = skinQueue.shift();
+    skinsLoading++;
+    invoke("player_skin", { name }).then((url) => {
+      if (!url) return;
+      const img = new Image();
+      img.onload = () => {
+        skins.set(name, img);
+        document.querySelectorAll("canvas[data-head]").forEach((c) => c.dataset.head === name && drawFace(c, img));
+      };
+      img.src = url;
+    }).catch((e) => {
+      if (/429|too many/i.test(String(e)) && Date.now() >= skinsPausedUntil) {
+        skinsPausedUntil = Date.now() + 60000;
+        setTimeout(pumpSkins, 60000);
+      }
+      setTimeout(() => skins.delete(name), 60000);
+    }).finally(() => { skinsLoading--; pumpSkins(); });
+  }
 }
 
 function paintHead(c) {

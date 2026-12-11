@@ -413,6 +413,24 @@ export function enhance(root = document) {
   }
 }
 
+/**
+ * A search box: the icon, the field and a button that clears it once something is typed. `cls` goes
+ * on the field itself, so a page finds it as before; `attrs` is an `html` fragment for the field.
+ */
+export function searchField({ cls = "", placeholder = "Search", label = placeholder, sm = false, grow = false, style = "", attrs = "", value = "" } = {}) {
+  return html`<label class="sbox ${sm ? "sm" : ""} ${grow ? "grow" : ""}" ${style ? html`style="${style}"` : ""}>${icon("search")}<input class="${cls}" type="search" placeholder="${placeholder}" aria-label="${label}" spellcheck="false" autocomplete="off" value="${value}" ${attrs}><button type="button" class="sbox-x" tabindex="-1" aria-label="Clear search" data-tip="Clear">${icon("x")}</button></label>`;
+}
+
+function clearSearch(e) {
+  const button = e.target.closest?.(".sbox-x");
+  if (!button) return;
+  const field = button.parentElement.querySelector("input");
+  if (!field) return;
+  field.value = "";
+  say(field, "input");
+  field.focus();
+}
+
 /** Keeps the whole app enhanced, whatever creates the controls and whenever. */
 export function watchControls() {
   let queued = false;
@@ -423,5 +441,6 @@ export function watchControls() {
     queueMicrotask(() => { queued = false; enhance(); });
   }).observe(document.body, { childList: true, subtree: true });
   document.addEventListener("input", (e) => { if (e.target.matches?.("input[type='range']")) fill(e.target); });
+  document.addEventListener("click", clearSearch);
   enhance();
 }
