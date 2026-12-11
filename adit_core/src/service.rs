@@ -28,6 +28,8 @@ const LOCK_FILE: &str = "service.lock";
 const IDLE_GRACE: Duration = Duration::from_secs(20);
 /// How long a service started without an interface waits for one before deciding nobody is coming.
 const FIRST_CLIENT: Duration = Duration::from_secs(90);
+/// Messages waiting to go to one window. Events missed while it is full come back as a full picture.
+const OUTBOX: usize = 1024;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Info {
@@ -223,7 +225,8 @@ async fn serve(core: Arc<Core>, token: Arc<String>, stream: TcpStream) {
     }
     core.clients.fetch_add(1, Ordering::Relaxed);
 
-    let (out, mut queue) = mpsc::unbounded_channel::<FromService>();
+    // bounded, so a window that stops reading slows the service's sends instead of growing memory
+    let (out, mut queue) = mpsc::channel::<FromService>(OUTBOX);
     let writer_task = tokio::spawn(async move {
         while let Some(message) = queue.recv().await {
             if write_frame(&mut writer, &message, MAX_RESPONSE)
@@ -240,7 +243,7 @@ async fn serve(core: Arc<Core>, token: Arc<String>, stream: TcpStream) {
         tokio::spawn(async move {
             let mut feed = core.events.subscribe();
             // a new interface starts from the current picture
-            let _ = out.send(state_event(&core));
+            let _ = out.send(state_event(&core)).await;
             loop {
                 match feed.recv().await {
                     Ok(e) => {
@@ -249,6 +252,7 @@ async fn serve(core: Arc<Core>, token: Arc<String>, stream: TcpStream) {
                                 name: e.name,
                                 payload: e.payload,
                             })
+                            .await
                             .is_err()
                         {
                             break;
@@ -256,7 +260,7 @@ async fn serve(core: Arc<Core>, token: Arc<String>, stream: TcpStream) {
                     }
                     // too slow to keep up, so send the whole picture instead of the missed parts
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                        if out.send(state_event(&core)).is_err() {
+                        if out.send(state_event(&core)).await.is_err() {
                             break;
                         }
                     }
@@ -282,7 +286,7 @@ async fn serve(core: Arc<Core>, token: Arc<String>, stream: TcpStream) {
                         err: Some(e),
                     },
                 };
-                let _ = out.send(reply);
+                let _ = out.send(reply).await;
             });
         }
     }
