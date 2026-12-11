@@ -112,6 +112,9 @@ pub fn update(dir: &Path, changes: &BTreeMap<String, String>) -> R<()> {
             return Err(format!("Invalid property name \"{k}\""));
         }
     }
+    // read, merged and written as one step, so two changes made at once both survive
+    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one_at_a_time = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let path = dir.join("server.properties");
     write_atomic(&path, merge(&read_text(&path), changes).as_bytes())
 }
@@ -197,5 +200,24 @@ mod tests {
         assert!(!eula_accepted(d.path()));
         write_eula(d.path()).unwrap();
         assert!(eula_accepted(d.path()));
+    }
+
+    #[test]
+    fn changes_made_at_once_all_survive() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = std::sync::Arc::new(d.path().to_path_buf());
+        let writers: Vec<_> = (0..16)
+            .map(|n| {
+                let dir = dir.clone();
+                std::thread::spawn(move || {
+                    update(&dir, &BTreeMap::from([(format!("key-{n}"), n.to_string())])).unwrap();
+                })
+            })
+            .collect();
+        for w in writers {
+            w.join().unwrap();
+        }
+        let all = read(&dir);
+        assert!((0..16).all(|n| all.get(&format!("key-{n}")) == Some(&n.to_string())));
     }
 }
