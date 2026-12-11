@@ -208,6 +208,10 @@ pub async fn start(core: &Arc<Core>, id: &str) -> R<()> {
         return Err("This server has not finished installing".into());
     }
     let mut busy = Busy::begin(core, id, "Preparing to start")?;
+    // checked before the pull below, which would otherwise copy files over a running server
+    if core.live(id, |l| l.status != Status::Stopped) {
+        return Err("The server is already running".into());
+    }
     let fault = core.fault.lock().unwrap_or_else(|e| e.into_inner()).take();
     // a start that cannot proceed is still a fine moment to pick up edits made in the original folder
     if fault.is_none() {

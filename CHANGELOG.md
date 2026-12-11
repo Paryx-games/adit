@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Pressing **Start** on a server that is already running no longer copies files from its original folder over the running server when updating from the original folder before each start is on.
+
 ## v0.4.0
 
 ### Added

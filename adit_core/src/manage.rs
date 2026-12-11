@@ -1369,6 +1369,24 @@ mod tests {
         }
         assert!(core.live(&id, |l| l.console.iter().any(|x| x.text.contains("hello"))));
 
+        // starting it again is refused before anything is pulled over the running server's files
+        let original = tempfile::tempdir().unwrap();
+        std::fs::write(original.path().join("pulled.txt"), "x").unwrap();
+        core.edit_server(&id, |s| {
+            s.origin = Some(crate::config::Origin {
+                path: original.path().to_path_buf(),
+                sync: crate::config::SyncPlan {
+                    push_on_stop: false,
+                    pull_on_start: true,
+                },
+                ..Default::default()
+            });
+        })
+        .unwrap();
+        assert!(runtime::start(&core, &id).await.is_err());
+        assert!(!folder.path().join("pulled.txt").exists());
+        core.edit_server(&id, |s| s.origin = None).unwrap();
+
         // with no stop command, stopping ends the whole process tree
         runtime::stop(&core, &id).unwrap();
         runtime::wait_stopped(&core, &id, std::time::Duration::from_secs(10))
