@@ -428,6 +428,11 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
             done()
         }
         "player_data" => out(players::data(core, &id()?)),
+        "player_history" => {
+            let id = id()?;
+            core.server(&id)?;
+            out(Ok(core.history.view(&id)))
+        }
         "player_action" => out(players::action(
             core,
             &id()?,
@@ -590,13 +595,12 @@ async fn dispatch(core: &Arc<Core>, method: &str, args: Value) -> R<Value> {
             let (bid, path): (String, String) = (a.get("backup")?, a.get("path")?);
             out(blocking(move || backups::browse(&core, &id, &bid, &path)).await)
         }
-        "backup_restore_files" => out(backups::restore_files(
-            core,
-            &id()?,
-            &a.get::<String>("backup")?,
-            a.get("paths")?,
-        )
-        .await),
+        "backup_restore_files" => {
+            out(
+                backups::restore_files(core, &id()?, &a.get::<String>("backup")?, a.get("paths")?)
+                    .await,
+            )
+        }
         "backup_delete" => {
             let id = id()?;
             core.server(&id)?;

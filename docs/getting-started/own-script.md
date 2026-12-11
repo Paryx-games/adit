@@ -32,7 +32,7 @@ In the app, a server added this way is labelled **Script**, and an imported one 
 
 * Start, stop and restart, the console, files and [backups](../running/files-and-backups.md)
 * [Scripts](../running/scripts.md), crash recovery and starting with the service
-* The player list, read from the console
+* The player list and [player history](../running/players-and-worlds.md#player-history), read from the console
 * [Public access](../joining/port-forwarding.md), including your own playit program
 
 There are no TPS readings and no mod, plugin, world or game settings pages. Adit changes the files only when you do, in **Files** or by restoring a backup. Removing the server only takes it off the list; its files and backups are kept.

@@ -3,7 +3,7 @@
 import { html, icon, SERVER_TABS, STATUS } from "./core.js";
 
 /** Tabs a server without Adit managing it still has. */
-const UNMANAGED_TABS = ["overview", "console", "files", "scripts", "backups", "access", "options"];
+const UNMANAGED_TABS = ["overview", "console", "players", "files", "scripts", "backups", "access", "options"];
 
 /** Every server, and every action that makes sense right now. `here` is the server on screen. */
 export function commands(servers, here, run) {

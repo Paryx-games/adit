@@ -31,7 +31,7 @@ const TABS = SERVER_TABS.map((t) => [...t, PAGES[t[0]]]);
 
 /** A command server has only the tabs that work without knowing what it runs. */
 const tabsFor = (s) => (s?.unmanaged
-  ? TABS.filter((t) => ["overview", "console", "files", "scripts", "backups", "access", "options"].includes(t[0]))
+  ? TABS.filter((t) => ["overview", "console", "players", "files", "scripts", "backups", "access", "options"].includes(t[0]))
   : TABS.map((t) => (t[0] === "content" ? [t[0], contentName(s), t[2], t[3]] : t)));
 
 /* ---------- routing ---------- */

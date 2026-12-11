@@ -11,6 +11,7 @@ import { gamemodeOptions, difficultyOptions, typeOptions } from "../worldgen.js"
 import { SAMPLE_COMMANDS, pick, commandRows } from "../commands.js";
 import { logOptions, problemCount } from "./console.js";
 import { browseBackup, SAMPLE_BACKUP } from "../backup-browser.js";
+import { historyView, sampleHistory } from "../history.js";
 
 const LOGS = [
   { name: "latest.log", from: "server", size: 48213, modified: Date.now() - 600_000 },
@@ -156,6 +157,7 @@ export function developerPage(root) {
         ${settingRow("copy", "Test action", "A row with a button.", html`<button type="button" class="btn sm">${icon("copy")}Duplicate</button>`)}
       </div></section>
     </div></section>
+    <section class="card"><h2>Player history <small>Made-up players.</small></h2><div class="body" style="display:grid;gap:14px">${historyView(sampleHistory())}${historyView({ since: 0, minutes: Array(168).fill(0), players: [] })}</div></section>
     <section class="card"><h2>Banners <small>Their buttons do nothing here.</small></h2><div class="body" style="display:grid;gap:10px">${BANNERS.map((s) => banners(s))}${softwareUpdateBanner("Paper", true)}${softwareUpdateBanner("Paper", false)}${MISSING.map((m) => missingBanner(m, false))}</div></section>
   </div>`);
 

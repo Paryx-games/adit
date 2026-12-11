@@ -27,6 +27,7 @@ mod discover;
 mod download;
 mod faults;
 mod files;
+mod history;
 mod icons;
 mod inspect;
 mod java;

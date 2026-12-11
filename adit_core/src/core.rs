@@ -158,6 +158,7 @@ pub struct Core {
     /// A developer test waiting for the next server start.
     pub fault: Mutex<Option<&'static str>>,
     pub runs: crate::scripts::Runs,
+    pub history: crate::history::Book,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -169,10 +170,12 @@ impl Core {
     pub fn new(root: PathBuf, store: Store) -> Self {
         let desired = crate::recovery::load_desired(&root);
         let logs = crate::logs::Logs::new(root.join("logs"));
+        let history = crate::history::Book::load(root.join("history"));
         logs.configure(&store.settings);
         Self {
             fault: Mutex::new(None),
             runs: Default::default(),
+            history,
             logs,
             root,
             events: Events::new(),
@@ -380,7 +383,15 @@ impl Core {
     }
 
     pub fn players_changed(&self, id: &str) {
-        let players: Vec<Player> = self.live(id, |l| l.players.values().cloned().collect());
+        let (players, faked): (Vec<Player>, bool) =
+            self.live(id, |l| (l.players.values().cloned().collect(), l.faked));
+        if !faked {
+            let online: Vec<(String, String)> = players
+                .iter()
+                .map(|p| (p.name.clone(), p.uuid.clone()))
+                .collect();
+            self.history.sync(id, &online);
+        }
         self.events.emit(
             "players",
             serde_json::json!({ "id": id, "players": players }),

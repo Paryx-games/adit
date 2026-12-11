@@ -1,12 +1,16 @@
-import { html, icon, el, render, actions, server, invoke, attempt, confirm, ask, popup, duration } from "../core.js";
+import { html, icon, el, render, actions, server, invoke, attempt, confirm, ask, popup, duration, when } from "../core.js";
+import { historyView, played } from "../history.js";
 
 export function playersPage(root, id) {
-  let tab = "online", data = null, error = "", alive = true;
+  let tab = "online", data = null, error = "", alive = true, history = null;
+  // a server Adit only runs has no list files to read, only what the console says
+  const bare = !!server(id).unmanaged;
   const page = el(html`<div style="display:contents">
     <div class="head"><div class="grow"><h1 class="title">Players</h1><p class="pv-sub"></p></div></div>
     <div class="seg pv-tabs"></div>
     <div class="pv-tools" style="display:contents"></div>
-    <section class="card"><ul class="pl pv-list"></ul></section>
+    <section class="card pv-main"><ul class="pl pv-list"></ul></section>
+    <div class="pv-history" style="display:none"></div>
   </div>`);
   root.appendChild(page);
   const q = (s) => page.querySelector(s);
@@ -18,7 +22,8 @@ export function playersPage(root, id) {
 
   const who = (name, sub, key) => html`<canvas data-head="${key}"></canvas><div class="who"><div class="n">${name}${isOp(name) ? html`<span class="tag">OP</span>` : ""}</div><div class="d">${sub}</div></div>`;
   // addresses have no player page to open
-  const row = (name, sub, buttons, key = name) => html`<li data-mk="${tab}:${key}">${/^\.?[A-Za-z0-9_]{1,16}$/.test(name) ? html`<a class="plink" href="#/server/${id}/players/${name}" aria-label="Open ${name}">${who(name, sub, key)}</a>` : html`<span class="plink">${who(name, sub, key)}</span>`}<div class="acts">${buttons}</div></li>`;
+  const linkable = (name) => !bare && /^\.?[A-Za-z0-9_]{1,16}$/.test(name);
+  const row = (name, sub, buttons, key = name) => html`<li data-mk="${tab}:${key}">${linkable(name) ? html`<a class="plink" href="#/server/${id}/players/${name}" aria-label="Open ${name}">${who(name, sub, key)}</a>` : html`<span class="plink">${who(name, sub, key)}</span>`}<div class="acts">${buttons}</div></li>`;
   const button = (act, label, name, cls = "") => html`<button class="btn sm ${cls}" data-act="${act}" data-name="${name}">${label}</button>`;
   const more = (name) => html`<button class="btn sm icon" data-act="more" data-name="${name}" aria-label="More actions for ${name}">${icon("more")}</button>`;
 
@@ -27,8 +32,9 @@ export function playersPage(root, id) {
     if (tab === "online") {
       if (!s.players.length) return html`<li class="empty">${s.status === "running" ? "Nobody is online." : "The server is offline."}</li>`;
       return html`${s.players.map((p) => row(p.name, [p.dimension, p.from, `online ${duration(p.joinedAt)}`].filter(Boolean).join(" · "),
-        html`${button("message", "Message", p.name)}${button("kick", "Kick", p.name)}${more(p.name)}`))}`;
+        bare ? "" : html`${button("message", "Message", p.name)}${button("kick", "Kick", p.name)}${more(p.name)}`))}`;
     }
+    if (tab === "history") return "";
     if (!data) return html`<li class="empty">${error || "Loading..."}</li>`;
     if (tab === "whitelist")
       return data.whitelist.length ? html`${data.whitelist.map((p) => row(p.name, p.uuid, button("whitelist-remove", "Remove", p.name)))}` : html`<li class="empty">The whitelist is empty.</li>`;
@@ -41,8 +47,14 @@ export function playersPage(root, id) {
       ];
       return all.length ? html`${all}` : html`<li class="empty">Nobody is banned.</li>`;
     }
+    const seen = (n) => history?.players.find((h) => same(h.name, n));
+    const about = (p) => {
+      const h = seen(p.name);
+      const status = isBanned(p.name) ? "Banned" : isListed(p.name) ? "Whitelisted" : "";
+      return [status, h ? `last seen ${when(h.lastSeen)}, ${played(h.playedMs)} played` : status ? "" : p.uuid].filter(Boolean).join(" · ");
+    };
     return data.known.length
-      ? html`${data.known.map((p) => row(p.name, isBanned(p.name) ? "Banned" : isListed(p.name) ? "Whitelisted" : p.uuid, more(p.name)))}`
+      ? html`${data.known.map((p) => row(p.name, about(p), more(p.name)))}`
       : html`<li class="empty">Players appear here after they have joined once.</li>`;
   }
 
@@ -73,25 +85,31 @@ export function playersPage(root, id) {
     };
   }
 
-  let listMarkup = "";
+  let listMarkup = "", historyMarkup = "";
   function draw() {
     const s = server(id);
     const counts = { online: s.players.length, whitelist: data?.whitelist.length, ops: data?.ops.length, banned: data ? data.banned.length + data.bannedIps.length : undefined, known: data?.known.length };
-    render(q(".pv-tabs"), html`${[["online", "Online"], ["whitelist", "Whitelist"], ["ops", "Operators"], ["banned", "Banned"], ["known", "Seen before"]].map(([k, l]) => html`<button data-act="tab" data-k="${k}" aria-pressed="${k === tab}">${l}${counts[k] != null ? ` (${counts[k]})` : ""}</button>`)}`);
-    q(".pv-sub").textContent = s.status === "running" ? "Changes apply immediately." : s.status === "stopped" ? "Server offline. Changes apply on the next start." : "The server is busy starting or stopping.";
+    const tabs = [["online", "Online"], ["whitelist", "Whitelist"], ["ops", "Operators"], ["banned", "Banned"], ["known", "Seen before"], ["history", "History"]].filter(([k]) => !bare || k === "online" || k === "history");
+    render(q(".pv-tabs"), html`${tabs.map(([k, l]) => html`<button data-act="tab" data-k="${k}" aria-pressed="${k === tab}">${l}${counts[k] != null ? ` (${counts[k]})` : ""}</button>`)}`);
+    q(".pv-sub").textContent = tab === "history" ? "Recorded by Adit from players joining and leaving." : bare ? "Read from the server's console." : s.status === "running" ? "Changes apply immediately." : s.status === "stopped" ? "Server offline. Changes apply on the next start." : "The server is busy starting or stopping.";
     tools();
+    q(".pv-main").hidden = tab === "history";
+    // it holds two cards, which have to sit in the page like its others
+    q(".pv-history").style.display = tab === "history" ? "contents" : "none";
+    if (tab === "history") {
+      const next = String(history ? historyView(history, (n) => (linkable(n) ? `#/server/${id}/players/${n}` : "")) : html`<section class="card"><p class="muted body">Loading...</p></section>`);
+      if (next !== historyMarkup) render(q(".pv-history"), (historyMarkup = next));
+      return;
+    }
     const next = String(rows());
     if (next !== listMarkup) render(q(".pv-list"), (listMarkup = next));
   }
 
   async function load() {
-    try {
-      data = await invoke("player_data", { id });
-      error = "";
-    } catch (e) {
-      data = null;
-      error = String(e);
-    }
+    const [got, seen] = await Promise.allSettled([bare ? Promise.resolve(null) : invoke("player_data", { id }), invoke("player_history", { id })]);
+    if (got.status === "fulfilled") { data = got.value; error = ""; }
+    else { data = null; error = String(got.reason); }
+    if (seen.status === "fulfilled") history = seen.value;
     if (alive) draw();
   }
 

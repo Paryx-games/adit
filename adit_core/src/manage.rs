@@ -1085,6 +1085,9 @@ pub fn delete(core: &Arc<Core>, id: &str, delete_files: bool) -> R<()> {
     })?;
     core.forget(id);
     crate::scripts::forget(core, id);
+    if let Err(e) = core.history.forget(id) {
+        dev!("server", "{id}: {e}");
+    }
     core.want_running(id, false);
     core.logs.close(id);
     // Adit's own copy of the console goes with the server
