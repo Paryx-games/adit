@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { workspaceVersion, check, setVersion } = require('../../scripts/version.cjs');
-const { failures } = require('../../scripts/contrast.cjs');
+const { failures, channels } = require('../../scripts/contrast.cjs');
 
 test('version must be a plain release or alpha, beta or rc with Windows-sized numbers', () => {
   const manifest = v => `[workspace]\nmembers = []\n\n[workspace.package]\nversion = "${v}"\nedition = "2021"\n`;
@@ -77,4 +77,15 @@ test('the shipped version is consistent and every theme keeps readable text', ()
   assert.deepEqual(failures(fs.readFileSync('src/styles.css', 'utf8')), []);
   const low = ':root,\n[data-theme="dark"] {\n  --s1: #ffffff;\n  --s2: #ffffff;\n  --s3: #ffffff;\n  --s4: #ffffff;\n  --text: #eeeeee;\n  --brand: #ffffff;\n  --on-brand: #ffffff;\n}\n';
   assert.ok(failures(low).length);
+});
+
+test('contrast reads OKLCH colours and refuses ones it cannot read', () => {
+  assert.deepEqual(channels('oklch(100% 0 0)'), [1, 1, 1]);
+  assert.deepEqual(channels('oklch(0% 0 0)'), [0, 0, 0]);
+  assert.deepEqual(channels('oklch(77.6% 0.207 150.3)').map(v => Math.round(v * 255)), [0x1b, 0xd9, 0x6a]);
+  const theme = (text) => `:root,\n[data-theme="dark"] {\n  --s1: oklch(20% 0 0);\n  --s2: oklch(20% 0 0);\n  --s3: oklch(20% 0 0);\n  --s4: oklch(20% 0 0);\n  --text: ${text};\n  --muted: oklch(90% 0 0);\n  --contrast: oklch(100% 0 0);\n  --brand: oklch(80% 0.2 150);\n  --on-brand: oklch(15% 0 0);\n}\n`;
+  assert.deepEqual(failures(theme('oklch(90% 0 0)')), []);
+  assert.ok(failures(theme('oklch(30% 0 0)')).some(f => f.includes('text on s1')));
+  // a colour written another way must not pass by being skipped
+  assert.ok(failures(theme('hsl(0 0% 90%)')).some(f => f.includes('--text is missing')));
 });

@@ -7,62 +7,62 @@
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --s1: #16181c;
-  --s2: #1d1f23;
-  --s3: #26292f;
-  --s4: #30333a;
-  --s5: #3d414a;
-  --brand: #1bd96a;
-  --brand-text: #1bd96a;
-  --on-brand: #04180c;
-  --contrast: #ffffff;
-  --text: #b0bac5;
-  --muted: #96a2b0;
-  --red: #ff6685;
-  --orange: #ffa347;
-  --blue: #4f9cff;
-  --purple: #b48cff;
-  --shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  --s1: oklch(20.9% 0.009 264.4);
+  --s2: oklch(23.9% 0.008 264.4);
+  --s3: oklch(28% 0.012 264.4);
+  --s4: oklch(32.1% 0.013 267.1);
+  --s5: oklch(37.5% 0.016 266.5);
+  --brand: oklch(77.6% 0.2068 150.3);
+  --brand-text: oklch(77.6% 0.2068 150.3);
+  --on-brand: oklch(18.8% 0.037 155.7);
+  --contrast: oklch(100% 0 0);
+  --text: oklch(78.5% 0.019 250.6);
+  --muted: oklch(70.7% 0.025 252.2);
+  --red: oklch(71.1% 0.187 10.8);
+  --orange: oklch(79.2% 0.151 62.2);
+  --blue: oklch(69% 0.165 255.8);
+  --purple: oklch(72.5% 0.165 298.2);
+  --shadow: 0 8px 28px oklch(0% 0 0 / 0.45);
 }
 [data-theme="oled"] {
-  --s1: #000000;
-  --s2: #09090a;
-  --s3: #101013;
-  --s4: #1b1b20;
-  --s5: #25262b;
-  --shadow: 0 8px 28px rgba(0, 0, 0, 0.8);
+  --s1: oklch(0% 0 0);
+  --s2: oklch(14% 0.002 286.1);
+  --s3: oklch(17.4% 0.006 285.7);
+  --s4: oklch(22.4% 0.01 285.6);
+  --s5: oklch(27% 0.009 276.8);
+  --shadow: 0 8px 28px oklch(0% 0 0 / 0.8);
 }
 [data-theme="light"] {
   color-scheme: light;
-  --s1: #eef1f5;
-  --s2: #f8f9fb;
-  --s3: #ffffff;
-  --s4: #e2e7ed;
-  --s5: #cdd4dd;
-  --brand: #30b27b;
-  --brand-text: #0f6e45;
-  --on-brand: #03150d;
-  --contrast: #1a1c20;
-  --text: #4a5563;
-  --muted: #566170;
-  --red: #c01f43;
-  --orange: #8f4b00;
-  --blue: #1c5fc0;
-  --purple: #6a3bc9;
-  --shadow: 0 8px 28px rgba(30, 40, 60, 0.16);
+  --s1: oklch(95.7% 0.006 255.5);
+  --s2: oklch(98.2% 0.003 264.5);
+  --s3: oklch(100% 0 0);
+  --s4: oklch(92.6% 0.01 252.8);
+  --s5: oklch(86.7% 0.015 254.6);
+  --brand: oklch(68.1% 0.138 160.3);
+  --brand-text: oklch(47.6% 0.106 158.1);
+  --on-brand: oklch(17.6% 0.031 163.9);
+  --contrast: oklch(22.6% 0.008 264.4);
+  --text: oklch(44.5% 0.027 254.5);
+  --muted: oklch(48.9% 0.028 256.2);
+  --red: oklch(52.6% 0.193 15.9);
+  --orange: oklch(48.6% 0.117 57.6);
+  --blue: oklch(50.2% 0.166 258.6);
+  --purple: oklch(49.3% 0.206 292.3);
+  --shadow: 0 8px 28px oklch(27.7% 0.04 263.6 / 0.16);
 }
 [data-theme="retro"] {
-  --s1: #120f1f;
-  --s2: #191530;
-  --s3: #231e42;
-  --s4: #302a58;
-  --s5: #413a73;
-  --brand: #ffc233;
-  --brand-text: #ffc233;
-  --on-brand: #231600;
-  --contrast: #fff7e6;
-  --text: #c4bcd9;
-  --muted: #9f96bd;
+  --s1: oklch(18.1% 0.032 291.4);
+  --s2: oklch(21.6% 0.052 288.1);
+  --s3: oklch(26.1% 0.066 287.3);
+  --s4: oklch(31.7% 0.08 286.9);
+  --s5: oklch(38.5% 0.094 286.7);
+  --brand: oklch(84.7% 0.161 83.4);
+  --brand-text: oklch(84.7% 0.161 83.4);
+  --on-brand: oklch(21.2% 0.044 80.4);
+  --contrast: oklch(97.8% 0.024 85.8);
+  --text: oklch(81.1% 0.041 298.1);
+  --muted: oklch(69.4% 0.057 295.4);
 }
 :root {
   --r: 16px;
@@ -138,7 +138,7 @@ button {
   color: var(--contrast);
 }
 .item.on {
-  background: color-mix(in srgb, var(--brand) 16%, transparent);
+  background: color-mix(in oklch, var(--brand) 16%, transparent);
   color: var(--brand-text);
 }
 .item canvas {
@@ -452,7 +452,7 @@ main {
   height: 14px;
 }
 .chip.status {
-  background: color-mix(in srgb, var(--brand) 16%, transparent);
+  background: color-mix(in oklch, var(--brand) 16%, transparent);
   color: var(--brand-text);
 }
 .chip.status::before {
@@ -463,12 +463,12 @@ main {
   background: currentColor;
 }
 .chip.status[data-s="stopped"] {
-  background: color-mix(in srgb, var(--red) 16%, transparent);
+  background: color-mix(in oklch, var(--red) 16%, transparent);
   color: var(--red);
 }
 .chip.status[data-s="starting"],
 .chip.status[data-s="stopping"] {
-  background: color-mix(in srgb, var(--orange) 16%, transparent);
+  background: color-mix(in oklch, var(--orange) 16%, transparent);
   color: var(--orange);
 }
 .chip.status[data-s="starting"]::before,
@@ -507,7 +507,7 @@ main {
   color: var(--on-brand);
 }
 .btn.stop {
-  background: color-mix(in srgb, var(--red) 16%, transparent);
+  background: color-mix(in oklch, var(--red) 16%, transparent);
   color: var(--red);
 }
 .btn.icon {
@@ -537,7 +537,7 @@ main {
   border-radius: 10px;
   display: grid;
   place-items: center;
-  background: color-mix(in srgb, var(--c) 16%, transparent);
+  background: color-mix(in oklch, var(--c) 16%, transparent);
   color: var(--c);
 }
 .stat .ic .i {
@@ -568,7 +568,7 @@ h3,
 .track {
   height: 6px;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--c) 18%, transparent);
+  background: color-mix(in oklch, var(--c) 18%, transparent);
   overflow: hidden;
 }
 .track i {
@@ -794,11 +794,11 @@ h3,
   z-index: 100;
   max-width: 320px;
   padding: 6px 10px;
-  background: #16181c;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: oklch(20.9% 0.009 264.4);
+  border: 1px solid oklch(100% 0 0 / 0.08);
   border-radius: 8px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-  color: #f2f4f7;
+  box-shadow: 0 4px 14px oklch(0% 0 0 / 0.35);
+  color: oklch(96.6% 0.005 258.3);
   font-size: 13px;
   font-weight: 500;
   line-height: 1.35;
@@ -813,7 +813,7 @@ h3,
   margin-top: 1px;
   font-size: 12px;
   font-weight: 400;
-  color: #b4bcc6;
+  color: oklch(79.2% 0.017 253.9);
   overflow-wrap: anywhere;
 }
 .card > h2.fw {

@@ -33,7 +33,18 @@ export function loadMonaco() {
   return loading;
 }
 
-const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const paint = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+
+/** A theme colour as #rrggbb: the themes are written in OKLCH, and Monaco reads only hex. */
+const css = (name) => {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  paint.clearRect(0, 0, 1, 1);
+  paint.fillStyle = "#000";
+  paint.fillStyle = value;
+  paint.fillRect(0, 0, 1, 1);
+  const [r, g, b] = paint.getImageData(0, 0, 1, 1).data;
+  return `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+};
 
 /** The editor takes its colours from the current theme. */
 export function defineTheme(monaco) {
