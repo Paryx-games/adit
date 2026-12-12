@@ -1253,6 +1253,12 @@ mod tests {
                     "client_mod",
                     "bad_world",
                     "missing_plugin",
+                    "disk_full",
+                    "bad_jar",
+                    "file_locked",
+                    "bad_plugin",
+                    "new_plugin",
+                    "bad_properties",
                 ];
                 if needs_reason.contains(&fault.id) {
                     assert!(l.problem.is_some(), "{}", fault.id);

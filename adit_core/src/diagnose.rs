@@ -333,6 +333,63 @@ pub fn diagnose(log: &str, cx: &Context) -> Option<Problem> {
             Some(Fix::Backups),
         );
     }
+    environment_problem(log)
+}
+
+static BROKEN_PLUGIN: LazyLock<Regex> =
+    LazyLock::new(|| re(r"Could not load '(?:plugins[/\\])?([^'\n]+\.jar)'"));
+
+/// Failures that come from the computer or from one file, not from how the server is set up.
+fn environment_problem(log: &str) -> Option<Problem> {
+    let has = |needle: &str| log.contains(needle);
+    if has("There is not enough space on the disk") || has("No space left on device") {
+        return problem(
+            "The disk is full",
+            "There is no room left to save the world. Free some space, or move the server to another drive, then start again.",
+            None,
+        );
+    }
+    if has("Unable to access jarfile") || has("Invalid or corrupt jarfile") {
+        return problem(
+            "The server file is missing or damaged",
+            "Its jar could not be opened. Reinstall the server software in Options, or check the Files page.",
+            None,
+        );
+    }
+    if has("AccessDeniedException")
+        || has("Access is denied")
+        || has("being used by another process")
+    {
+        return problem(
+            "Windows would not let it use a file",
+            "Another program, often antivirus or a backup tool, is holding a file in the server folder. Close it or exclude the folder, then try again.",
+            None,
+        );
+    }
+    if has("Unsupported API version") {
+        return problem(
+            "A plugin is too new for this server",
+            "Its plugin.yml asks for a newer Minecraft version than this server runs. Update the server, or use an older release of the plugin.",
+            None,
+        );
+    }
+    if let Some(found) = BROKEN_PLUGIN.captures(log) {
+        return problem(
+            "A plugin could not be loaded",
+            format!(
+                "{} is damaged or not a plugin. Remove it from the Plugins page.",
+                &found[1]
+            ),
+            None,
+        );
+    }
+    if has("Failed to load properties from file") || has("Failed to parse server.properties") {
+        return problem(
+            "server.properties is not valid",
+            "A line in it could not be read. Fix it in Options, or delete the file to start again with the defaults.",
+            None,
+        );
+    }
     None
 }
 
@@ -498,6 +555,40 @@ mod tests {
         // one outside the server folder cannot be opened from Adit
         assert!(batch(dir.path(), "..\\start.bat").is_none());
         assert_eq!(run(log).unwrap().fix, None);
+    }
+
+    #[test]
+    fn problems_with_the_computer_or_a_file() {
+        let title = |log: &str| run(log).map(|p| p.title);
+        assert_eq!(
+            title("java.io.IOException: There is not enough space on the disk"),
+            Some("The disk is full".into())
+        );
+        assert_eq!(
+            title("Error: Unable to access jarfile server.jar"),
+            Some("The server file is missing or damaged".into())
+        );
+        assert_eq!(
+            title("java.nio.file.AccessDeniedException: world\\session.lock"),
+            Some("Windows would not let it use a file".into())
+        );
+        assert_eq!(
+            title("Could not load 'plugins/Broken.jar' in folder 'plugins'"),
+            Some("A plugin could not be loaded".into())
+        );
+        assert!(run("Could not load 'plugins/Broken.jar'")
+            .unwrap()
+            .detail
+            .contains("Broken.jar"));
+        assert_eq!(
+            title("Unsupported API version 1.30"),
+            Some("A plugin is too new for this server".into())
+        );
+        assert_eq!(
+            title("Failed to load properties from file: server.properties"),
+            Some("server.properties is not valid".into())
+        );
+        assert_eq!(fix("No space left on device"), None);
     }
 
     #[test]

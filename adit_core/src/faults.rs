@@ -41,6 +41,12 @@ pub const ALL: &[Fault] = &[
     fault("client_mod", FAILED, "A client-only mod"),
     fault("bad_world", FAILED, "World cannot be loaded"),
     fault("script_timeout", FAILED, "A script uses timeout"),
+    fault("disk_full", FAILED, "The disk is full"),
+    fault("bad_jar", FAILED, "Server jar damaged"),
+    fault("file_locked", FAILED, "A file is locked by another program"),
+    fault("bad_plugin", FAILED, "A plugin cannot be loaded"),
+    fault("new_plugin", FAILED, "A plugin is too new"),
+    fault("bad_properties", FAILED, "server.properties is invalid"),
     fault("unknown", FAILED, "Exits for no known reason"),
     fault("crash", LATER, "Crashes after starting"),
     fault("gave_up", LATER, "Crashes until restarting is given up"),
@@ -106,6 +112,18 @@ pub fn output(id: &str, java_major: u32) -> Vec<String> {
         "script_timeout" => vec![
             "ERROR: Input redirection is not supported, exiting the process immediately.".into(),
         ],
+        "disk_full" => vec![error(
+            "java.io.IOException: There is not enough space on the disk",
+        )],
+        "bad_jar" => vec!["Error: Unable to access jarfile server.jar".into()],
+        "file_locked" => vec![error(
+            "java.nio.file.AccessDeniedException: world\\session.lock",
+        )],
+        "bad_plugin" => vec![error("Could not load 'plugins/Broken.jar' in folder 'plugins'")],
+        "new_plugin" => vec![error("Unsupported API version 1.30")],
+        "bad_properties" => vec![error(
+            "Failed to load properties from file: server.properties",
+        )],
         "missing_plugin" => vec![error("Unknown/missing dependency plugins: [Vault]")],
         "crash" | "gave_up" => vec![error("Encountered an unexpected exception in the server tick loop")],
         _ => vec![error("Something went wrong")],

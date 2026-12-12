@@ -292,7 +292,7 @@ export function accessPage(root, id) {
     if (!st.running) {
       if (!startedAgent) {
         startedAgent = true;
-        invoke("playit_start", { id: chosen }).catch(() => {});
+        invoke("playit_start", { id: chosen }).catch((e) => toast(`Could not start playit: ${e?.message ?? e}`, true));
       }
       return;
     }

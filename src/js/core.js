@@ -24,8 +24,28 @@ export async function invoke(cmd, args) {
     throw e;
   }
 }
-window.addEventListener("error", (e) => devOn() && console.error("[adit] uncaught", e.message, e.filename, e.lineno));
-window.addEventListener("unhandledrejection", (e) => devOn() && console.error("[adit] unhandled rejection", e.reason));
+/** Anything nobody caught is still said on screen, once, so that a failure is never only in the console. */
+const said = new Map();
+export function unexpected(what) {
+  const text = String(what?.message ?? what ?? "").trim();
+  if (!text || /ResizeObserver loop|Script error/.test(text)) return;
+  const now = Date.now();
+  if (now - (said.get(text) ?? 0) < 30000) return;
+  said.set(text, now);
+  toast(`Something went wrong: ${text}`, true);
+}
+window.addEventListener("error", (e) => {
+  if (devOn()) console.error("[adit] uncaught", e.message, e.filename, e.lineno);
+  unexpected(e.error ?? e.message);
+});
+window.addEventListener("unhandledrejection", (e) => {
+  if (devOn()) console.error("[adit] unhandled rejection", e.reason);
+  unexpected(e.reason);
+});
+/** Downloads, updates, Discord and playit all need the internet, so losing it is worth saying. */
+export const offlineNotice = () => toast("No internet connection. Downloads, updates and tunnels will not work until it returns.", true);
+window.addEventListener("offline", offlineNotice);
+window.addEventListener("online", () => toast("Back online"));
 export const listen = (name, fn) => tauri.event.listen(name, (e) => fn(e.payload));
 export const dialog = tauri.dialog;
 export const openUrl = (url) => tauri.opener.openUrl(url).catch((e) => toast(String(e), true));

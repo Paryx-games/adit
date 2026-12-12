@@ -1,6 +1,6 @@
 /* Tools for developing Adit: fake failures for the next server start, and a look at every notice,
    dialog, banner and component. Nothing here changes a server. */
-import { html, icon, el, render, actions, invoke, attempt, confirm, modal, toast, banners, fixLabel, offerUpdate, software, uptime, removeCustomDialog, restartDialog, outdatedStrip, softwareUpdateBanner, missingBanner, coded } from "../core.js";
+import { html, icon, el, render, actions, invoke, attempt, confirm, modal, toast, unexpected, offlineNotice, banners, fixLabel, offerUpdate, software, uptime, removeCustomDialog, restartDialog, outdatedStrip, softwareUpdateBanner, missingBanner, coded } from "../core.js";
 import { bootScreen } from "../boot.js";
 import { roll } from "../motion.js";
 import { exportDialog } from "../clientpack.js";
@@ -32,6 +32,8 @@ const TOASTS = [
   ["act", "With a button", () => toast("Sodium installed", false, { label: "Restart", run: () => toast("Restart pressed") })],
   ["errAct", "Error with a button", () => toast("Test server crashed. It is not running.", true, { label: "Show", run: () => toast("Show pressed") })],
   ["long", "Long", () => toast("Could not move the folder to the Recycle Bin because a file in it is open in another program. Close it and try again, or move the folder by hand. ".repeat(2), true)],
+  ["uncaught", "Something nobody caught", () => unexpected(new Error("Cannot read properties of undefined (reading 'name')"))],
+  ["offline", "Internet lost", () => offlineNotice()],
   ["many", "Six at once", () => { for (let i = 1; i <= 6; i++) setTimeout(() => toast(`Notification ${i} of 6`, i % 3 === 0), i * 90); }],
 ];
 

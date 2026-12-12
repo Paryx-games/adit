@@ -75,7 +75,7 @@ export function consolePage(root, id) {
   function redraw() { term.redraw(); count(); }
 
   async function loadFiles() {
-    const got = await invoke("logs_list", { id }).catch(() => null);
+    const got = await invoke("logs_list", { id }).catch((e) => { toast(`Could not list the old logs: ${e?.message ?? e}`, true); return null; });
     if (!got || !page.isConnected) return;
     files = got;
     render(q(".cv-pick"), logOptions(files, reading));

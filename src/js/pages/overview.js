@@ -126,9 +126,10 @@ export function overview(root, id) {
   });
 
   async function backups() {
-    let list = [];
-    try { list = await invoke("backups_list", { id }); } catch {}
+    let list = [], failed = false;
+    try { list = await invoke("backups_list", { id }); } catch { failed = true; }
     if (!page.isConnected) return;
+    if (failed) return render(q(".ov-backups"), html`<li class="muted">Backups could not be read. Open the Backups page to see why.</li>`);
     render(q(".ov-backups"), list.length
       ? html`${list.slice(0, 3).map((b) => html`<li data-mk="${b.id}"><div class="grow"><b>${b.name}</b><small>${when(b.created)} - ${bytes(b.size)}</small></div><button class="btn sm" data-act="restore" data-bid="${b.id}" data-name="${b.name}">Restore</button></li>`)}`
       : html`<li class="muted">No backups yet.</li>`);

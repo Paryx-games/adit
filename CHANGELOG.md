@@ -27,6 +27,8 @@
 - Running programs has a terminal icon, Worlds a globe and Public access a symbol of its own.
 
 ### Fixed
+- A full disk, a damaged server jar, a file locked by antivirus, a plugin that cannot load, a plugin built for a newer server and an invalid `server.properties` each get a plain banner saying what to do, instead of a bare error.
+- Failures nobody handled, a lost internet connection, a failed playit start, an unreadable log list or backups list, and a failed add-on version check are now said on screen instead of only in the console or not at all.
 - A switch that cannot be changed showed a grey circle from the hidden check box over its knob.
 - Banners and warning tints on OLED were purple. OLED greys are now neutral and tints keep their own colour.
 - A long player list no longer asks Mojang for every skin at once and gets turned away. Heads load a few at a time, and wait a minute if Mojang asks to slow down.

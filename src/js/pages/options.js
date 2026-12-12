@@ -573,7 +573,7 @@ export function optionsPage(root, id) {
       if (v === s.mcVersion && s.installed) {
         if (!(await confirm("Reinstall", `Download the latest ${s.kindLabel} build for ${v}?`, "Download"))) return;
       } else {
-        const lost = await invoke("content_without_build", { id, version: v }).catch(() => []);
+        const lost = await invoke("content_without_build", { id, version: v }).catch(() => { toast("Could not check which of your add-ons support that version.", true); return []; });
         const names = lost.slice(0, 5).join(", ") + (lost.length > 5 ? ` and ${lost.length - 5} more` : "");
         const warning = lost.length ? ` No build for ${v} yet: ${names}. ${lost.length === 1 ? "It" : "They"} may stop working.` : "";
         if (!(await confirm("Change version", `Install ${s.kindLabel} ${v}? A backup is made first. Older versions may not load a newer world.${warning}`, "Install"))) return;
