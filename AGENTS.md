@@ -143,10 +143,15 @@ Adit is meant to be a simple app. The person using it should not have to underst
 
 ## Icons
 
-A screen should feel full, not like a bare form. Add icons wherever they help someone find or tell things
-apart: section lists, card headings, settings rows, field labels, dropdown options, list rows and buttons.
+A screen should feel full, not like a bare form. Add icons where they help someone find or tell things
+apart: section lists, card headings, settings rows, field labels and dropdown options.
 
 - A new screen or component is not done until it has them. Check its neighbours and match.
+- Use each symbol once per screen, counting the rail, the server nav, section lists and card headings. Pick
+  another one rather than repeat it. Only repeat what has to: breadcrumb arrows, icon-only buttons, file and
+  folder types in the file list, and the plus and minus on number boxes.
+- No icons in banners, stat tiles or server cards in a list. A text button whose label says it all needs
+  none. A list row without a picture of its own shows nothing, not a placeholder.
 - Use the symbols in `src/index.html` and the glyphs in `src/js/glyphs.js`. `mark()` in `src/js/settings-ui.js`
   takes either. Do not add names to `glyphs.js` for this: each one is also offered as a server picture.
 - Build settings rows with `settingRow`, `switchRow`, `cardHead` and `fieldLabel` from `src/js/settings-ui.js`.
