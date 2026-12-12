@@ -131,7 +131,8 @@ input[type="checkbox"] { accent-color: var(--brand); width: 16px; height: 16px; 
 .switch input:checked + i { background: var(--brand); }
 .switch input:checked + i::after { transform: translateX(18px); }
 .switch input:focus-visible + i { outline: 2px solid var(--brand); outline-offset: 2px; }
-.switch input:disabled, .switch input:disabled + i { opacity: 0.4; cursor: not-allowed; }
+.switch input:disabled { cursor: not-allowed; }
+.switch input:disabled + i { opacity: 0.4; }
 .setting { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
 .setting + .setting { border-top: 1px solid var(--s4); }
 .setting b { color: var(--contrast); font-weight: 600; display: block; }
