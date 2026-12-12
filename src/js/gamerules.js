@@ -36,7 +36,7 @@ export const RULE_GROUPS = [
  */
 export function gameRulesCard(values, note = "") {
   const known = values ? RULE_GROUPS.map(([name, rules]) => [name, rules.filter(([k]) => k in values)]).filter(([, rules]) => rules.length) : [];
-  return html`<section class="card gr">${cardHead("sliders", "Game rules", html`<small>Applied at once, saved with the world</small>`)}<div class="body rl">
+  return html`<section class="card gr">${cardHead("puzzle", "Game rules", html`<small>Applied at once, saved with the world</small>`)}<div class="body rl">
     ${known.length
       ? known.map(([name, rules]) => html`<div class="rl-group"><h3>${name}</h3>${rules.map(([key, glyph, label, help]) => /^\d+$/.test(values[key])
         ? settingRow(glyph, label, help, html`<input class="input gr-num" type="number" min="0" max="${key === "players_sleeping_percentage" ? 100 : 1000}" data-rule="${key}" aria-label="${label}" value="${values[key]}">`, key)

@@ -6,9 +6,9 @@ import { searchField } from "../ui.js";
 export function logOptions(files, chosen = "") {
   const group = (from, label) => {
     const list = files.filter((f) => f.from === from);
-    return list.length ? html`<optgroup label="${label}">${list.map((f) => html`<option value="${from}:${f.name}" data-icon="file" ${chosen === `${from}:${f.name}` ? "selected" : ""}>${f.name} · ${when(f.modified)} · ${bytes(f.size)}</option>`)}</optgroup>` : "";
+    return list.length ? html`<optgroup label="${label}">${list.map((f) => html`<option value="${from}:${f.name}" ${chosen === `${from}:${f.name}` ? "selected" : ""}>${f.name} · ${when(f.modified)} · ${bytes(f.size)}</option>`)}</optgroup>` : "";
   };
-  return html`<option value="" data-icon="term" ${chosen ? "" : "selected"}>Live console</option>${group("server", "Server logs")}${group("adit", "Adit's copy of the console")}`;
+  return html`<option value="" ${chosen ? "" : "selected"}>Live console</option>${group("server", "Server logs")}${group("adit", "Adit's copy of the console")}`;
 }
 
 /** The count beside the jump buttons, in words. */
@@ -28,7 +28,7 @@ export function consolePage(root, id) {
     <div class="head"><div class="grow"><h1 class="title">Console</h1></div><div class="row cv-power"></div></div>
     <div class="cv-bar">
       <select class="input sm cv-pick" aria-label="Log to read">${logOptions([])}</select>
-      <button class="btn sm cv-live" data-act="live" hidden>${icon("term")}Back to live</button>
+      <button class="btn sm cv-live" data-act="live" hidden>${icon("skip")}Back to live</button>
       <div class="seg sm" role="group" aria-label="Show">${[["all", "All"], ["warn", "Warnings"], ["err", "Errors"]].map(([k, l]) => html`<button data-act="level" data-k="${k}" aria-pressed="${k === "all"}">${l}</button>`)}</div>
       ${searchField({ cls: "cv-q", placeholder: "Search lines", sm: true, grow: true, attrs: html`aria-keyshortcuts="Control+F"` })}
       <div class="cv-jump" role="group" aria-label="Warnings and errors">
@@ -39,7 +39,7 @@ export function consolePage(root, id) {
       <div class="cv-acts">
         <button class="btn sm icon" data-act="copy" aria-label="Copy" data-tip="Copy the lines shown">${icon("copy")}</button>
         <button class="btn sm icon cv-clear" data-act="clear" aria-label="Clear" data-tip="Clear the console">${icon("trash")}</button>
-        <button class="btn sm icon" data-act="logs" aria-label="Open the logs folder" data-tip="Open the logs folder">${icon("folder")}</button>
+        <button class="btn sm icon" data-act="logs" aria-label="Open the logs folder" data-tip="Open the logs folder">${icon("external")}</button>
       </div>
     </div>
     <section class="card cv-term"></section>

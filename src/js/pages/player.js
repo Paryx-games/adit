@@ -69,7 +69,7 @@ export function playerPage(root, id, name) {
   function body() {
     if (!detail) return html`<section class="card"><p class="nothing">${error || "Loading..."}</p></section>`;
     const s = detail.stats;
-    const note = detail.note ? html`<div class="banner" data-mk="note">${icon("alert")}<div class="grow">${detail.note}</div></div>` : "";
+    const note = detail.note ? html`<div class="banner" data-mk="note"><div class="grow">${detail.note}</div></div>` : "";
     if (!s) return note;
     const on = live() ? "" : "disabled";
     const act = (what, label, cls = "") => html`<button class="btn sm ${cls}" data-act="${what}" ${on}>${label}</button>`;

@@ -41,12 +41,12 @@ export const SERVER_TABS = [
   ["console", "Console", "term"],
   ["players", "Players", "users"],
   ["content", "Content", "box"],
-  ["worlds", "Worlds", "globe"],
+  ["worlds", "Worlds", "dim-overworld"],
   ["files", "Files", "folder"],
-  ["scripts", "Scripts", "square-terminal"],
+  ["scripts", "Scripts", "code"],
   ["backups", "Backups", "archive"],
   ["access", "Public access", "globe"],
-  ["options", "Options", "gear"],
+  ["options", "Options", "sliders"],
 ];
 
 export const state = { servers: [], settings: {}, system: {}, update: null };
@@ -83,7 +83,7 @@ export const software = (s, text) => {
   return html`<span class="sw" style="--tint: var(--sw-${s.kind}, var(--contrast))" ${about ? html`data-tip="${about[0]}" data-sub="${about[1]}"` : ""}>${logo(s.kind, s.command)}${text}</span>`;
 };
 // the markup is Lucide's, shipped with the app, so it is safe to leave unescaped
-export const glyph = (name) => html`<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${new Safe(GLYPHS[name][1])}</svg>`;
+export const glyph = (name) => html`<svg class="i" data-g="${name}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${new Safe(GLYPHS[name][1])}</svg>`;
 
 export function el(markup) {
   const t = document.createElement("template");
@@ -529,7 +529,7 @@ export function iconPicker(selected, { sid = "", server = true, fileName = "" } 
   const id = `all-icons-${++pickers}`;
   const more = ICONS.includes(selected) && !BASIC.includes(selected);
   return html`<div class="iconpick">${BASIC.map((i) => iconChoice(i, selected))}${iconChoice(more ? selected : "cherry", selected, more ? "ip-current" : "ip-current ip-none")}
-    <i class="sep" aria-hidden="true"></i>${extra("file", fileName ? `Local file: ${fileName}` : "Local file", "upload")}${server ? extra("server", "Minecraft server icon (server-icon.png)", "box") : ""}
+    <i class="sep" aria-hidden="true"></i>${extra("file", fileName ? `Local file: ${fileName}` : "Local file", "upload")}${server ? extra("server", "Minecraft server icon (server-icon.png)", "image") : ""}
     <button type="button" class="btn ip-all" popovertarget="${id}" style="anchor-name: --${id}">All icons</button>
     <div class="allicons" id="${id}" popover role="dialog" aria-label="All icons" style="position-anchor: --${id}">${ICONS.map((i) => iconChoice(i, selected))}</div></div>`;
 }
@@ -840,12 +840,12 @@ export const restartDialog = () => modal({
 /** The strip along the top while an older service is still running servers. */
 export const outdatedStrip = () => html`${icon("alert")}<span>An older Adit is still running your servers. It updates once they stop.</span><button class="btn sm">Restart now</button><button class="btn sm icon" data-close aria-label="Dismiss" data-tip="Dismiss">${icon("x")}</button>`;
 
-export const softwareUpdateBanner = (label, stopped) => html`<div class="banner" data-mk="banner-software">${icon("download")}<div class="grow"><b>${label} has an update</b>${stopped ? "Your server is backed up first." : "Stop the server to install it."}</div>
+export const softwareUpdateBanner = (label, stopped) => html`<div class="banner" data-mk="banner-software"><div class="grow"><b>${label} has an update</b>${stopped ? "Your server is backed up first." : "Stop the server to install it."}</div>
   ${stopped ? html`<button class="btn sm go" data-act="updateSoftware">Update</button>` : ""}
   <button class="btn sm" data-act="skipSoftware">Skip</button></div>`;
 
 /** A mod others ask for that is not there, or is turned off. `blocked` while it cannot be changed. */
-export const missingBanner = (m, blocked) => html`<div class="banner" data-mk="missing-${m.projectId}">${icon("alert")}<div class="grow"><b>${m.title} is ${m.disabledFile ? "turned off" : "missing"}</b>${m.unsure ? `Adit can't tell if your server needs it for ${m.neededBy.join(", ")}.` : `${m.neededBy.join(", ")} may not load without it.`}</div>
+export const missingBanner = (m, blocked) => html`<div class="banner" data-mk="missing-${m.projectId}"><div class="grow"><b>${m.title} is ${m.disabledFile ? "turned off" : "missing"}</b>${m.unsure ? `Adit can't tell if your server needs it for ${m.neededBy.join(", ")}.` : `${m.neededBy.join(", ")} may not load without it.`}</div>
   <button class="btn sm go" data-act="need" data-project="${m.projectId}" data-title="${m.title}" data-file="${m.disabledFile || ""}" ${blocked ? "disabled" : ""}>${m.disabledFile ? "Turn on" : "Install"}</button>
   ${m.unsure ? html`<button class="btn sm" data-act="notNeeded" data-project="${m.projectId}" data-tip="It may only be needed on players' computers">Dismiss</button>` : ""}</div>`;
 
@@ -874,17 +874,19 @@ export async function removeServer(id, before) {
   if (await attempt(() => invoke("delete_server", { id, deleteFiles: choice.deleteFiles }), "Server removed") && location.hash.startsWith(`#/server/${id}`)) location.hash = "#/";
 }
 
+/** `small` is for lists of servers, where the same symbol on every row would only repeat itself. */
 export function powerButtons(s, small = false) {
   const sm = small ? "sm" : "";
+  const ic = (name) => (small ? "" : icon(name));
   const busy = !!s.task || !s.installed;
   if (s.status === "stopped")
     return s.sleeping
-      ? html`<button class="btn go ${sm}" data-mk="start-${s.id}" data-act="start" data-id="${s.id}" ${busy ? "disabled" : ""} data-tip="Starts it now instead of when someone joins">${icon("play")}Wake</button>`
-      : html`<button class="btn go ${sm}" data-mk="start-${s.id}" data-act="start" data-id="${s.id}" ${busy ? "disabled" : ""} data-tip="Start server">${icon("play")}Start</button>`;
+      ? html`<button class="btn go ${sm}" data-mk="start-${s.id}" data-act="start" data-id="${s.id}" ${busy ? "disabled" : ""} data-tip="Starts it now instead of when someone joins">${ic("play")}Wake</button>`
+      : html`<button class="btn go ${sm}" data-mk="start-${s.id}" data-act="start" data-id="${s.id}" ${busy ? "disabled" : ""} data-tip="Start server">${ic("play")}Start</button>`;
   if (s.status === "running")
-    return html`<button class="btn ${sm}" data-mk="restart-${s.id}" data-act="restart" data-id="${s.id}" data-tip="Stops it, then starts it again">${icon("redo")}Restart</button>
-      <button class="btn stop ${sm}" data-mk="stop-${s.id}" data-act="stop" data-id="${s.id}" data-tip="${s.command ? "Shuts the server down" : "Saves the world and shuts down"}">${icon("stop")}Stop</button>`;
-  return html`${s.status === "starting" ? html`<button class="btn stop ${sm}" data-mk="stop-${s.id}" data-act="stop" data-id="${s.id}">${icon("stop")}Stop</button>` : ""}
+    return html`<button class="btn ${sm}" data-mk="restart-${s.id}" data-act="restart" data-id="${s.id}" data-tip="Stops it, then starts it again">${ic("redo")}Restart</button>
+      <button class="btn stop ${sm}" data-mk="stop-${s.id}" data-act="stop" data-id="${s.id}" data-tip="${s.command ? "Shuts the server down" : "Saves the world and shuts down"}">${ic("stop")}Stop</button>`;
+  return html`${s.status === "starting" ? html`<button class="btn stop ${sm}" data-mk="stop-${s.id}" data-act="stop" data-id="${s.id}">${ic("stop")}Stop</button>` : ""}
     <button class="btn ${sm}" data-mk="kill-${s.id}" data-act="kill" data-id="${s.id}" data-tip="Ends the process without saving">Force kill</button>`;
 }
 export const powerActions = {
@@ -906,27 +908,27 @@ export function banners(s) {
   const out = [];
   if (s.task) {
     const p = s.task.progress;
-    out.push(html`<div class="banner progress" data-mk="banner-task">${icon("download")}<div class="grow"><b>${s.task.label}${p != null ? ` ${Math.round(p * 100)}%` : ""}</b>
+    out.push(html`<div class="banner progress" data-mk="banner-task"><div class="grow"><b>${s.task.label}${p != null ? ` ${Math.round(p * 100)}%` : ""}</b>
       <div class="track ${p == null ? "indet" : ""}" role="progressbar" aria-label="${s.task.label}" aria-valuemin="0" aria-valuemax="100" ${p != null ? html`aria-valuenow="${Math.round(p * 100)}"` : ""}><i style="--p:${p != null ? p : 0.35}"></i></div></div></div>`);
   }
   if (s.problem) {
     const label = fixLabel(s.problem.fix);
-    out.push(html`<div class="banner error" data-mk="banner-problem" role="alert">${icon("alert")}<div class="grow selectable"><b>${s.problem.title}</b>${coded(s.problem.detail)}</div>
+    out.push(html`<div class="banner error" data-mk="banner-problem" role="alert"><div class="grow selectable"><b>${s.problem.title}</b>${coded(s.problem.detail)}</div>
       ${label ? html`<button class="btn sm go" data-act="fix" data-id="${s.id}">${label}</button>` : ""}
       <button class="btn sm" data-act="dismiss" data-id="${s.id}">Dismiss</button></div>`);
   } else if (s.error)
-    out.push(html`<div class="banner error" data-mk="banner-error" role="alert">${icon("alert")}<div class="grow selectable">${s.error}</div>
+    out.push(html`<div class="banner error" data-mk="banner-error" role="alert"><div class="grow selectable">${s.error}</div>
       ${s.installed ? html`<button class="btn sm" data-act="dismiss" data-id="${s.id}">Dismiss</button>` : ""}</div>`);
   if (s.sleeping)
     out.push(sleepBanner(s.id));
   if (!s.installed && !s.task)
-    out.push(html`<div class="banner" data-mk="banner-install">${icon("alert")}<div class="grow"><b>Not installed yet</b>The download did not finish.</div>
+    out.push(html`<div class="banner" data-mk="banner-install"><div class="grow"><b>Not installed yet</b>The download did not finish.</div>
       <button class="btn sm go" data-act="retry" data-id="${s.id}">Try again</button></div>`);
   return out;
 }
 /** Shown while a server sleeps. Shared with the developer page. */
 export function sleepBanner(id) {
-  return html`<div class="banner" data-mk="banner-sleep">${icon("moon")}<div class="grow"><b>Sleeping</b>Nobody was online, so Adit stopped it to save memory. It starts when someone joins, which takes about a minute.</div>
+  return html`<div class="banner" data-mk="banner-sleep"><div class="grow"><b>Sleeping</b>Nobody was online, so Adit stopped it to save memory. It starts when someone joins, which takes about a minute.</div>
     <button class="btn sm" data-act="start" data-id="${id}">${icon("play")}Wake now</button>
     <button class="btn sm" data-act="sleepOff" data-id="${id}" data-tip="Stops listening for players. The server stays stopped.">Stay stopped</button></div>`;
 }

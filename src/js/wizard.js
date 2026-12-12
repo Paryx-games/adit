@@ -20,7 +20,7 @@ export const RULES = [
   ]],
   ["Performance", [
     ["view-distance", "View distance", "Chunks players can see. Lower is easier on this computer.", "mountain", 10, [3, 32], false, true],
-    ["simulation-distance", "Simulation distance", "Chunks around players where things keep happening.", "compass", 10, [3, 32], false, true],
+    ["simulation-distance", "Simulation distance", "Chunks around players where things keep happening.", "map", 10, [3, 32], false, true],
   ]],
 ];
 const ALL_RULES = RULES.flatMap(([, rules]) => rules);
@@ -74,7 +74,7 @@ export const stepRail = (labels, values, current, reached) => html`<ol class="wz
   const done = i !== current && i < reached;
   return html`<li class="${i === current ? "on" : done ? "done" : ""}">
     <button type="button" data-act="wzStep" data-step-to="${i}" ${i === current ? html`aria-current="step"` : ""} ${i > reached ? "disabled" : ""}>
-      <span class="wzr-n">${done ? icon("check") : i + 1}</span><b>${label}</b><small>${i <= reached ? values[i] || "" : ""}</small>
+      <span class="wzr-n">${i + 1}</span><b>${label}</b><small>${i <= reached ? values[i] || "" : ""}</small>
     </button></li>`;
 })}</ol>`;
 

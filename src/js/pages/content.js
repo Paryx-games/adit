@@ -25,7 +25,7 @@ export function contentPage(root, id) {
     <div class="head"><div class="grow"><h1 class="title">${contentName(server(id))}</h1><p class="ct-sub"></p></div>
       ${contentName(server(id)) === "Mods" ? html`<button class="btn sm" data-act="export">${icon("download")}Export client mods</button>` : ""}
       <button class="btn sm" data-act="add">${icon("upload")}Add file</button>
-      <button class="btn sm" data-act="upload">${icon("folder")}Upload folder</button>
+      <button class="btn sm" data-act="upload">Upload folder</button>
       <button class="btn sm" data-act="folder">${icon("external")}Open folder</button></div>
     <div class="row"><div class="seg">
       <button data-act="tab" data-k="installed" aria-pressed="true">Installed</button>
@@ -82,7 +82,7 @@ export function contentPage(root, id) {
     const dis = locked() || s.task ? "disabled" : "";
     render(q(".ct-list"), items.length
       ? html`${items.map((it) => html`<li class="${it.enabled ? "" : "off"}" data-mk="${it.file.replace(/\.disabled$/, "")}">
-          <span class="bi lg">${it.icon ? html`<img src="${it.icon}" alt="">` : icon("box")}</span>
+          ${it.icon ? html`<span class="bi lg"><img src="${it.icon}" alt=""></span>` : ""}
           <div class="grow"><b>${it.title}</b><small>${[it.version, it.file, bytes(it.size)].filter(Boolean).join(" · ")}</small></div>
           ${it.update ? html`<button class="btn sm go" data-act="update" data-file="${it.file}" ${dis} data-tip="Update to ${it.update.number}">${icon("download")}Update</button>` : ""}
           ${it.url ? html`<button class="btn sm" data-act="page" data-url="${it.url}" data-tip="Open the ${SOURCE[it.source]} page">${icon("external")}${SOURCE[it.source]}</button>` : ""}
@@ -107,7 +107,7 @@ export function contentPage(root, id) {
       return;
     }
     render(q(".ct-hits"), html`${hits.map((h) => html`<li data-mk="hit-${source}-${h.project_id}">
-      <span class="bi lg">${h.icon_url ? html`<img src="${h.icon_url}" alt="" loading="lazy">` : icon("box")}</span>
+      ${h.icon_url ? html`<span class="bi lg"><img src="${h.icon_url}" alt="" loading="lazy"></span>` : ""}
       <div class="grow"><b>${h.title}<span class="tag">${compact.format(h.downloads)} downloads</span></b><small>${h.description}</small><small>by ${h.author}${h.blocked ? " · only downloadable from CurseForge" : ""}</small></div>
       <button class="btn sm icon" data-act="page" data-url="${h.url}" aria-label="Open on ${SOURCE[source]}" data-tip="Open on ${SOURCE[source]}">${icon("external")}</button>
       ${have.has(h.project_id)

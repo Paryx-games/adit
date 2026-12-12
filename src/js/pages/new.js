@@ -296,7 +296,7 @@ export function newPage(root, route = {}) {
   function drawPacks(problem = "") {
     render(q(".pk-list"), packs?.length
       ? html`${packs.map((p) => html`<li data-mk="pack-${p.project_id}">
-          <span class="bi lg">${p.icon_url ? html`<img src="${p.icon_url}" alt="" loading="lazy">` : icon("box")}</span>
+          ${p.icon_url ? html`<span class="bi lg"><img src="${p.icon_url}" alt="" loading="lazy"></span>` : ""}
           <div class="grow"><b>${p.title}</b><small>${p.description}</small><small>by ${p.author}</small></div>
           <button type="button" class="btn sm ${pack?.project === p.project_id ? "" : "go"}" data-act="choosePack" data-project="${p.project_id}" data-title="${p.title}">${pack?.project === p.project_id ? html`${icon("check")}Chosen` : "Choose"}</button>
         </li>`)}`

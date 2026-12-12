@@ -2,8 +2,9 @@ import { html, icon, el, render, actions, state, invoke, attempt, confirm, dialo
 import { THEMES, themePref, setTheme } from "../theme.js";
 import { reveal, enterBlocks } from "../motion.js";
 import { discordCard, webhookForm, routeLabel } from "../discord.js";
+import { mark } from "../settings-ui.js";
 
-const SECTIONS = [["appearance", "Appearance", "palette"], ["servers", "Servers", "grid"], ["service", "Background service", "gear"], ["updates", "Updates and about", "download"], ["integrations", "Integrations", "box"], ["developer", "Developer", "term"]];
+const SECTIONS = [["appearance", "Appearance", "sun"], ["servers", "Servers", "grid"], ["service", "Background service", "server"], ["updates", "Updates and about", "download"], ["integrations", "Integrations", "box"], ["developer", "Developer", "term"]];
 let lastSection = "appearance";
 
 export function settingsPage(root) {
@@ -36,7 +37,7 @@ export function settingsPage(root) {
   const q = (s) => page.querySelector(s);
 
   function sections() {
-    render(q(".set-nav"), html`${SECTIONS.map(([k, label, ic]) => html`<button class="set-link ${k === lastSection ? "on" : ""}" data-act="sec" data-sec="${k}" ${k === lastSection ? html`aria-current="page"` : ""}>${icon(ic)}<span class="lbl">${label}</span></button>`)}`);
+    render(q(".set-nav"), html`${SECTIONS.map(([k, label, ic]) => html`<button class="set-link ${k === lastSection ? "on" : ""}" data-act="sec" data-sec="${k}" ${k === lastSection ? html`aria-current="page"` : ""}>${mark(ic)}<span class="lbl">${label}</span></button>`)}`);
     page.querySelectorAll(".set-sec").forEach((x) => { x.hidden = x.dataset.sec !== lastSection; });
   }
 
@@ -112,7 +113,7 @@ export function settingsPage(root) {
   }
   function java() {
     render(q(".st-java"), !javas ? html`<li class="muted">Looking for Java...</li>` : javas.length
-      ? html`${javas.map((j) => html`<li data-mk="${j.path}"><span class="bi">${icon("cpu")}</span><div class="grow"><b>Java ${j.version}${j.managed ? html`<span class="tag">Downloaded by Adit</span>` : ""}</b><small class="selectable">${j.path}</small></div></li>`)}`
+      ? html`${javas.map((j) => html`<li data-mk="${j.path}"><div class="grow"><b>Java ${j.version}${j.managed ? html`<span class="tag">Downloaded by Adit</span>` : ""}</b><small class="selectable">${j.path}</small></div></li>`)}`
       : html`<li class="muted">No Java found. Adit downloads it when a server needs it.</li>`);
     render(q(".st-get"), html`<span class="muted">Download Temurin:</span>${[8, 17, 21, 25].map((v) => html`<button class="btn sm" data-act="get" data-v="${v}" ${installing || javas?.some((j) => j.major === v) ? "disabled" : ""}>${installing === v ? "Downloading..." : `Java ${v}`}</button>`)}`);
   }

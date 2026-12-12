@@ -6,19 +6,19 @@ export function commandOptions(root, id) {
   const s = server(id);
   const page = el(html`<div style="display:contents">
     <div class="head"><div class="grow"><h1 class="title">Options</h1><p>Adit starts, stops and watches this server. Its files stay yours.</p></div></div>
-    <section class="card">${cardHead("square-terminal", "Run")}<div class="body form">
+    <section class="card">${cardHead("rocket", "Run")}<div class="body form">
       <label class="field wide">${fieldLabel("flag", "Name")}<input class="input" name="name" maxlength="40" value="${s.name}"></label>
-      <label class="field wide">${fieldLabel("term", "Command or script")}<input class="input mono" name="command" value="${s.command}" spellcheck="false"></label>
+      <label class="field wide">${fieldLabel("file-cog", "Command or script")}<input class="input mono" name="command" value="${s.command}" spellcheck="false"></label>
       <label class="field">${fieldLabel("stop", "Stop command")}<input class="input mono" name="stopCommand" value="${s.stopCommand}" placeholder="Leave empty to end the process" spellcheck="false"></label>
       <div class="field">${fieldLabel("folder", "Folder")}<div class="row"><span class="grow selectable">${s.dir}</span><button class="btn sm" data-act="open">${icon("folder")}Open</button></div></div>
       <div class="wide">
         ${switchRow("play", "Start with the service", "Runs it when Adit's service starts.", html`name="autoStart"`, s.autoStart)}
         <div class="setting opt cmd-playit"></div>
-        ${switchRow("redo", "Restart after a crash", "Starts it again if it ends on its own with an error.", html`name="recovery"`, s.recovery.enabled)}
+        ${switchRow("zap", "Restart after a crash", "Starts it again if it ends on its own with an error.", html`name="recovery"`, s.recovery.enabled)}
       </div>
     </div></section>
     <section class="card">${cardHead("trash", "Remove from Adit")}<div class="body">
-      ${settingRow("trash", "Take it off the list", "Your files and backups are not deleted.", html`<button class="btn sm stop" data-act="remove">${icon("trash")}Remove</button>`)}
+      ${settingRow("log-out", "Take it off the list", "Your files and backups are not deleted.", html`<button class="btn sm stop" data-act="remove">Remove</button>`)}
     </div></section>
   </div>`);
   root.appendChild(page);

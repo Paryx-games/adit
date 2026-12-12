@@ -99,7 +99,7 @@ export function accessPage(root, id) {
   function stale() {
     const s = current();
     const t = tunnel();
-    render(q(".nw-stale"), html`${s?.public.stale ? html`<div class="banner" role="alert">${icon("alert")}<div class="grow"><b>The address for ${s.name} changed</b>
+    render(q(".nw-stale"), html`${s?.public.stale ? html`<div class="banner" role="alert"><div class="grow"><b>The address for ${s.name} changed</b>
         ${t ? html`Your playit tunnel is now <code class="selectable">${t.host}:${t.port}</code>.` : "Its tunnel no longer matches."} Update the SRV record for <code class="selectable">${s.public.domain}</code>, then confirm it.</div>
         ${mode === "wizard" ? html`<button class="btn sm go" data-act="settings" data-to="domain">Show the record</button>` : ""}</div>` : ""}`);
   }
@@ -584,7 +584,7 @@ export function accessPage(root, id) {
 
   /* ---------- the two views: a guided setup and the settings ---------- */
 
-  const choice = (value, title, text, chip = "") => html`<button class="wz-opt" data-act="way" data-way="${value}"><b>${title}${chip ? html` <span class="chip">${icon("check")}${chip}</span>` : ""}</b><small>${text}</small></button>`;
+  const choice = (value, title, text, chip = "") => html`<button class="wz-opt" data-act="way" data-way="${value}"><b>${title}${chip ? html` <span class="chip">${chip}</span>` : ""}</b><small>${text}</small></button>`;
 
   function wizardMarkup() {
     const s = current();
@@ -597,7 +597,7 @@ export function accessPage(root, id) {
           ${choice("playit", "I cannot use my router", "playit.gg, a free tunnel that Adit sets up for you. Works on shared networks.", "Recommended if you cannot forward")}
           ${choice("lan", "Only my home network", "Nothing to set up.")}
         </div>
-        <div class="row" style="margin-top:12px"><button class="btn" data-act="notSure">${icon("pulse")}Not sure? Check my connection</button></div>
+        <div class="row" style="margin-top:12px"><button class="btn" data-act="notSure">Not sure? Check my connection</button></div>
       </div></section>`;
     }
     if (step === 1 && way === "forward") return html`${steps}<section class="card"><h2>Port forwarding ${toggle()}</h2><div class="body nw-forward"></div></section>${nav(true)}`;

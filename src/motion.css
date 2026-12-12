@@ -16,7 +16,7 @@ body { transition: grid-template-columns var(--t-move) var(--ease-in-out); }
   transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out), border-color 150ms var(--ease-out), opacity 150ms var(--ease-out), filter 150ms var(--ease-out), scale 120ms var(--ease-out);
 }
 .rows li, .pl li, .tbl tbody tr, .input, .scard { transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out); }
-.chip, .banner, .stat .ic { transition: background-color var(--t-in) var(--ease-out), color var(--t-in) var(--ease-out), border-color var(--t-in) var(--ease-out); }
+.chip, .banner { transition: background-color var(--t-in) var(--ease-out), color var(--t-in) var(--ease-out), border-color var(--t-in) var(--ease-out); }
 .track i { transition: transform 0.3s var(--ease-in-out); }
 
 /* never tween under a finger */

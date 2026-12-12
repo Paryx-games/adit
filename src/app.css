@@ -145,7 +145,6 @@ input[type="checkbox"] { accent-color: var(--brand); width: 16px; height: 16px; 
 .seg.sm button { height: 26px; padding: 0 10px; border-radius: 8px; }
 
 .banner { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-radius: var(--r); border: 1px solid var(--c); background: color-mix(in oklch, var(--c) 10%, var(--s3)); --c: var(--orange); flex-wrap: wrap; }
-.banner > .i { color: var(--c); }
 .banner.error { --c: var(--red); }
 .banner.progress { --c: var(--brand); }
 /* a green button in a red or orange notice reads as the wrong thing; s1 on either is checked for contrast */

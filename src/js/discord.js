@@ -8,8 +8,8 @@ export const DISCORD_EVENTS = [
   ["online", "play", "Server online", "When a server has started and players can join."],
   ["stopped", "stop", "Server stopped", "When a server stops normally."],
   ["crashed", "alert", "Crashed or did not start", "With what Adit recognised, and whether it is restarting the server."],
-  ["joined", "users", "Player joined", "Each time someone joins, with how many are online."],
-  ["left", "users", "Player left", "Each time someone leaves."],
+  ["joined", "log-in", "Player joined", "Each time someone joins, with how many are online."],
+  ["left", "log-out", "Player left", "Each time someone leaves."],
   ["backupFailed", "archive", "Backup failed", "When an automatic backup could not be made."],
 ];
 

@@ -18,12 +18,12 @@ export function home(root) {
     const mem = live.reduce((a, s) => a + (s.last?.mem || 0), 0);
     const cpu = live.reduce((a, s) => a + (s.last?.cpu || 0), 0);
     const total = state.system.memoryMb || 1;
-    const card = (label, ic, c, value, ratio) => html`<div class="card stat" style="--c:var(${c})"><div class="top"><span class="ic">${icon(ic)}</span>${label}</div><strong>${value}</strong><div class="track"><i style="--p:${Math.min(1, Math.max(0, ratio))}"></i></div></div>`;
+    const card = (label, c, value, ratio) => html`<div class="card stat" style="--c:var(${c})"><div class="top">${label}</div><strong>${value}</strong><div class="track"><i style="--p:${Math.min(1, Math.max(0, ratio))}"></i></div></div>`;
     render(q(".hm-stats"), html`
-      ${card("Running", "pulse", "--brand", html`${live.length} <small>/ ${state.servers.length}</small>`, state.servers.length ? live.length / state.servers.length : 0)}
-      ${card("Players online", "users", "--orange", players, players / 20)}
-      ${card("Server memory", "disk", "--blue", html`${gb(mem)} <small>/ ${gb(total)} GB</small>`, mem / total)}
-      ${card("Server CPU", "cpu", "--purple", `${Math.round(cpu)}%`, cpu / 100)}`);
+      ${card("Running", "--brand", html`${live.length} <small>/ ${state.servers.length}</small>`, state.servers.length ? live.length / state.servers.length : 0)}
+      ${card("Players online", "--orange", players, players / 20)}
+      ${card("Server memory", "--blue", html`${gb(mem)} <small>/ ${gb(total)} GB</small>`, mem / total)}
+      ${card("Server CPU", "--purple", `${Math.round(cpu)}%`, cpu / 100)}`);
   }
 
   function draw() {
@@ -33,7 +33,7 @@ export function home(root) {
     const markup = String(state.servers.length
       ? html`<div class="grid">${state.servers.map((s) => html`<article class="card scard" data-mk="${s.id}">
           <a href="#/server/${s.id}"><canvas data-icon="${s.icon}" data-sid="${s.id}"></canvas><div><b>${s.name}</b><span class="muted">${software(s, [s.kindLabel, s.mcVersion].filter(Boolean).join(" "))} · port ${s.port}</span></div></a>
-          <div class="chips" style="margin:0"><span class="chip status" data-swap data-s="${statusOf(s)}" ${STATUS_TIPS[statusOf(s)] ? html`data-tip="${STATUS_TIPS[statusOf(s)]}"` : ""}>${STATUS[statusOf(s)]}</span>${s.origin ? html`<span class="chip" data-tip="Imported from this PC" data-sub="${s.origin.path}">${icon("folder")}Imported</span>` : ""}<span class="chip">${icon("users")}${s.players.length} / ${s.maxPlayers}</span>
+          <div class="chips" style="margin:0"><span class="chip status" data-swap data-s="${statusOf(s)}" ${STATUS_TIPS[statusOf(s)] ? html`data-tip="${STATUS_TIPS[statusOf(s)]}"` : ""}>${STATUS[statusOf(s)]}</span>${s.origin ? html`<span class="chip" data-tip="Imported from this PC" data-sub="${s.origin.path}">${icon("folder")}Imported</span>` : ""}<span class="chip">${s.players.length} / ${s.maxPlayers} online</span>
           ${s.task ? html`<span class="chip">${s.task.label}${s.task.progress != null ? ` ${Math.round(s.task.progress * 100)}%` : ""}</span>` : ""}${s.error ? html`<span class="chip" style="color:var(--red)" data-tip="${s.error}">${icon("alert")}Problem</span>` : ""}</div>
           <div class="actions">${!s.installed && !s.task ? html`<button class="btn sm go" data-act="retry" data-id="${s.id}">Retry install</button>` : powerButtons(s, true)}</div>
         </article>`)}</div>`

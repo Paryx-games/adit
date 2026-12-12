@@ -14,7 +14,7 @@ export function overview(root, id) {
     <div class="ov-banners" style="display:contents"></div>
     <section class="card hero"></section>
     <section class="stats" aria-label="Live stats">
-      ${[["players", "Players", "users", "--brand"], ["tps", "TPS", "pulse", "--orange"], ["ram", "Memory", "disk", "--blue"], ["cpu", "CPU", "cpu", "--purple"]].map(([k, label, ic, c]) => html`<div class="card stat" data-stat="${k}" style="--c:var(${c})"><div class="top"><span class="ic">${icon(ic)}</span>${label}</div><strong></strong><div class="track"><i></i></div></div>`)}
+      ${[["players", "Players", "--brand"], ["tps", "TPS", "--orange"], ["ram", "Memory", "--blue"], ["cpu", "CPU", "--purple"]].map(([k, label, c]) => html`<div class="card stat" data-stat="${k}" style="--c:var(${c})"><div class="top">${label}</div><strong></strong><div class="track"><i></i></div></div>`)}
     </section>
     <div class="cols">
       <div class="stack"><section class="card ov-console"><h2>Console <a class="link" href="#/server/${id}/console">Open full console</a></h2></section></div>
@@ -23,7 +23,7 @@ export function overview(root, id) {
         <section class="card ov-connect"></section>
         <section class="card ov-playit" hidden></section>
         <section class="card ov-saves"><h2>Backups <a class="link" href="#/server/${id}/backups">Manage</a></h2><ul class="rows ov-backups"></ul>
-          <div class="body" style="padding-top:0"><button class="btn sm" data-act="backup">${icon("archive")}Back up now</button></div></section>
+          <div class="body" style="padding-top:0"><button class="btn sm" data-act="backup">Back up now</button></div></section>
       </div>
     </div>
   </div>`);
@@ -130,7 +130,7 @@ export function overview(root, id) {
     try { list = await invoke("backups_list", { id }); } catch {}
     if (!page.isConnected) return;
     render(q(".ov-backups"), list.length
-      ? html`${list.slice(0, 3).map((b) => html`<li data-mk="${b.id}"><span class="bi">${icon("archive")}</span><div class="grow"><b>${b.name}</b><small>${when(b.created)} - ${bytes(b.size)}</small></div><button class="btn sm" data-act="restore" data-bid="${b.id}" data-name="${b.name}">Restore</button></li>`)}`
+      ? html`${list.slice(0, 3).map((b) => html`<li data-mk="${b.id}"><div class="grow"><b>${b.name}</b><small>${when(b.created)} - ${bytes(b.size)}</small></div><button class="btn sm" data-act="restore" data-bid="${b.id}" data-name="${b.name}">Restore</button></li>`)}`
       : html`<li class="muted">No backups yet.</li>`);
   }
 

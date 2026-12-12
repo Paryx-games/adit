@@ -72,7 +72,7 @@ async function editPlayit(id) {
 
 export function scriptsPage(root, id) {
   const page = el(html`<div style="display:contents">
-    <div class="head"><div class="grow"><h1 class="title">Scripts</h1><p>Run your own programs alongside this server.</p></div><button class="btn go" data-act="add">${icon("plus")}Add script</button></div>
+    <div class="head"><div class="grow"><h1 class="title">Scripts</h1><p>Run your own programs alongside this server.</p></div><button class="btn go" data-act="add">Add script</button></div>
     <section class="card"><ul class="rows sc-list"></ul></section>
   </div>`);
   root.appendChild(page);

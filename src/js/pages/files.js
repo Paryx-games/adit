@@ -63,7 +63,7 @@ export function filesPage(root, id) {
     const box = q(".fv-hint");
     const info = !server(id)?.unmanaged && !dir.includes("/") && HINTS[dir.toLowerCase()];
     if (!info || dismissed().has(dir.toLowerCase())) return render(box, html``);
-    render(box, html`<div class="banner progress" role="note">${icon("box")}<div class="grow"><b>${info[0]}</b>${info[1]}</div>
+    render(box, html`<div class="banner progress" role="note"><div class="grow"><b>${info[0]}</b>${info[1]}</div>
       <a class="btn sm go" href="#/server/${id}/content">Open ${contentName(server(id))}</a><button class="btn sm icon" data-act="hideHint" aria-label="Dismiss" data-tip="Dismiss">${icon("x")}</button></div>`);
   }
 

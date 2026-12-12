@@ -15,7 +15,7 @@ export function backupsPage(root, id) {
   const amount = every ? every / unit : 6;
   const page = el(html`<div style="display:contents">
     <div class="head"><div class="grow"><h1 class="title">Backups</h1><p class="bv-sub"></p></div>
-      <button class="btn go" data-act="create">${icon("plus")}Create backup</button></div>
+      <button class="btn go" data-act="create">Create backup</button></div>
     <section class="card"><h2>When to back up <small>runs while Adit is open</small></h2><div class="body form bv-plan">
       <div class="setting wide"><div><b>Automatic backups</b><small>Saved on their own, newest ones kept.</small></div><label class="switch"><input type="checkbox" name="auto" aria-label="Automatic backups" ${every ? "checked" : ""}><i></i></label></div>
       <div class="field wide bv-more" data-more><span>Back up every</span><div class="row"><input class="input" name="amount" type="number" min="1" max="999" value="${amount}" aria-label="Interval"><select class="input" name="unit" aria-label="Interval unit">${UNITS.map(([n, m]) => html`<option value="${m}" ${m === unit ? "selected" : ""}>${n}</option>`)}</select></div><small>At least 5 minutes.</small></div>
@@ -46,7 +46,7 @@ export function backupsPage(root, id) {
     render(q(".bv-list"), !list
       ? html`<li class="muted">${error || "Loading..."}</li>`
       : list.length
-        ? html`${list.map((b) => html`<li data-mk="${b.id}"><span class="bi">${icon("archive")}</span>
+        ? html`${list.map((b) => html`<li data-mk="${b.id}">
             <div class="grow"><b>${b.name}<span class="tag">${KIND[b.kind] || b.kind}</span></b><small>${when(b.created)} · ${bytes(b.size)} · ${SCOPE[b.scope] || SCOPE.full}</small></div>
             <button class="btn sm" data-act="browse" data-bid="${b.id}" ${dis} data-tip="Look inside and bring back only some files or folders">${icon("file")}Pick files</button>
             <button class="btn sm" data-act="restore" data-bid="${b.id}" ${dis || (s.status !== "stopped" ? "disabled" : "")} ${s.status !== "stopped" ? html`data-tip="Stop the server to restore"` : ""}>${icon("restore")}Restore</button>

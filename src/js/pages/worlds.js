@@ -4,14 +4,14 @@ import { typeOptions, generation, gamemodeOptions, difficultyOptions } from "../
 export function worldsPage(root, id) {
   let worlds = null, error = "", alive = true;
   const page = el(html`<div style="display:contents">
-    <div class="head"><div class="grow"><h1 class="title">Worlds</h1><p class="wd-sub"></p></div><button class="btn go wd-new" data-act="create">${icon("plus")}New world</button></div>
+    <div class="head"><div class="grow"><h1 class="title">Worlds</h1><p class="wd-sub"></p></div><button class="btn go wd-new" data-act="create">New world</button></div>
     <section class="card"><ul class="rows wd-list"></ul></section>
   </div>`);
   root.appendChild(page);
   const q = (s) => page.querySelector(s);
   const stopped = () => server(id).status === "stopped" && !server(id).task;
 
-  const row = (w) => html`<li data-mk="${w.name}"><span class="bi lg">${icon("globe")}</span>
+  const row = (w) => html`<li data-mk="${w.name}">
     <div class="grow"><b>${w.name}${w.active ? html`<span class="tag">Active</span>` : ""}${w.hardcore ? html`<span class="tag">Hardcore</span>` : ""}</b>
       <small>${w.generated ? [w.version, bytes(w.size), w.modified ? `saved ${when(w.modified)}` : ""].filter(Boolean).join(" · ") : w.active && server(id).status !== "stopped" ? "In use. Details appear after the first save." : "Generated on the next start"}</small>
       ${w.seed ? html`<small>Seed <a class="link selectable" data-act="seed" data-seed="${w.seed}">${w.seed}</a></small>` : ""}</div>

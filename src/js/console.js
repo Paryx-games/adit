@@ -45,7 +45,7 @@ export function consoleView(id, { full = false, filter = () => true, limit = 300
   const root = el(html`<div class="termbox ${full ? "full" : ""}">
     <div class="term-wrap"><div class="term ${full ? "full" : ""}" role="log" aria-live="off" aria-label="Server console" tabindex="0"></div>
       <button type="button" class="btn sm icon term-latest" aria-label="Jump to the newest line" data-tip="Jump to the newest line" hidden>${icon("chev-d")}</button></div>
-    <form class="cmd" autocomplete="off">${icon("term")}<input aria-label="Server command" spellcheck="false"><div class="suggest" hidden></div></form>
+    <form class="cmd" autocomplete="off"><input aria-label="Server command" spellcheck="false"><div class="suggest" hidden></div></form>
   </div>`);
   const term = root.querySelector(".term");
   const form = root.querySelector("form");
