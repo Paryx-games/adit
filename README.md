@@ -10,6 +10,8 @@
   <p align="center">
     A lightweight Windows panel for running Minecraft servers on your own PC, built with Tauri and Rust. Live stats, one-click setup, backups, schedules and easy ways to let friends join.
     <br />
+    <a href="https://adit.gitbook.io/docs"><strong>Explore the docs »</strong></a>
+    &nbsp;|&nbsp;
     <a href="#download"><strong>Download Adit »</strong></a>
     <br />
     <br />
