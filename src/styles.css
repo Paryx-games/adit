@@ -71,7 +71,7 @@
   --hover: 1.2;
   /* selection and focus stay neutral, so a theme's accent does not edge every card and field */
   --edge: color-mix(in oklch, var(--contrast) 34%, transparent);
-  --picked: color-mix(in oklch, var(--s1) 55%, oklch(0% 0 0));
+  --picked: color-mix(in oklch, var(--s1) 55%, oklch(0% 0 none));
   --sans: "Geist", "Segoe UI", system-ui, sans-serif;
   --display: "Sora", var(--sans);
   --mono: "JetBrains Mono", Consolas, monospace;
