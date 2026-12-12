@@ -27,6 +27,7 @@
 - Running programs has a terminal icon, Worlds a globe and Public access a symbol of its own.
 
 ### Fixed
+- A switch that cannot be changed showed a grey circle from the hidden check box over its knob.
 - Banners and warning tints on OLED were purple. OLED greys are now neutral and tints keep their own colour.
 - A long player list no longer asks Mojang for every skin at once and gets turned away. Heads load a few at a time, and wait a minute if Mojang asks to slow down.
 - The search box at the top no longer cuts off its own hint.
