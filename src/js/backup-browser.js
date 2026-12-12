@@ -27,6 +27,7 @@ export function browseBackup(backup, { load, stopped }) {
       { label: "Restore", cls: "go", value: () => (chosen.size && stopped ? [...chosen] : undefined) },
     ],
     setup(node) {
+      node.querySelector(".modal").classList.add("wide");
       const list = node.querySelector(".bb-list"), crumbs = node.querySelector(".bb-path");
       const go = node.querySelector('.foot [data-i="1"]');
 

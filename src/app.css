@@ -753,7 +753,7 @@ input[type="checkbox"]:not(.switch input):focus-visible { outline: 2px solid var
 @media (max-width: 720px) { .setting.opt { flex-wrap: wrap; } .setting.opt > .grow { flex-basis: calc(100% - 40px); } }
 
 /* looking inside a backup */
-.bb { display: grid; gap: 10px; width: min(620px, 80vw); }
+.bb { display: grid; gap: 10px; }
 .bb-when { margin: 0; }
 .bb-path { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; color: var(--muted); }
 .bb-path button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 8px; font-weight: 600; color: var(--contrast); }
