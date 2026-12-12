@@ -70,7 +70,8 @@ call it a danger zone.
   (`src/js/pages/developer.js`) in the same commit, with made-up data. Build it in one place that both the
   real screen and the developer page call, so the preview cannot drift.
 - Anything a person would notice goes in `CHANGELOG.md` in the same commit, under the pending
-  `## vX.Y.Z` section, or `## Unreleased` once that version is published.
+  `## vX.Y.Z` section, or `## Unreleased` once that version is published. It goes in `docs/` too, with a
+  screenshot where one helps: see Documentation site.
 - Within a changelog section, group entries under `### Added`, `### Changed`, `### Fixed` and
   `### Security`, always in that order. Leave out a heading with nothing under it.
 - Check the diff, not just that the build passes.
@@ -91,6 +92,14 @@ call it a danger zone.
 - Mark something not yet released with **New in vX.Y.Z**.
 - Pictures go in `docs/.gitbook/assets/`.
 - Say what the person sees and does, using the names on screen. No code or internals.
+- A change is not done until the docs are. Before committing, read every page that mentions the screen,
+  setting or button you touched, fix whatever is now wrong, and check the links and anchors still resolve.
+- Give every new page, screen or feature a screenshot, and retake any screenshot a change makes out of date,
+  including the ones of screens whose look changed. The pictures are part of the page, not decoration.
+- Take screenshots from a throwaway data folder (`ADIT_DATA_DIR`) with made-up server names, players and
+  webhooks, never real ones. Use the Dark theme, about 1560 pixels wide, as PNG, cropped to what the text
+  is about, with no dialogs left open by accident. Name the file for the screen (`game-rules.png`).
+- Show a state the text describes, such as a ticked box, a search term or a sleeping server.
 
 ## Stop and ask first
 

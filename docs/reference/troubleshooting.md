@@ -20,6 +20,13 @@ When Adit recognises why a server failed, a banner says so and often offers a bu
 | An earlier restore did not finish | Move back what you need from the `.adit-old` folder in the server folder, delete that folder, then restore again |
 | timeout does not work in this script | Replace `timeout` with `ping -n 6 127.0.0.1 >nul` |
 
+## Notices that are not failures
+
+* **Sleeping**: Adit stopped an empty server on purpose. Press **Wake now**, or join, to start it. See [Sleep when empty](../running/schedules-and-recovery.md#sleep-when-empty).
+* **Paused**: Minecraft paused an empty server on its own. Joining wakes it at once.
+* **An older Adit is still running your servers**: see [Updates](../running/updates.md).
+* **Stop the server to restore files**: stop the server, then restore from a backup.
+
 ## Friends cannot join
 
 Use **Check connection** and **Test from the internet** on the **Public access** page. If port forwarding will not work, try [playit.gg](../joining/playit.md).

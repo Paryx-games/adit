@@ -6,13 +6,15 @@ description: App settings, and how servers keep running with the window closed.
 
 ## Settings
 
-* **Appearance** - themes
+* **Appearance** - the theme: sync with Windows, Light, Dark, OLED (true black for OLED screens) or Retro. The palette button at the top changes it too.
 * **Servers** - default memory, where new servers go, which page servers open on, stop confirmation, backup copies and Java runtimes
 * **Background service** - what happens when the window closes, and log limits
 * **Updates and about** - version, update checks and the data folder
 * **Integrations** - Discord notifications and your CurseForge key
 
 ## Discord notifications
+
+![Discord notifications in Settings, under Integrations](../.gitbook/assets/discord.png)
 
 **New in v0.5.0.** Adit can post what happens to your servers in a Discord channel.
 

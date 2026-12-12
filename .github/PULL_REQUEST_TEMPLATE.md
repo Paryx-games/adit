@@ -20,5 +20,6 @@
 
 - [ ] Relevant checks and results are recorded in Testing; applicable omissions or failures are explained.
 - [ ] Changelog updated for user-visible changes, under Added, Changed, Fixed or Security in that order (N/A if not applicable).
+- [ ] Documentation in `docs/` updated for anything a user sees or does, with screenshots added or retaken where the screen changed (N/A if not applicable).
 - [ ] Security-sensitive changes (IPC, the updater, file paths, command handling) reviewed (N/A if none apply).
 - [ ] Diff reviewed for unrelated files, secrets, local data, and build artifacts.

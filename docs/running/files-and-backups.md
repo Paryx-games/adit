@@ -10,6 +10,8 @@ Browse, edit, add, rename and delete files on the **Files** page. The editor col
 
 ## Make and restore a backup
 
+![The Backups page](../.gitbook/assets/backups.png)
+
 Press **Create backup** and choose the whole server or only its worlds.
 
 To restore, stop the server and press **Restore**. Adit makes a safety copy of the current files first.
@@ -18,7 +20,9 @@ To restore, stop the server and press **Restore**. Adit makes a safety copy of t
 
 ## Bring back only some files
 
-**New in v0.5.0.** To undo one mistake without rolling back the whole server, press **Pick files** on a backup. Open its folders, tick the files or folders you want back, and press **Restore**. The server has to be stopped.
+**New in v0.5.0.** To undo one mistake without rolling back the whole server, press **Pick files** on a backup. Press a folder's arrow to open it, tick the files or folders you want back, and press **Restore**, which says how many you ticked. The server has to be stopped, and the window says so while it is running.
+
+![Picking files from a backup](../.gitbook/assets/pick-files.png)
 
 Adit names the files people usually look for. A player's file in `playerdata` shows whose inventory and position it holds, and a region file in `region` shows which blocks it covers, so you can bring back one player's things or one griefed area.
 

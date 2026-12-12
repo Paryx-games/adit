@@ -14,6 +14,8 @@ TPS needs Minecraft 1.20.3 or newer, or Paper or Purpur. Where it cannot be read
 
 ## Console
 
+![The Console, searching for "level"](../.gitbook/assets/console.png)
+
 The **Console** page has the full log, filling the window. The bar above it picks the log, shows everything, warnings or errors, and searches the lines. The buttons at its end copy the lines shown, clear the console and open the logs folder. Type commands at the bottom, with command history and Tab completion. When you scroll up, the arrow button in the corner takes you back to the newest line.
 
 **New in v0.5.0.** What you search for is highlighted. Beside the search box, Adit counts the warnings and errors shown and the arrow buttons jump to the previous or next one. **F8** and **Shift+F8** do the same, and **Ctrl F** goes to the search box.
@@ -24,7 +26,22 @@ The **Console** page has the full log, filling the window. The bar above it pick
 
 **New in v0.5.0.** Press **Ctrl K**, or click the search box at the top, to find a server or do something without clicking through pages. Type part of a server's name to open it, or what you want to do, such as `start survival`, `back up` or `console`. Use the arrow keys and **Enter**, or click a result.
 
+![Ctrl K with "back" typed](../.gitbook/assets/search.png)
+
 With nothing typed, it lists your servers and the actions for the server you are on.
+
+## What a server's status means
+
+The status beside a server's name, on the Home page and at the top of its pages. Point at **Paused** or **Sleeping** to see what it means:
+
+| Status | Meaning |
+| --- | --- |
+| Online | Running, and players can join |
+| Starting | The server is loading |
+| Stopping | Saving the world and shutting down |
+| Offline | Not running |
+| **Paused** (**New in v0.5.0**) | Minecraft has paused an empty server on its own. It still holds its memory and players can join at once. |
+| **Sleeping** (**New in v0.5.0**) | Adit stopped an empty server to free its memory. It wakes when someone joins. See [Sleep when empty](schedules-and-recovery.md#sleep-when-empty). |
 
 ## Stopping
 

@@ -53,6 +53,19 @@ not pass. Add a line to `## Unreleased` in `CHANGELOG.md` for anything a user wo
 `### Added`, `### Changed`, `### Fixed` or `### Security`. Keep the headings in that order and leave out
 empty ones.
 
+## Documentation
+
+`docs/` is the GitBook site for people who use Adit, and a change is not finished until it is up to date.
+A pull request that changes what a person sees or does must update it in the same commit as the code:
+
+- Edit the page that covers the subject, and read the other pages that mention it so none describes the old
+  behaviour. Add a page only for a new subject, and list it in `docs/SUMMARY.md`.
+- Mark what is not yet released with **New in vX.Y.Z**.
+- Add a screenshot for a new screen or feature, and retake any that your change made out of date. Pictures
+  go in `docs/.gitbook/assets/`. Use made-up data in a throwaway data folder (`ADIT_DATA_DIR`), the Dark
+  theme, a PNG about 1560 pixels wide, cropped to what the text describes.
+- Say what the person sees and does, using the names on screen. No code or internals.
+
 ## Interface guidelines
 
 - Every control needs an accessible name, and a state that is only shown by colour needs text as well.

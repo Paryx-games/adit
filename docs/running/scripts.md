@@ -17,7 +17,9 @@ Scripts run in the server folder. Ones started with the server or for a player e
 
 ## Running programs
 
-Programs Adit starts run hidden. The terminal button at the top lists what is running with its latest line. Open one to see its log, stop it or type into it.
+Programs Adit starts run hidden. The terminal button at the top, beside the theme button, lists what is running with its latest line. Open one to see its log, stop it or type into it.
+
+![The list of running programs](../.gitbook/assets/programs.png)
 
 To give a program its own terminal window, turn on **Show in a terminal window** for it.
 

@@ -14,6 +14,9 @@ Open a player to see their inventory, ender chest, gamemode, dimension and posit
 
 **New in v0.5.0.** The **History** tab on the **Players** page shows who has played and when:
 
+![The History tab, with the busiest hours and everyone who has played](../.gitbook/assets/history.png)
+
+
 * **Busiest hours**: a week laid out by hour, darker where more time was played, with a line saying when the server is busiest. Hover over an hour to see how long was played in it.
 * Everyone who has played, with when they were first and last seen, their total time and how many times they joined.
 

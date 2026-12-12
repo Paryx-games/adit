@@ -6,6 +6,8 @@ description: The free and fast way to let friends join.
 
 Open the server's **Public access** page. A short guide asks how friends should join, and **Skip to settings** shows every option. If you are not sure, press **Check my connection**.
 
+![The Public access guide](../.gitbook/assets/access.png)
+
 Port forwarding is the easiest way if you can sign in to your router.
 
 {% stepper %}
