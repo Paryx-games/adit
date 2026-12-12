@@ -188,7 +188,7 @@ export function accessPage(root, id) {
         <p class="muted" role="status" style="margin-top:10px">${CLAIM[st.claimState] || ""}</p>`;
     } else if (!st.linked) {
       main = html`<p class="muted">Link a free playit account. Adit never sees your password, only a key for this agent.</p>
-        <div class="row"><button class="btn go" data-act="claim">${icon("globe")}Link my playit account</button></div>
+        <div class="row"><button class="btn go" data-act="claim">Link my playit account</button></div>
         ${st.claimState === "rejected" || st.claimState === "expired" ? html`<p class="muted" role="status">${CLAIM[st.claimState]}</p>` : ""}`;
     } else {
       main = html`

@@ -29,7 +29,7 @@ export function commands(servers, here, run) {
   const app = (key, ic, label, hash, words) => list.push({ kind: "action", id: key, icon: ic, label, words, run: () => run.go(hash) });
   app("new", "plus", "New server", "#/new", "create make add");
   app("import", "download", "Import a server", "#/new/import", "add existing folder");
-  app("script", "square-terminal", "Run a server from a script", "#/new/command", "add command batch custom");
+  app("script", "file-cog", "Run a server from a script", "#/new/command", "add command batch custom");
   app("modpack", "box", "New server from a modpack", "#/new/modpack", "create curseforge modrinth");
   app("settings", "gear", "Settings", "#/settings", "preferences options");
   app("home", "home", "All servers", "#/", "home list");

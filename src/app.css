@@ -144,7 +144,7 @@ input[type="checkbox"] { accent-color: var(--brand); width: 16px; height: 16px; 
 .seg.sm { padding: 2px; gap: 2px; border-radius: 10px; flex-wrap: nowrap; }
 .seg.sm button { height: 26px; padding: 0 10px; border-radius: 8px; }
 
-.banner { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-radius: var(--r); border: 1px solid var(--c); background: color-mix(in oklch, var(--c) 10%, var(--s3)); --c: var(--orange); flex-wrap: wrap; }
+.banner { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-radius: var(--r); border: 1px solid var(--c); background: color-mix(in oklab, var(--c) 10%, var(--s3)); --c: var(--orange); flex-wrap: wrap; }
 .banner.error { --c: var(--red); }
 .banner.progress { --c: var(--brand); }
 /* a green button in a red or orange notice reads as the wrong thing; s1 on either is checked for contrast */
@@ -284,7 +284,7 @@ button.copyable:hover, button.copyable:focus-visible { font-weight: 700; }
 
 .savebar { position: sticky; bottom: -24px; z-index: 6; display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--s2); border: 1px solid var(--s5); border-radius: var(--r); box-shadow: var(--shadow); }
 .savebar[hidden] { display: none; }
-.danger-zone { border-color: color-mix(in oklch, var(--red) 40%, var(--s4)); }
+.danger-zone { border-color: color-mix(in oklab, var(--red) 40%, var(--s4)); }
 
 .modal-bg { position: fixed; inset: 0; z-index: 60; background: oklch(0% 0 0 / 0.55); display: grid; place-items: center; padding: 24px; }
 .modal { width: min(460px, 100%); max-height: 100%; overflow: auto; background: var(--s3); border: 1px solid var(--s5); border-radius: 18px; box-shadow: var(--shadow); padding: 20px; display: grid; gap: 14px; }
@@ -372,7 +372,7 @@ fieldset.field > legend { font-weight: 600; color: var(--contrast); font-size: 1
 
 /* ---------- background service, recovery, network, updates ---------- */
 /* above dialogs too: nothing else can be trusted while the service is gone */
-.svc-banner { position: fixed; top: 56px; left: calc(var(--rail-w) + var(--side-w) + 24px); right: 24px; z-index: 95; box-shadow: var(--shadow); display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--r); border: 1px solid var(--orange); background: color-mix(in oklch, var(--orange) 12%, var(--s3)); color: var(--contrast); }
+.svc-banner { position: fixed; top: 56px; left: calc(var(--rail-w) + var(--side-w) + 24px); right: 24px; z-index: 95; box-shadow: var(--shadow); display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--r); border: 1px solid var(--orange); background: color-mix(in oklab, var(--orange) 12%, var(--s3)); color: var(--contrast); }
 .svc-banner[hidden] { display: none; }
 .svc-banner .i { color: var(--orange); }
 .svc-banner span + .btn { margin-left: auto; }
@@ -549,7 +549,7 @@ canvas[data-icon="file"], canvas[data-icon="server"], canvas[data-icon^="i-"] { 
 .fv-code { height: calc(100vh - 250px); min-height: 320px; border: 1px solid var(--s4); border-radius: var(--r); overflow: hidden; background: var(--s1); }
 .fv-code .nothing { padding: 24px; }
 .fv-status { font-size: 12px; padding: 0 4px; }
-.fv-edit .btn[aria-pressed="true"] { background: color-mix(in oklch, var(--brand) 18%, var(--s4)); color: var(--brand); }
+.fv-edit .btn[aria-pressed="true"] { background: color-mix(in oklab, var(--brand) 18%, var(--s4)); color: var(--brand); }
 
 /* consistency: every button in a page header is the same size, and cards in a row line up */
 .head .btn { height: 40px; padding: 0 16px; font-size: 14px; border-radius: 12px; }
@@ -799,7 +799,7 @@ input[type="checkbox"]:not(.switch input):focus-visible { outline: 2px solid var
 
 /* asleep and paused */
 .dot[data-s="sleeping"] { background: var(--muted); }
-.dot[data-s="paused"] { background: color-mix(in oklch, var(--brand) 55%, var(--s2)); }
+.dot[data-s="paused"] { background: color-mix(in oklab, var(--brand) 55%, var(--s2)); }
 .chip.status[data-s="sleeping"] { background: color-mix(in oklch, var(--muted) 16%, transparent); color: var(--muted); }
 .chip.status[data-s="paused"] { background: color-mix(in oklch, var(--brand) 10%, transparent); color: var(--brand-text); }
 .chip.status[data-s="paused"]::before { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }

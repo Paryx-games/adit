@@ -24,8 +24,10 @@
 - A new page shows its content straight away while its sections settle in, instead of starting blank.
 - Toggle groups, chips, step markers and dropdown buttons have rounded corners instead of full pills, and small all-caps labels are now normal text.
 - Icons appear only where they help, so no screen repeats the same symbol. Banners, stat tiles, server cards, list rows and most buttons no longer carry one, finished steps in New server keep their numbers, and settings that shared a symbol each have their own.
+- Running programs has a terminal icon, Worlds a globe and Public access a symbol of its own.
 
 ### Fixed
+- Banners and warning tints on OLED were purple. OLED greys are now neutral and tints keep their own colour.
 - A long player list no longer asks Mojang for every skin at once and gets turned away. Heads load a few at a time, and wait a minute if Mojang asks to slow down.
 - The search box at the top no longer cuts off its own hint.
 

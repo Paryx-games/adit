@@ -101,7 +101,7 @@ export function optionsPage(root, id) {
             ${s.unmanaged ? "" : switchRow("zap", "Live monitoring", "TPS and player locations over RCON, protected by a random password. Applies on the next start.", html`data-key="monitoring"`, s.monitoring)}
           </div></div></section>
 
-        <section class="card">${cardHead("globe", "Public access")}<div class="body">
+        <section class="card">${cardHead("wifi", "Public access")}<div class="body">
           ${settingRow("map", "Let friends join from outside your network", "Port forwarding and UPnP, playit.gg, and a custom domain are set up on this server's Public access tab.", html`<a class="btn sm" href="#/server/${id}/access" style="text-decoration:none">Open Public access</a>`)}
           ${switchRow("anchor", "Use my own public address", "Normally the address on the Overview is the playit one, and Adit keeps it up to date. Turn this on only if you use port forwarding or your own domain.", html`data-key="publicCustom"`, s.publicCustom)}
           <label class="field" style="margin-top:8px">${fieldLabel("pin", "Public address")}<input class="input" data-key="publicAddress" value="${s.publicAddress}" placeholder="play.example.net" ${s.publicCustom ? "" : "disabled"}><small>Shown on the Overview for sharing.</small></label>

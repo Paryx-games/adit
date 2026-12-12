@@ -41,11 +41,11 @@ export const SERVER_TABS = [
   ["console", "Console", "term"],
   ["players", "Players", "users"],
   ["content", "Content", "box"],
-  ["worlds", "Worlds", "dim-overworld"],
+  ["worlds", "Worlds", "globe"],
   ["files", "Files", "folder"],
   ["scripts", "Scripts", "code"],
   ["backups", "Backups", "archive"],
-  ["access", "Public access", "globe"],
+  ["access", "Public access", "wifi"],
   ["options", "Options", "sliders"],
 ];
 
@@ -72,7 +72,7 @@ export function html(strings, ...values) {
 }
 export const icon = (name, cls = "") => html`<svg class="i ${cls}"><use href="#${name}"/></svg>`;
 /** A server software's mark in its own colour. Your own scripts and unknown software have none. */
-export const logo = (kind, command) => command ? icon("square-terminal", "mark")
+export const logo = (kind, command) => command ? icon("file-cog", "mark")
   : kind === "custom" ? icon("file-cog", "mark") : html`<span class="mark" data-sw="${kind}" aria-hidden="true"></span>`;
 const SCRIPT = ["Script server", "Starts with your own command or script, such as run.bat. Adit only runs it."];
 const CUSTOM = ["Custom server", "Imported with software Adit does not manage. Adit starts its jar and leaves the setup to you."];
